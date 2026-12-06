@@ -7,11 +7,17 @@ export class AuthRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   findUserByEmail(email: string) {
-    return this.prisma.user.findUnique({ where: { email } });
+    return this.prisma.user.findUnique({
+      where: { email },
+      include: { engineer: { select: { id: true, code: true, name: true } } },
+    });
   }
 
   findUserById(id: number) {
-    return this.prisma.user.findUnique({ where: { id } });
+    return this.prisma.user.findUnique({
+      where: { id },
+      include: { engineer: { select: { id: true, code: true, name: true } } },
+    });
   }
 
   createUser(data: {

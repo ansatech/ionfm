@@ -142,4 +142,13 @@ export interface Job {
   site: { id: number; name: string; postcode?: string | null; address?: string | null; accessNotes?: string | null };
   assignments: { id: number; engineerId: number; engineer: Engineer }[];
   activities?: JobActivity[];
+  attachments?: {
+    id: number;
+    kind: string;
+    filename: string;
+    mimeType: string;
+    dataUrl: string;
+    uploadedBy: string;
+    createdAt: string;
+  }[];
 }

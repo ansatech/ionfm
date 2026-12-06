@@ -55,6 +55,30 @@ export interface LivePurchaseOrder {
   createdAt: string;
 }
 
+export interface LiveAttachment {
+  id: number;
+  kind: string;
+  filename: string;
+  mimeType: string;
+  dataUrl: string;
+  uploadedBy: string;
+  createdAt: string;
+}
+
+export interface LiveSupplier {
+  id: number;
+  name: string;
+  category?: string | null;
+}
+
+export interface LiveStockItem {
+  id: number;
+  sku: string;
+  name: string;
+  qty: number;
+  unitCost: number;
+}
+
 export interface LiveJob {
   id: number;
   jobNumber: number;
@@ -81,6 +105,7 @@ export interface LiveJob {
   assignments: { id: number; engineer: { id: number; code: string; name: string; avatarColor: string } }[];
   materials?: LiveMaterial[];
   purchaseOrders?: LivePurchaseOrder[];
+  attachments?: LiveAttachment[];
 }
 
 export interface ClockEntry {
@@ -97,9 +122,13 @@ interface AppStateCtx {
   setSubScreen: (s: SubScreen) => void;
   selectedClientId: number | null;
   setSelectedClientId: (id: number | null) => void;
+  jobScope: 'mine' | 'all';
+  setJobScope: (scope: 'mine' | 'all') => void;
   jobs: LiveJob[];
   clients: LiveClient[];
   sites: LiveSite[];
+  suppliers: LiveSupplier[];
+  stockItems: LiveStockItem[];
   clockEntry: ClockEntry | null;
   loadingData: boolean;
   refreshAll: () => Promise<void>;
@@ -109,6 +138,11 @@ interface AppStateCtx {
   updateJob: (jobId: number, patch: Record<string, unknown>) => Promise<LiveJob>;
   addMaterial: (jobId: number, body: { name: string; qty: number; unitPrice: number; source?: string }) => Promise<void>;
   raisePo: (jobId: number, body: { supplier: string; description: string; qty: number; unitPrice: number }) => Promise<void>;
+  uploadAttachment: (
+    jobId: number,
+    body: { kind: string; filename: string; mimeType: string; dataUrl: string },
+  ) => Promise<void>;
+  sendGpsPing: (event: string, jobId?: number) => void;
   toast: string | null;
   showToast: (msg: string) => void;
 }
@@ -120,9 +154,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [tab, setTab] = useState<MainTab>('sched');
   const [subScreen, setSubScreen] = useState<SubScreen>({ name: 'none' });
   const [selectedClientId, setSelectedClientId] = useState<number | null>(null);
+  const [jobScope, setJobScope] = useState<'mine' | 'all'>('all');
   const [jobs, setJobs] = useState<LiveJob[]>([]);
   const [clients, setClients] = useState<LiveClient[]>([]);
   const [sites, setSites] = useState<LiveSite[]>([]);
+  const [suppliers, setSuppliers] = useState<LiveSupplier[]>([]);
+  const [stockItems, setStockItems] = useState<LiveStockItem[]>([]);
   const [clockEntry, setClockEntry] = useState<ClockEntry | null>(null);
   const [loadingData, setLoadingData] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -132,24 +169,40 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2400);
   }
 
+  useEffect(() => {
+    if (user?.role === 'ENGINEER' && user?.engineerId) {
+      setJobScope('mine');
+    } else {
+      setJobScope('all');
+    }
+  }, [user?.id, user?.role, user?.engineerId]);
+
   const refreshAll = useCallback(async () => {
     if (!user) return;
     setLoadingData(true);
     try {
-      const [jobsRes, clientsRes, sitesRes, clockRes] = await Promise.all([
-        api<{ items: LiveJob[] }>('/jobs'),
+      const jobsPath =
+        jobScope === 'mine' && user.engineerId
+          ? `/jobs?engineerId=${user.engineerId}`
+          : '/jobs';
+      const [jobsRes, clientsRes, sitesRes, clockRes, supRes, stockRes] = await Promise.all([
+        api<{ items: LiveJob[] }>(jobsPath),
         api<LiveClient[]>('/clients'),
         api<LiveSite[]>('/sites'),
         api<ClockEntry | null>('/clock/today'),
+        api<LiveSupplier[]>('/suppliers').catch(() => []),
+        api<{ items: LiveStockItem[] }>('/stock').catch(() => ({ items: [] })),
       ]);
       setJobs(jobsRes.items || []);
       setClients(clientsRes || []);
       setSites(sitesRes || []);
       setClockEntry(clockRes || null);
+      setSuppliers(supRes || []);
+      setStockItems(stockRes.items || []);
     } finally {
       setLoadingData(false);
     }
-  }, [user]);
+  }, [user, jobScope]);
 
   useEffect(() => {
     if (user) {
@@ -163,15 +216,38 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   }, [user, refreshAll]);
 
+  function sendGpsPing(event: string, jobId?: number) {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        api('/tracker/pings', {
+          method: 'POST',
+          body: JSON.stringify({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+            event,
+            jobId,
+            engineerId: user?.engineerId ?? undefined,
+          }),
+        }).catch(() => {});
+      },
+      () => {},
+      { timeout: 5000 },
+    );
+  }
+
   async function clockOn() {
     const entry = await api<ClockEntry>('/clock/on', { method: 'POST' });
     setClockEntry(entry);
+    sendGpsPing('clock_on');
     showToast('Clocked on');
   }
 
   async function clockOff() {
     const entry = await api<ClockEntry>('/clock/off', { method: 'POST' });
     setClockEntry(entry);
+    sendGpsPing('clock_off');
     showToast('Clocked off');
   }
 
@@ -214,6 +290,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     showToast(`${po.poNumber} raised with ${po.supplier}`);
   }
 
+  async function uploadAttachment(
+    jobId: number,
+    body: { kind: string; filename: string; mimeType: string; dataUrl: string },
+  ) {
+    await api(`/jobs/${jobId}/attachments`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+    await loadJobDetail(jobId);
+  }
+
   return (
     <AppStateContext.Provider
       value={{
@@ -223,9 +310,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setSubScreen,
         selectedClientId,
         setSelectedClientId,
+        jobScope,
+        setJobScope,
         jobs,
         clients,
         sites,
+        suppliers,
+        stockItems,
         clockEntry,
         loadingData,
         refreshAll,
@@ -235,6 +326,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         updateJob,
         addMaterial,
         raisePo,
+        uploadAttachment,
+        sendGpsPing,
         toast,
         showToast,
       }}

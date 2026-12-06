@@ -1,19 +1,30 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { AssetsPage } from './pages/AssetsPage';
 import { ClientsPage } from './pages/ClientsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { EngineersPage } from './pages/EngineersPage';
+import { FormsPage } from './pages/FormsPage';
 import { InboxPage } from './pages/InboxPage';
+import { InvoicesPage } from './pages/InvoicesPage';
 import { JobDetailPage } from './pages/JobDetailPage';
+import { JobReportsPage } from './pages/JobReportsPage';
 import { JobsPage } from './pages/JobsPage';
 import { LoginPage } from './pages/LoginPage';
-import { ModulePlaceholderPage } from './pages/ModulePlaceholderPage';
 import { NewJobPage } from './pages/NewJobPage';
+import { PurchaseOrdersPage } from './pages/PurchaseOrdersPage';
+import { QuotesPage } from './pages/QuotesPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { ReportsPage } from './pages/ReportsPage';
+import { SchedulePage } from './pages/SchedulePage';
 import { SiteDetailPage } from './pages/SiteDetailPage';
 import { SitesPage } from './pages/SitesPage';
+import { StockPage } from './pages/StockPage';
 import { SubcontractorsPage } from './pages/SubcontractorsPage';
+import { SuppliersPage } from './pages/SuppliersPage';
+import { TrackerPage } from './pages/TrackerPage';
+import { UsersPage } from './pages/UsersPage';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -38,137 +49,19 @@ export function App() {
           <Route path="/sites/:id" element={<RequireAuth><SiteDetailPage /></RequireAuth>} />
           <Route path="/engineers" element={<RequireAuth><EngineersPage /></RequireAuth>} />
           <Route path="/subcontractors" element={<RequireAuth><SubcontractorsPage /></RequireAuth>} />
-
-          <Route
-            path="/inbox"
-            element={
-              <RequireAuth>
-                <InboxPage />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/job-reports"
-            element={
-              <RequireAuth>
-                <ModulePlaceholderPage
-                  title="Job Reports"
-                  description="Engineer completion reports, photos, and PDF sign-off queue."
-                />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/schedule"
-            element={
-              <RequireAuth>
-                <ModulePlaceholderPage
-                  title="Schedule"
-                  description="Engineer day & week diary view with drag-and-drop job allocation and RAMS checks."
-                />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/quotes"
-            element={
-              <RequireAuth>
-                <ModulePlaceholderPage
-                  title="Quotes"
-                  description="QU-### quote builder, client approval tracking, and one-click conversion to jobs."
-                />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/assets"
-            element={
-              <RequireAuth>
-                <ModulePlaceholderPage
-                  title="Assets & PPM"
-                  description="Site asset register, compliance due dates, and 14-day auto-logged PPM jobs."
-                />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/forms"
-            element={
-              <RequireAuth>
-                <ModulePlaceholderPage
-                  title="Forms"
-                  description="Digital compliance certificate templates (Fire Alarm, Emergency Lighting, Extinguishers, PAT)."
-                />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/purchase-orders"
-            element={
-              <RequireAuth>
-                <ModulePlaceholderPage
-                  title="Purchase Orders"
-                  description="PO-### purchasing workflow, approvals, and job cost allocation."
-                />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/suppliers"
-            element={
-              <RequireAuth>
-                <ModulePlaceholderPage
-                  title="Suppliers"
-                  description="Supplier directory (CEF, Screwfix, Fortus) and parts catalogues."
-                />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/stock"
-            element={
-              <RequireAuth>
-                <ModulePlaceholderPage
-                  title="Van Stock"
-                  description="Van & warehouse inventory tracking with low-stock alerts."
-                />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/invoices"
-            element={
-              <RequireAuth>
-                <ModulePlaceholderPage
-                  title="Invoices"
-                  description="Raise ION#### invoices from completed jobs and sync with QuickBooks Online."
-                />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/reports"
-            element={
-              <RequireAuth>
-                <ModulePlaceholderPage
-                  title="Reports"
-                  description="SLA performance, job P&L margins, and PPM compliance analytics."
-                />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/tracker"
-            element={
-              <RequireAuth>
-                <ModulePlaceholderPage
-                  title="Tracker"
-                  description="Van GPS route replay, site arrival/departure timestamps, and labour reconciliation."
-                />
-              </RequireAuth>
-            }
-          />
-
+          <Route path="/users" element={<RequireAuth><UsersPage /></RequireAuth>} />
+          <Route path="/inbox" element={<RequireAuth><InboxPage /></RequireAuth>} />
+          <Route path="/job-reports" element={<RequireAuth><JobReportsPage /></RequireAuth>} />
+          <Route path="/schedule" element={<RequireAuth><SchedulePage /></RequireAuth>} />
+          <Route path="/quotes" element={<RequireAuth><QuotesPage /></RequireAuth>} />
+          <Route path="/assets" element={<RequireAuth><AssetsPage /></RequireAuth>} />
+          <Route path="/forms" element={<RequireAuth><FormsPage /></RequireAuth>} />
+          <Route path="/purchase-orders" element={<RequireAuth><PurchaseOrdersPage /></RequireAuth>} />
+          <Route path="/suppliers" element={<RequireAuth><SuppliersPage /></RequireAuth>} />
+          <Route path="/stock" element={<RequireAuth><StockPage /></RequireAuth>} />
+          <Route path="/invoices" element={<RequireAuth><InvoicesPage /></RequireAuth>} />
+          <Route path="/reports" element={<RequireAuth><ReportsPage /></RequireAuth>} />
+          <Route path="/tracker" element={<RequireAuth><TrackerPage /></RequireAuth>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

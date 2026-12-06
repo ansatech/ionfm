@@ -13,8 +13,17 @@ function fmtHM(iso?: string | null) {
 
 export function ScheduleScreen() {
   const { user } = useAuth();
-  const { jobs, clockEntry, clockOn, clockOff, loadingData, refreshAll, setSubScreen } =
-    useAppState();
+  const {
+    jobs,
+    jobScope,
+    setJobScope,
+    clockEntry,
+    clockOn,
+    clockOff,
+    loadingData,
+    refreshAll,
+    setSubScreen,
+  } = useAppState();
 
   return (
     <ScreenContainer>
@@ -50,13 +59,35 @@ export function ScheduleScreen() {
 
       <Card style={styles.dateRow}>
         <Text style={styles.dateTitle}>Live Jobs ({jobs.length})</Text>
-        <Pressable style={styles.refreshBtn} onPress={refreshAll}>
-          {loadingData ? (
-            <ActivityIndicator size="small" color={COLORS.limeDeep} />
-          ) : (
-            <Ionicons name="refresh-outline" size={16} color={COLORS.head} />
-          )}
-        </Pressable>
+        <View style={styles.dateActions}>
+          {user?.engineerId ? (
+            <View style={styles.scopeGroup}>
+              <Pressable
+                style={[styles.scopeBtn, jobScope === 'mine' && styles.scopeBtnOn]}
+                onPress={() => setJobScope('mine')}
+              >
+                <Text style={[styles.scopeText, jobScope === 'mine' && styles.scopeTextOn]}>
+                  My Jobs
+                </Text>
+              </Pressable>
+              <Pressable
+                style={[styles.scopeBtn, jobScope === 'all' && styles.scopeBtnOn]}
+                onPress={() => setJobScope('all')}
+              >
+                <Text style={[styles.scopeText, jobScope === 'all' && styles.scopeTextOn]}>
+                  All Jobs
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+          <Pressable style={styles.refreshBtn} onPress={refreshAll}>
+            {loadingData ? (
+              <ActivityIndicator size="small" color={COLORS.limeDeep} />
+            ) : (
+              <Ionicons name="refresh-outline" size={16} color={COLORS.head} />
+            )}
+          </Pressable>
+        </View>
       </Card>
 
       {jobs.length === 0 ? (
@@ -155,6 +186,18 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   dateTitle: { fontSize: 13, fontWeight: '700', color: COLORS.head },
+  dateActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  scopeGroup: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.soft,
+    borderRadius: 8,
+    padding: 2,
+    gap: 2,
+  },
+  scopeBtn: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
+  scopeBtnOn: { backgroundColor: COLORS.card },
+  scopeText: { fontSize: 11, fontWeight: '600', color: COLORS.muted },
+  scopeTextOn: { color: COLORS.limeInk, fontWeight: '700' },
   refreshBtn: { padding: 6, borderRadius: 8, backgroundColor: COLORS.soft },
   visitCard: { padding: 14, gap: 6 },
   visitTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

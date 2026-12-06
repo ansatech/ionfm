@@ -19,6 +19,9 @@ export class UserResponseDto {
   @Expose()
   avatarColor!: string;
 
+  @Expose()
+  engineerId?: number | null;
+
   @Exclude()
   passwordHash?: string;
 

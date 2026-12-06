@@ -7,14 +7,30 @@ interface Point {
   y: number;
 }
 
+function strokesToSvgDataUrl(strokes: Point[][]): string | null {
+  if (strokes.length === 0) return null;
+  const paths = strokes
+    .filter((s) => s.length > 0)
+    .map((s) => {
+      const cmds = s.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+      return `<path d="${cmds}" fill="none" stroke="#1F2420" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+    })
+    .join('');
+  if (!paths) return null;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 92" width="340" height="92"><rect width="340" height="92" fill="#FFFFFF"/>${paths}</svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
 export function SignaturePad({
   label,
   signed,
   onSignedChange,
+  onSignatureData,
 }: {
   label: string;
   signed: boolean;
   onSignedChange: (signed: boolean) => void;
+  onSignatureData?: (dataUrl: string | null) => void;
 }) {
   const [strokes, setStrokes] = useState<Point[][]>([]);
   const currentStroke = useRef<Point[]>([]);
@@ -26,7 +42,11 @@ export function SignaturePad({
       onPanResponderGrant: (evt) => {
         const { locationX, locationY } = evt.nativeEvent;
         currentStroke.current = [{ x: locationX, y: locationY }];
-        setStrokes((prev) => [...prev, currentStroke.current]);
+        setStrokes((prev) => {
+          const next = [...prev, currentStroke.current];
+          onSignatureData?.(strokesToSvgDataUrl(next));
+          return next;
+        });
         onSignedChange(true);
       },
       onPanResponderMove: (evt) => {
@@ -34,7 +54,9 @@ export function SignaturePad({
         currentStroke.current = [...currentStroke.current, { x: locationX, y: locationY }];
         setStrokes((prev) => {
           const copy = prev.slice(0, -1);
-          return [...copy, currentStroke.current];
+          const next = [...copy, currentStroke.current];
+          onSignatureData?.(strokesToSvgDataUrl(next));
+          return next;
         });
       },
     }),
@@ -43,6 +65,7 @@ export function SignaturePad({
   function clear() {
     setStrokes([]);
     onSignedChange(false);
+    onSignatureData?.(null);
   }
 
   return (

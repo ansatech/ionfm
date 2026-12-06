@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppButton, Card, FormField, ScreenContainer, ScreenHeader } from '../components/ui';
 import { useAppState } from '../context/AppStateContext';
+import { COLORS } from '../theme';
 
 export function RaisePoScreen({ jobId }: { jobId: number }) {
-  const { jobs, raisePo, setSubScreen, showToast } = useAppState();
+  const { jobs, suppliers, raisePo, setSubScreen, showToast } = useAppState();
   const job = jobs.find((j) => j.id === jobId);
   const [supplier, setSupplier] = useState('');
   const [desc, setDesc] = useState('');
@@ -34,6 +35,15 @@ export function RaisePoScreen({ jobId }: { jobId: number }) {
       />
 
       <Card style={styles.card}>
+        {suppliers.length > 0 ? (
+          <View style={styles.chipWrap}>
+            {suppliers.slice(0, 8).map((s) => (
+              <Pressable key={s.id} style={styles.chip} onPress={() => setSupplier(s.name)}>
+                <Text style={styles.chipText}>{s.name}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
         <FormField
           label="Supplier"
           value={supplier}
@@ -76,4 +86,14 @@ const styles = StyleSheet.create({
   row2: { flexDirection: 'row', gap: 10 },
   flex1: { flex: 1 },
   qtyField: { width: 90 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 4 },
+  chip: {
+    backgroundColor: COLORS.limeSoft,
+    borderWidth: 1,
+    borderColor: COLORS.limeLine,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  chipText: { fontSize: 11, fontWeight: '600', color: COLORS.limeInk },
 });

@@ -105,31 +105,31 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: 'dashboard', label: 'Dashboard', path: '/' },
       { key: 'inbox', label: 'Inbox', path: '/inbox' },
       { key: 'jobs', label: 'Jobs', path: '/jobs' },
-      { key: 'jreports', label: 'Job reports', path: '/job-reports', phase2: true },
-      { key: 'schedule', label: 'Schedule', path: '/schedule', phase2: true },
-      { key: 'quotes', label: 'Quotes', path: '/quotes', phase2: true },
+      { key: 'jreports', label: 'Job reports', path: '/job-reports' },
+      { key: 'schedule', label: 'Schedule', path: '/schedule' },
+      { key: 'quotes', label: 'Quotes', path: '/quotes' },
     ],
   },
   {
     heading: 'Compliance',
     items: [
-      { key: 'assets', label: 'Assets & PPM', path: '/assets', phase2: true },
-      { key: 'forms', label: 'Forms', path: '/forms', phase2: true },
+      { key: 'assets', label: 'Assets & PPM', path: '/assets' },
+      { key: 'forms', label: 'Forms', path: '/forms' },
     ],
   },
   {
     heading: 'Purchasing',
     items: [
-      { key: 'pos', label: 'Purchase orders', path: '/purchase-orders', phase2: true },
-      { key: 'suppliers', label: 'Suppliers', path: '/suppliers', phase2: true },
-      { key: 'stock', label: 'Van stock', path: '/stock', phase2: true },
+      { key: 'pos', label: 'Purchase orders', path: '/purchase-orders' },
+      { key: 'suppliers', label: 'Suppliers', path: '/suppliers' },
+      { key: 'stock', label: 'Van stock', path: '/stock' },
     ],
   },
   {
     heading: 'Money',
     items: [
-      { key: 'invoices', label: 'Invoices', path: '/invoices', phase2: true },
-      { key: 'reports', label: 'Reports', path: '/reports', phase2: true },
+      { key: 'invoices', label: 'Invoices', path: '/invoices' },
+      { key: 'reports', label: 'Reports', path: '/reports' },
     ],
   },
   {
@@ -137,7 +137,8 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { key: 'engineers', label: 'Engineers', path: '/engineers' },
       { key: 'subs', label: 'Subcontractors', path: '/subcontractors' },
-      { key: 'tracker', label: 'Tracker', path: '/tracker', phase2: true },
+      { key: 'users', label: 'Users & Logins', path: '/users' },
+      { key: 'tracker', label: 'Tracker', path: '/tracker' },
       { key: 'clients', label: 'Clients', path: '/clients' },
       { key: 'sites', label: 'Sites', path: '/sites' },
     ],

@@ -32,6 +32,27 @@ export function JobDetailPage() {
     }
   }
 
+  async function uploadPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!job || !file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result !== 'string') return;
+      await api(`/jobs/${job.id}/attachments`, {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'photo',
+          filename: file.name,
+          mimeType: file.type || 'image/png',
+          dataUrl: reader.result,
+        }),
+      });
+      await load();
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  }
+
   async function addNote(e: React.FormEvent) {
     e.preventDefault();
     if (!job || !note.trim()) return;
@@ -148,6 +169,41 @@ export function JobDetailPage() {
                   RAMS Sent
                 </label>
               </div>
+            </section>
+
+            <section className="bg-white rounded-xl border border-[var(--line)] p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-[var(--head)]">
+                  Photos &amp; Signatures ({job.attachments?.length || 0})
+                </h3>
+                <label className="px-3 py-1.5 rounded-lg bg-[var(--limeSoft)] border border-[var(--limeLine)] text-[var(--limeInk)] text-xs font-semibold cursor-pointer">
+                  + Upload Photo
+                  <input type="file" accept="image/*" onChange={uploadPhoto} className="hidden" />
+                </label>
+              </div>
+              {!job.attachments || job.attachments.length === 0 ? (
+                <div className="text-xs text-[var(--muted)]">No photos or signatures uploaded yet.</div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {job.attachments.map((att) => (
+                    <div key={att.id} className="border border-[var(--line)] rounded-lg p-2 space-y-1 bg-[var(--soft)]/40">
+                      <img
+                        src={att.dataUrl}
+                        alt={att.filename}
+                        className="w-full h-24 object-contain bg-white rounded border border-[var(--line2)]"
+                      />
+                      <div className="text-[11px] font-semibold text-[var(--head)] truncate">
+                        {att.kind === 'customer_sig'
+                          ? 'Customer Signature'
+                          : att.kind === 'engineer_sig'
+                            ? 'Engineer Signature'
+                            : att.filename}
+                      </div>
+                      <div className="text-[10px] text-[var(--muted)]">by {att.uploadedBy}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
 
             <section className="bg-white rounded-xl border border-[var(--line)] p-5 space-y-4">

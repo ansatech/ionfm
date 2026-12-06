@@ -28,6 +28,7 @@ export class JobsRepository {
         activities: { orderBy: { createdAt: 'desc' } },
         materials: { orderBy: { createdAt: 'desc' } },
         purchaseOrders: { orderBy: { createdAt: 'desc' } },
+        attachments: { orderBy: { createdAt: 'desc' } },
       },
     });
   }
@@ -118,5 +119,20 @@ export class JobsRepository {
     raisedBy: string;
   }) {
     return this.prisma.purchaseOrder.create({ data });
+  }
+
+  createAttachment(data: {
+    jobId: number;
+    kind: string;
+    filename: string;
+    mimeType: string;
+    dataUrl: string;
+    uploadedBy: string;
+  }) {
+    return this.prisma.jobAttachment.create({ data });
+  }
+
+  deleteAttachment(id: number) {
+    return this.prisma.jobAttachment.delete({ where: { id } });
   }
 }

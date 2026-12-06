@@ -5,7 +5,7 @@ import { useAppState } from '../context/AppStateContext';
 import { COLORS } from '../theme';
 
 export function MaterialsScreen({ jobId }: { jobId: number }) {
-  const { addMaterial, setSubScreen, showToast } = useAppState();
+  const { stockItems, addMaterial, setSubScreen, showToast } = useAppState();
   const [name, setName] = useState('');
   const [price, setPrice] = useState('0.00');
   const [qty, setQty] = useState(1);
@@ -33,6 +33,22 @@ export function MaterialsScreen({ jobId }: { jobId: number }) {
       />
 
       <Card style={styles.card}>
+        {stockItems.length > 0 ? (
+          <View style={styles.chipWrap}>
+            {stockItems.slice(0, 8).map((s) => (
+              <Pressable
+                key={s.id}
+                style={styles.chip}
+                onPress={() => {
+                  setName(s.name);
+                  setPrice(s.unitCost.toFixed(2));
+                }}
+              >
+                <Text style={styles.chipText}>{s.name}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
         <FormField
           label="Item Description"
           value={name}
@@ -85,4 +101,14 @@ const styles = StyleSheet.create({
   },
   qtyBtnText: { fontSize: 16, fontWeight: '700', color: COLORS.head },
   qtyVal: { fontSize: 15, fontWeight: '700', color: COLORS.head, minWidth: 20, textAlign: 'center' },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 4 },
+  chip: {
+    backgroundColor: COLORS.limeSoft,
+    borderWidth: 1,
+    borderColor: COLORS.limeLine,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  chipText: { fontSize: 11, fontWeight: '600', color: COLORS.limeInk },
 });

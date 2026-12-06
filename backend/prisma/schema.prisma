@@ -55,6 +55,8 @@ model User {
   clockEntries     ClockEntry[]
   gmailConnections GmailConnection[]
   inboxMessages    InboxMessage[]
+  engineer         Engineer?
+  locationPings    LocationPing[]
 }
 
 model ClockEntry {
@@ -96,8 +98,10 @@ model Client {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  sites Site[]
-  jobs  Job[]
+  sites    Site[]
+  jobs     Job[]
+  quotes   Quote[]
+  invoices Invoice[]
 }
 
 model Site {
@@ -116,6 +120,9 @@ model Site {
 
   client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
   jobs   Job[]
+  quotes Quote[]
+  assets SiteAsset[]
+  forms  ComplianceForm[]
 
   @@index([clientId])
 }
@@ -134,11 +141,14 @@ model Engineer {
   vanReg                String?
   annualLeaveAllowance  Int      @default(28)
   isActive              Boolean  @default(true)
+  userId                Int?     @unique
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
-  absences    EngineerAbsence[]
-  assignments JobAssignment[]
+  user          User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  absences      EngineerAbsence[]
+  assignments   JobAssignment[]
+  locationPings LocationPing[]
 }
 
 model EngineerAbsence {
@@ -200,6 +210,9 @@ model Job {
   activities     JobActivity[]
   materials      JobMaterial[]
   purchaseOrders PurchaseOrder[]
+  attachments    JobAttachment[]
+  invoices       Invoice[]
+  forms          ComplianceForm[]
 
   @@index([status])
   @@index([clientId])
@@ -318,4 +331,196 @@ model InboxMessage {
 
   @@index([userId, receivedAt])
   @@index([connectionId, receivedAt])
+}
+
+model JobAttachment {
+  id         Int      @id @default(autoincrement())
+  jobId      Int
+  kind       String   @default("photo")
+  filename   String
+  mimeType   String   @default("image/png")
+  dataUrl    String
+  uploadedBy String
+  createdAt  DateTime @default(now())
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+}
+
+model Quote {
+  id             Int         @id @default(autoincrement())
+  quoteNumber    String      @unique
+  title          String
+  clientId       Int
+  siteId         Int
+  category       String      @default("Electrical")
+  status         String      @default("DRAFT")
+  notes          String?
+  total          Float       @default(0)
+  validUntil     DateTime?
+  convertedJobId Int?
+  createdBy      String
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  client Client      @relation(fields: [clientId], references: [id])
+  site   Site        @relation(fields: [siteId], references: [id])
+  lines  QuoteLine[]
+
+  @@index([clientId])
+  @@index([status])
+}
+
+model QuoteLine {
+  id          Int    @id @default(autoincrement())
+  quoteId     Int
+  description String
+  qty         Int    @default(1)
+  unitPrice   Float  @default(0)
+  total       Float  @default(0)
+
+  quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@index([quoteId])
+}
+
+model Invoice {
+  id            Int       @id @default(autoincrement())
+  invoiceNumber String    @unique
+  clientId      Int
+  jobId         Int?
+  status        String    @default("DRAFT")
+  subtotal      Float     @default(0)
+  vatAmount     Float     @default(0)
+  total         Float     @default(0)
+  dueDate       DateTime?
+  paidAt        DateTime?
+  notes         String?
+  createdBy     String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  client Client        @relation(fields: [clientId], references: [id])
+  job    Job?          @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  lines  InvoiceLine[]
+
+  @@index([clientId])
+  @@index([jobId])
+  @@index([status])
+}
+
+model InvoiceLine {
+  id          Int    @id @default(autoincrement())
+  invoiceId   Int
+  description String
+  qty         Int    @default(1)
+  unitPrice   Float  @default(0)
+  total       Float  @default(0)
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+}
+
+model Supplier {
+  id           Int      @id @default(autoincrement())
+  name         String   @unique
+  accountCode  String?
+  category     String?
+  contactName  String?
+  email        String?
+  phone        String?
+  website      String?
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model StockItem {
+  id         Int             @id @default(autoincrement())
+  sku        String          @unique
+  name       String
+  category   String          @default("General")
+  location   String          @default("Main Warehouse")
+  qty        Int             @default(0)
+  minQty     Int             @default(5)
+  unitCost   Float           @default(0)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  movements  StockMovement[]
+}
+
+model StockMovement {
+  id          Int      @id @default(autoincrement())
+  stockItemId Int
+  delta       Int
+  reason      String
+  actorName   String
+  createdAt   DateTime @default(now())
+
+  stockItem StockItem @relation(fields: [stockItemId], references: [id], onDelete: Cascade)
+
+  @@index([stockItemId])
+}
+
+model SiteAsset {
+  id              Int       @id @default(autoincrement())
+  siteId          Int
+  assetTag        String    @unique
+  name            String
+  category        String
+  manufacturer    String?
+  model           String?
+  serialNumber    String?
+  location        String?
+  status          String    @default("COMPLIANT")
+  ppmIntervalDays Int       @default(180)
+  lastServiceAt   DateTime?
+  nextServiceDue  DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId])
+  @@index([status])
+}
+
+model ComplianceForm {
+  id         Int       @id @default(autoincrement())
+  certNumber String    @unique
+  formType   String
+  siteId     Int
+  jobId      Int?
+  engineer   String
+  status     String    @default("PASSED")
+  notes      String?
+  issuedAt   DateTime  @default(now())
+  expiresAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  job  Job? @relation(fields: [jobId], references: [id], onDelete: SetNull)
+
+  @@index([siteId])
+  @@index([jobId])
+}
+
+model LocationPing {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  engineerId Int?
+  jobId      Int?
+  event      String   @default("checkin")
+  lat        Float
+  lng        Float
+  accuracy   Float?
+  createdAt  DateTime @default(now())
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  engineer Engineer? @relation(fields: [engineerId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([engineerId, createdAt])
 }

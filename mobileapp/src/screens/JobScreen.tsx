@@ -1,12 +1,13 @@
-import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SignaturePad } from '../components/SignaturePad';
 import { AppButton, Card, FormField, ScreenContainer, ScreenHeader } from '../components/ui';
 import { useAppState } from '../context/AppStateContext';
 import { COLORS } from '../theme';
 
 export function JobScreen({ jobId }: { jobId: number }) {
-  const { jobs, loadJobDetail, updateJob, setSubScreen, showToast } = useAppState();
+  const { jobs, loadJobDetail, updateJob, uploadAttachment, sendGpsPing, setSubScreen, showToast } =
+    useAppState();
   const job = jobs.find((j) => j.id === jobId);
 
   const [outcome, setOutcome] = useState(job?.completionOutcome || '');
@@ -14,6 +15,9 @@ export function JobScreen({ jobId }: { jobId: number }) {
   const [engineerNotes, setEngineerNotes] = useState(job?.engineerNotes || '');
   const [customerSigned, setCustomerSigned] = useState(Boolean(job?.customerSigned));
   const [engineerSigned, setEngineerSigned] = useState(Boolean(job?.engineerSigned));
+  const [customerSigData, setCustomerSigData] = useState<string | null>(null);
+  const [engineerSigData, setEngineerSigData] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     loadJobDetail(jobId).then((loaded) => {
@@ -29,10 +33,31 @@ export function JobScreen({ jobId }: { jobId: number }) {
 
   const materials = job.materials || [];
   const pos = job.purchaseOrders || [];
+  const attachments = job.attachments || [];
 
   async function setStatus(status: string, label: string) {
     await updateJob(job!.id, { status, subStatus: null });
+    if (status === 'PROGRESS') sendGpsPing('job_start', job!.id);
+    if (status === 'COMPLETED') sendGpsPing('job_complete', job!.id);
     showToast(label);
+  }
+
+  function handleWebPhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !job) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result !== 'string') return;
+      await uploadAttachment(job.id, {
+        kind: 'photo',
+        filename: file.name,
+        mimeType: file.type || 'image/png',
+        dataUrl: reader.result,
+      });
+      showToast(`Uploaded ${file.name}`);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
   }
 
   async function saveSignOff() {
@@ -46,6 +71,22 @@ export function JobScreen({ jobId }: { jobId: number }) {
         : outcome === 'Parts required' || outcome === 'Return visit' || outcome === 'No access'
           ? 'PARTS'
           : job!.status;
+    if (customerSigData) {
+      await uploadAttachment(job!.id, {
+        kind: 'customer_sig',
+        filename: `customer-sig-${job!.jobNumber}.svg`,
+        mimeType: 'image/svg+xml',
+        dataUrl: customerSigData,
+      });
+    }
+    if (engineerSigData) {
+      await uploadAttachment(job!.id, {
+        kind: 'engineer_sig',
+        filename: `engineer-sig-${job!.jobNumber}.svg`,
+        mimeType: 'image/svg+xml',
+        dataUrl: engineerSigData,
+      });
+    }
     await updateJob(job!.id, {
       status: nextStatus,
       subStatus: nextStatus === 'PARTS' ? outcome : null,
@@ -55,7 +96,8 @@ export function JobScreen({ jobId }: { jobId: number }) {
       customerSigned,
       engineerSigned,
     });
-    showToast('Sign-off saved to database');
+    if (nextStatus === 'COMPLETED') sendGpsPing('job_complete', job!.id);
+    showToast('Sign-off & signatures saved');
   }
 
   return (
@@ -165,6 +207,46 @@ export function JobScreen({ jobId }: { jobId: number }) {
 
       <Card>
         <View style={styles.secHead}>
+          <Text style={styles.secTitle}>Site Photos &amp; Signatures ({attachments.length})</Text>
+          {Platform.OS === 'web' ? (
+            <>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                style={{ display: 'none' }}
+                onChange={handleWebPhotoChange}
+              />
+              <AppButton
+                label="+ Add photo"
+                variant="small"
+                onPress={() => fileRef.current?.click()}
+              />
+            </>
+          ) : null}
+        </View>
+        {attachments.length === 0 ? (
+          <Text style={styles.emptySub}>No site photos or signatures uploaded yet.</Text>
+        ) : (
+          <View style={styles.photoGrid}>
+            {attachments.map((att) => (
+              <View key={att.id} style={styles.photoCard}>
+                <Image source={{ uri: att.dataUrl }} style={styles.photoThumb} resizeMode="contain" />
+                <Text style={styles.photoLabel} numberOfLines={1}>
+                  {att.kind === 'customer_sig'
+                    ? 'Customer Sig'
+                    : att.kind === 'engineer_sig'
+                      ? 'Engineer Sig'
+                      : att.filename}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
+      </Card>
+
+      <Card>
+        <View style={styles.secHead}>
           <Text style={styles.secTitle}>Compliance</Text>
           <AppButton
             label={job.part6CertRef ? `Part 6: ${job.part6CertRef}` : 'Open Part 6'}
@@ -208,11 +290,13 @@ export function JobScreen({ jobId }: { jobId: number }) {
           label="Customer signature"
           signed={customerSigned}
           onSignedChange={setCustomerSigned}
+          onSignatureData={setCustomerSigData}
         />
         <SignaturePad
           label="Engineer signature"
           signed={engineerSigned}
           onSignedChange={setEngineerSigned}
+          onSignatureData={setEngineerSigData}
         />
 
         <AppButton label="Save sign-off" icon="checkmark-done" onPress={saveSignOff} />
@@ -257,4 +341,16 @@ const styles = StyleSheet.create({
   outcomeText: { fontSize: 11, fontWeight: '600', color: COLORS.ink },
   outcomeTextOn: { color: COLORS.limeInk, fontWeight: '700' },
   notesInput: { minHeight: 68, textAlignVertical: 'top' },
+  photoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  photoCard: {
+    width: 100,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.soft,
+    padding: 4,
+    gap: 4,
+  },
+  photoThumb: { width: '100%', height: 64, backgroundColor: '#fff', borderRadius: 4 },
+  photoLabel: { fontSize: 10, fontWeight: '600', color: COLORS.head },
 });

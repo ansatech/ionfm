@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { AddActivityDto } from './dto/add-activity.dto';
+import { AddAttachmentDto } from './dto/add-attachment.dto';
 import { AddMaterialDto } from './dto/add-material.dto';
 import { BulkStatusDto } from './dto/bulk-status.dto';
 import { CreateJobDto } from './dto/create-job.dto';
@@ -70,5 +71,22 @@ export class JobsController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.jobs.raisePo(id, dto, user.name);
+  }
+
+  @Post(':id/attachments')
+  addAttachment(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: AddAttachmentDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.jobs.addAttachment(id, dto, user.name);
+  }
+
+  @Delete(':id/attachments/:attachmentId')
+  deleteAttachment(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('attachmentId', ParseIntPipe) attachmentId: number,
+  ) {
+    return this.jobs.deleteAttachment(id, attachmentId);
   }
 }

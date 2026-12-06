@@ -3,6 +3,7 @@ import { JobStatus, Prisma } from '@prisma/client';
 import { BulkStatusDto } from './dto/bulk-status.dto';
 import { CreateJobDto } from './dto/create-job.dto';
 import { JobQueryDto } from './dto/job-query.dto';
+import { AddAttachmentDto } from './dto/add-attachment.dto';
 import { AddMaterialDto } from './dto/add-material.dto';
 import { RaisePoDto } from './dto/raise-po.dto';
 import { UpdateJobDto } from './dto/update-job.dto';
@@ -229,5 +230,36 @@ export class JobsService {
       `Raised ${poNumber} with ${dto.supplier.trim()} (£${total.toFixed(2)})`,
     );
     return po;
+  }
+
+  async addAttachment(idOrNo: number, dto: AddAttachmentDto, actorName: string) {
+    const existing = await this.get(idOrNo);
+    const kind = dto.kind || 'photo';
+    const att = await this.repo.createAttachment({
+      jobId: existing.id,
+      kind,
+      filename: dto.filename.trim(),
+      mimeType: dto.mimeType || 'image/png',
+      dataUrl: dto.dataUrl,
+      uploadedBy: actorName,
+    });
+    if (kind === 'customer_sig') {
+      await this.repo.update(existing.id, { customerSigned: true });
+    } else if (kind === 'engineer_sig') {
+      await this.repo.update(existing.id, { engineerSigned: true });
+    }
+    await this.repo.createActivity(
+      existing.id,
+      actorName,
+      'attachment',
+      `Uploaded ${kind}: ${dto.filename.trim()}`,
+    );
+    return att;
+  }
+
+  async deleteAttachment(idOrNo: number, attachmentId: number) {
+    await this.get(idOrNo);
+    await this.repo.deleteAttachment(attachmentId);
+    return { ok: true };
   }
 }

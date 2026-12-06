@@ -28,6 +28,7 @@ export interface AuthUser {
   role: string;
   initials: string;
   avatarColor: string;
+  engineerId?: number | null;
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {

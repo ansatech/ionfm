@@ -22,7 +22,10 @@ export class AuthService {
     private readonly jwt: JwtService,
   ) {}
 
-  private async createSessionAndToken(user: User, meta: SessionMeta): Promise<AuthResponseDto> {
+  private async createSessionAndToken(
+    user: User & { engineer?: { id: number } | null },
+    meta: SessionMeta,
+  ): Promise<AuthResponseDto> {
     const session = await this.repo.createSession({
       userId: user.id,
       ipAddress: meta.ipAddress || null,
@@ -43,7 +46,7 @@ export class AuthService {
       {
         access_token: await this.jwt.signAsync(payload),
         sessionId: session.id,
-        user,
+        user: { ...user, engineerId: user.engineer?.id ?? null },
       },
       { excludeExtraneousValues: true },
     );
@@ -121,6 +124,10 @@ export class AuthService {
   async me(userId: number): Promise<UserResponseDto> {
     const user = await this.repo.findUserById(userId);
     if (!user) throw new NotFoundException('User not found');
-    return plainToInstance(UserResponseDto, user, { excludeExtraneousValues: true });
+    return plainToInstance(
+      UserResponseDto,
+      { ...user, engineerId: user.engineer?.id ?? null },
+      { excludeExtraneousValues: true },
+    );
   }
 }
