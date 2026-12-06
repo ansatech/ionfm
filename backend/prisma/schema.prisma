@@ -1,0 +1,321 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  DIRECTOR
+  OFFICE
+  ENGINEER
+  SUBCONTRACTOR
+}
+
+enum AbsenceType {
+  LEAVE
+  SICK
+  TRAINING
+  CUSTOM
+}
+
+enum JobType {
+  CALL
+  SERVICE
+  PROJECT
+  INSTALL
+  QUOTE
+}
+
+enum JobStatus {
+  NEW
+  ALLOCATED
+  PROGRESS
+  PARTS
+  COMPLETED
+  REQINV
+  INVOICED
+  ARCHIVED
+}
+
+model User {
+  id           Int           @id @default(autoincrement())
+  email        String        @unique
+  passwordHash String
+  name         String
+  role         UserRole      @default(OFFICE)
+  initials     String
+  avatarColor  String        @default("#545454")
+  isActive     Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  sessions         UserSession[]
+  clockEntries     ClockEntry[]
+  gmailConnections GmailConnection[]
+  inboxMessages    InboxMessage[]
+}
+
+model ClockEntry {
+  id           Int       @id @default(autoincrement())
+  userId       Int
+  date         String
+  clockedOnAt  DateTime  @default(now())
+  clockedOffAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+}
+
+model UserSession {
+  id         String    @id @default(uuid())
+  userId     Int
+  userAgent  String?
+  ipAddress  String?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastSeenAt DateTime  @default(now())
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Client {
+  id               Int      @id @default(autoincrement())
+  name             String   @unique
+  accountRef       String?
+  invoiceEmail     String?
+  cisApplicable    Boolean  @default(false)
+  paymentTermsDays Int      @default(30)
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  sites Site[]
+  jobs  Job[]
+}
+
+model Site {
+  id           Int      @id @default(autoincrement())
+  clientId     Int
+  name         String
+  address      String?
+  postcode     String?
+  accessNotes  String?
+  openingHours String?
+  contactName  String?
+  contactPhone String?
+  contactEmail String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  jobs   Job[]
+
+  @@index([clientId])
+}
+
+model Engineer {
+  id                    Int      @id @default(autoincrement())
+  code                  String   @unique
+  name                  String
+  isSubcontractor       Boolean  @default(false)
+  avatarColor           String   @default("#4E7A1C")
+  trade                 String?
+  contactName           String?
+  email                 String?
+  phone                 String?
+  hourlyRate            Float    @default(45)
+  vanReg                String?
+  annualLeaveAllowance  Int      @default(28)
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  absences    EngineerAbsence[]
+  assignments JobAssignment[]
+}
+
+model EngineerAbsence {
+  id         Int         @id @default(autoincrement())
+  engineerId Int
+  date       String
+  type       AbsenceType @default(LEAVE)
+  startTime  String?
+  endTime    String?
+  note       String?
+  createdAt  DateTime    @default(now())
+
+  engineer Engineer @relation(fields: [engineerId], references: [id], onDelete: Cascade)
+
+  @@index([engineerId])
+}
+
+model Job {
+  id             Int       @id @default(autoincrement())
+  jobNumber      Int       @unique
+  type           JobType   @default(CALL)
+  name           String
+  description    String?
+  category       String
+  clientId       Int
+  siteId         Int
+  orderRef       String?
+  priority       Int       @default(3)
+  clientPriority String?
+  status         JobStatus @default(NEW)
+  subStatus      String?
+  value          Float     @default(0)
+  targetAt       DateTime?
+  scheduledAt    DateTime?
+  completedAt    DateTime?
+  autoLogged     Boolean   @default(false)
+  awaitingPo     Boolean   @default(false)
+  ramsRequired   Boolean   @default(false)
+  ramsSent       Boolean   @default(false)
+  extraWorks     Boolean   @default(false)
+  returnVisit    Boolean   @default(false)
+  whatsappGroup  Boolean   @default(false)
+  poNumber          String?
+  invoiceNumber     String?
+  fromQuoteNo       Int?
+  completionOutcome String?
+  customerName      String?
+  engineerNotes     String?
+  customerSigned    Boolean  @default(false)
+  engineerSigned    Boolean  @default(false)
+  part6CertRef      String?
+  part6Notes        String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  client         Client          @relation(fields: [clientId], references: [id])
+  site           Site            @relation(fields: [siteId], references: [id])
+  assignments    JobAssignment[]
+  activities     JobActivity[]
+  materials      JobMaterial[]
+  purchaseOrders PurchaseOrder[]
+
+  @@index([status])
+  @@index([clientId])
+  @@index([siteId])
+  @@index([type])
+}
+
+model JobMaterial {
+  id        Int      @id @default(autoincrement())
+  jobId     Int
+  name      String
+  qty       Int      @default(1)
+  unitPrice Float    @default(0)
+  source    String   @default("other")
+  addedBy   String
+  createdAt DateTime @default(now())
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+}
+
+model PurchaseOrder {
+  id          Int      @id @default(autoincrement())
+  poNumber    String   @unique
+  jobId       Int
+  supplier    String
+  description String
+  qty         Int      @default(1)
+  unitPrice   Float    @default(0)
+  total       Float    @default(0)
+  raisedBy    String
+  status      String   @default("RAISED")
+  createdAt   DateTime @default(now())
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+}
+
+model JobAssignment {
+  id         Int      @id @default(autoincrement())
+  jobId      Int
+  engineerId Int
+  assignedAt DateTime @default(now())
+
+  job      Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  engineer Engineer @relation(fields: [engineerId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, engineerId])
+}
+
+model JobActivity {
+  id        Int      @id @default(autoincrement())
+  jobId     Int
+  actorName String
+  kind      String   @default("note")
+  message   String
+  createdAt DateTime @default(now())
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+}
+
+model AppIntegration {
+  id           Int      @id @default(autoincrement())
+  provider     String   @unique
+  clientId     String?
+  clientSecret String?
+  redirectUri  String?
+  pubsubTopic  String?
+  webhookToken String?
+  updatedAt    DateTime @updatedAt
+}
+
+model GmailConnection {
+  id             Int       @id @default(autoincrement())
+  userId         Int
+  gmailEmail     String
+  accessToken    String?
+  refreshToken   String?
+  tokenExpiry    DateTime?
+  lastHistoryId  String?
+  watchExpiresAt DateTime?
+  status         String    @default("CONNECTED")
+  lastSyncedAt   DateTime?
+  lastError      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages InboxMessage[]
+
+  @@unique([userId, gmailEmail])
+}
+
+model InboxMessage {
+  id             Int      @id @default(autoincrement())
+  userId         Int
+  connectionId   Int
+  gmailMessageId String   @unique
+  threadId       String?
+  fromName       String?
+  fromEmail      String
+  subject        String
+  snippet        String?
+  bodyText       String?
+  bodyHtml       String?
+  receivedAt     DateTime
+  isRead         Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection GmailConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, receivedAt])
+  @@index([connectionId, receivedAt])
+}
