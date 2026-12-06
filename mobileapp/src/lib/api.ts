@@ -50,5 +50,6 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new Error(body.message || `Request failed (${res.status})`);
   }
 
-  return res.json();
+  const text = await res.text();
+  return (text ? JSON.parse(text) : null) as T;
 }

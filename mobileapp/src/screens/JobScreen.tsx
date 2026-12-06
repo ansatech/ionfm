@@ -231,7 +231,21 @@ export function JobScreen({ jobId }: { jobId: number }) {
           <View style={styles.photoGrid}>
             {attachments.map((att) => (
               <View key={att.id} style={styles.photoCard}>
-                <Image source={{ uri: att.dataUrl }} style={styles.photoThumb} resizeMode="contain" />
+                {Platform.OS === 'web' ? (
+                  <img
+                    src={att.dataUrl}
+                    alt={att.filename}
+                    style={{
+                      width: '100%',
+                      height: 64,
+                      objectFit: 'contain',
+                      backgroundColor: '#fff',
+                      borderRadius: 4,
+                    }}
+                  />
+                ) : (
+                  <Image source={{ uri: att.dataUrl }} style={styles.photoThumb} resizeMode="contain" />
+                )}
                 <Text style={styles.photoLabel} numberOfLines={1}>
                   {att.kind === 'customer_sig'
                     ? 'Customer Sig'
