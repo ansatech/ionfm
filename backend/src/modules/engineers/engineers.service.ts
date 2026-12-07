@@ -14,6 +14,10 @@ export class EngineersService {
     return this.repo.findAll(filter);
   }
 
+  get(id: number) {
+    return this.repo.findById(id);
+  }
+
   create(dto: CreateEngineerDto) {
     return this.repo.create(dto);
   }
@@ -24,5 +28,9 @@ export class EngineersService {
 
   addAbsence(id: number, dto: CreateAbsenceDto) {
     return this.repo.createAbsence(id, dto);
+  }
+
+  removeAbsence(id: number, absenceId: number) {
+    return this.repo.deleteAbsence(id, absenceId);
   }
 }

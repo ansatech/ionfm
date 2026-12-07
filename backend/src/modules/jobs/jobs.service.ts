@@ -1,15 +1,53 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { JobStatus, Prisma } from '@prisma/client';
-import { BulkStatusDto } from './dto/bulk-status.dto';
-import { CreateJobDto } from './dto/create-job.dto';
-import { JobQueryDto } from './dto/job-query.dto';
+import { JobStatus, JobType, Prisma } from '@prisma/client';
 import { AddAttachmentDto } from './dto/add-attachment.dto';
 import { AddMaterialDto } from './dto/add-material.dto';
+import { BulkStatusDto } from './dto/bulk-status.dto';
+import { CreateCostLineDto, UpdateCostLineDto } from './dto/cost-line.dto';
+import { CreateJobDto } from './dto/create-job.dto';
+import { UpdateJobAssetDto } from './dto/job-asset.dto';
+import { JobQueryDto } from './dto/job-query.dto';
 import { RaisePoDto } from './dto/raise-po.dto';
 import { UpdateJobDto } from './dto/update-job.dto';
+import { CreateVisitDto, UpdateVisitDto } from './dto/visit.dto';
 import { JobsRepository } from './jobs.repository';
 
 const OPEN_STATUSES: JobStatus[] = ['NEW', 'ALLOCATED', 'PROGRESS', 'PARTS'];
+
+const CATEGORY_KEYWORDS: [RegExp, string][] = [
+  [/fire\s*alarm|smoke\s*detector|heat\s*detector|mcp|sounder|fire\s*panel|apollo|hochiki|kentec/i, 'Fire alarm'],
+  [/emergency\s*light|emg\s*light|bulkhead|exit\s*sign|3[\s-]*hour\s*test/i, 'Emergency lighting'],
+  [/extinguisher|co2|foam|water\s*jet|powder/i, 'Fire extinguishers'],
+  [/fire\s*door|intumescent|closer/i, 'Fire doors'],
+  [/roller\s*shutter|shutter/i, 'Roller shutters'],
+  [/industrial\s*door|sectional\s*door|loading\s*bay/i, 'Industrial doors'],
+  [/gate|barrier|bollard|intercom/i, 'Automatic gates'],
+  [/power[\s-]*operated|auto[\s-]*door|sliding\s*door|swing\s*door|en\s*16005/i, 'Power-operated doors'],
+  [/intruder|pir|alarm\s*panel|texecom|galaxy|redcare/i, 'Intruder alarm'],
+  [/cctv|camera|nvr|dvr|hikvision|dahua/i, 'CCTV'],
+  [/access\s*control|paxton|fob|maglock|card\s*reader/i, 'Access control'],
+  [/pat\s*test|portable\s*appliance/i, 'PAT testing'],
+  [/aov|smoke\s*vent/i, 'AOVs'],
+  [/eicr|fixed\s*wire|electrical\s*test/i, 'Electrical testing'],
+];
+
+function hhmmNow(): string {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function todayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function diffHhmm(start?: string | null, end?: string | null): number {
+  if (!start || !end) return 0;
+  const [sh, sm] = start.split(':').map(Number);
+  const [eh, em] = end.split(':').map(Number);
+  if ([sh, sm, eh, em].some((n) => Number.isNaN(n))) return 0;
+  return Math.max(0, eh * 60 + em - (sh * 60 + sm));
+}
 
 @Injectable()
 export class JobsService {
@@ -26,20 +64,25 @@ export class JobsService {
     counts.ALL = allJobs.filter((j) => j.status !== 'ARCHIVED').length;
 
     const attention = {
-      overdue: allJobs.filter((j) => OPEN_STATUSES.includes(j.status) && j.targetAt && j.targetAt < now).length,
+      overdue: allJobs.filter(
+        (j) => OPEN_STATUSES.includes(j.status) && !j.noTarget && j.targetAt && j.targetAt < now,
+      ).length,
       rams: allJobs.filter((j) => OPEN_STATUSES.includes(j.status) && j.ramsRequired && !j.ramsSent).length,
       awaitingPo: allJobs.filter((j) => OPEN_STATUSES.includes(j.status) && j.awaitingPo).length,
-      unassigned: allJobs.filter((j) => OPEN_STATUSES.includes(j.status) && j.assignments.length === 0).length,
+      unassigned: allJobs.filter(
+        (j) => OPEN_STATUSES.includes(j.status) && j.assignments.length === 0 && j.visits.length === 0,
+      ).length,
     };
 
     const q = (query.q || '').trim().toLowerCase();
     let items = allJobs.filter((j) => {
+      if (query.hideAuto === 'true' && j.autoLogged) return false;
       if (query.attn) {
         if (!OPEN_STATUSES.includes(j.status)) return false;
-        if (query.attn === 'overdue' && !(j.targetAt && j.targetAt < now)) return false;
+        if (query.attn === 'overdue' && (j.noTarget || !(j.targetAt && j.targetAt < now))) return false;
         if (query.attn === 'rams' && !(j.ramsRequired && !j.ramsSent)) return false;
         if (query.attn === 'po' && !j.awaitingPo) return false;
-        if (query.attn === 'unassigned' && j.assignments.length > 0) return false;
+        if (query.attn === 'unassigned' && (j.assignments.length > 0 || j.visits.length > 0)) return false;
       } else if (!query.status || query.status === 'ALL') {
         if (j.status === 'ARCHIVED' && !q) return false;
       } else {
@@ -51,14 +94,17 @@ export class JobsService {
       if (query.clientId && j.clientId !== Number(query.clientId)) return false;
       if (query.engineerId) {
         if (query.engineerId === 'none') {
-          if (j.assignments.length > 0) return false;
+          if (j.assignments.length > 0 || j.visits.length > 0) return false;
         } else {
           const eid = Number(query.engineerId);
-          if (!j.assignments.some((a) => a.engineerId === eid)) return false;
+          const hasEng =
+            j.assignments.some((a) => a.engineerId === eid) ||
+            j.visits.some((v) => v.engineerId === eid);
+          if (!hasEng) return false;
         }
       }
       if (q) {
-        const hay = `${j.jobNumber} job-${j.jobNumber} ${j.name} ${j.category} ${j.orderRef || ''} ${j.client.name} ${j.site.name} ${j.description || ''}`.toLowerCase();
+        const hay = `${j.jobNumber} job-${j.jobNumber} ${j.name} ${j.category} ${j.orderRef || ''} ${j.client.name} ${j.site.name} ${j.site.postcode || ''} ${j.description || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -93,6 +139,118 @@ export class JobsService {
     return { items, counts, attention };
   }
 
+  async parseWorksOrder(rawText: string) {
+    const text = (rawText || '').trim();
+    const clients = await this.repo.findAllClientsAndSitesForParser();
+
+    const pcMatch = text.match(/\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\b/i);
+    const extractedPostcode = pcMatch ? `${pcMatch[1].toUpperCase()} ${pcMatch[2].toUpperCase()}` : null;
+    const normPc = extractedPostcode ? extractedPostcode.replace(/\s+/g, '') : null;
+
+    let matchedClientId: number | null = null;
+    let matchedSiteId: number | null = null;
+    const lower = text.toLowerCase();
+
+    if (normPc) {
+      for (const c of clients) {
+        const hit = c.sites.find((s) => (s.postcode || '').replace(/\s+/g, '').toUpperCase() === normPc);
+        if (hit) {
+          matchedClientId = c.id;
+          matchedSiteId = hit.id;
+          break;
+        }
+      }
+    }
+
+    if (!matchedSiteId) {
+      for (const c of clients) {
+        const hit = c.sites.find((s) => s.name && lower.includes(s.name.toLowerCase()));
+        if (hit) {
+          matchedClientId = c.id;
+          matchedSiteId = hit.id;
+          break;
+        }
+      }
+    }
+
+    if (!matchedClientId) {
+      const cHit = clients.find(
+        (c) =>
+          (c.name && lower.includes(c.name.toLowerCase())) ||
+          (c.accountRef && lower.includes(c.accountRef.toLowerCase())),
+      );
+      if (cHit) {
+        matchedClientId = cHit.id;
+        matchedSiteId = cHit.sites[0]?.id ?? null;
+      }
+    }
+
+    const woMatch = text.match(
+      /(?:works?\s*order|order\s*(?:no|number|ref|#)|wo\s*(?:no|#|:)|po\s*(?:no|#|:))\s*[:#-]?\s*([A-Z0-9][A-Z0-9\-\/]{2,24})/i,
+    );
+    const orderRef = woMatch ? woMatch[1].trim() : null;
+
+    let category = 'Electrical';
+    for (const [rx, cat] of CATEGORY_KEYWORDS) {
+      if (rx.test(text)) {
+        category = cat;
+        break;
+      }
+    }
+
+    let type: JobType = 'CALL';
+    if (/\b(ppm|annual\s*service|6[\s-]*month|routine\s*service|preventative|inspection)\b/i.test(text)) {
+      type = 'SERVICE';
+    } else if (/\b(supply\s*and\s*fit|install|new\s*system|commissioning)\b/i.test(text)) {
+      type = 'INSTALL';
+    }
+
+    let priority = 3;
+    let hoursToAdd = 24;
+    if (/\b(2\s*h(?:our|r)?s?|emergency|critical|p1)\b/i.test(text)) {
+      priority = 1;
+      hoursToAdd = 2;
+    } else if (/\b(4\s*h(?:our|r)?s?|urgent|same\s*day|p2)\b/i.test(text)) {
+      priority = 2;
+      hoursToAdd = 4;
+    } else if (/\b(24\s*h(?:our|r)?s?|next\s*day|high|p3)\b/i.test(text)) {
+      priority = 3;
+      hoursToAdd = 24;
+    } else if (/\b(3\s*days?|72\s*h(?:our|r)?s?|medium|p4)\b/i.test(text)) {
+      priority = 4;
+      hoursToAdd = 72;
+    } else if (/\b(10\s*days?|2\s*weeks?|p5)\b/i.test(text)) {
+      priority = 5;
+      hoursToAdd = 240;
+    } else if (/\b(30\s*days?|1\s*month|routine|p6)\b/i.test(text)) {
+      priority = 6;
+      hoursToAdd = 720;
+    } else if (/\b(planned|scheduled|p7)\b/i.test(text)) {
+      priority = 7;
+      hoursToAdd = 720;
+    }
+
+    const targetAt = new Date(Date.now() + hoursToAdd * 3600 * 1000).toISOString();
+    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const subjectLine = lines.find((l) => /^subject\s*:/i.test(l));
+    const suggestedTitle = subjectLine
+      ? subjectLine.replace(/^subject\s*:\s*/i, '').slice(0, 90)
+      : (lines[0] || `${category} attendance`).slice(0, 90);
+
+    return {
+      matchedClientId,
+      matchedSiteId,
+      extractedPostcode,
+      orderRef,
+      category,
+      type,
+      priority,
+      targetAt,
+      suggestedTitle,
+      cleanDescription: text,
+    };
+  }
+
   async get(idOrNo: number) {
     const job = await this.repo.findByIdOrNumber(idOrNo);
     if (!job) throw new NotFoundException('Job not found');
@@ -101,11 +259,18 @@ export class JobsService {
 
   async create(dto: CreateJobDto, actorName: string) {
     const nextNo = (await this.repo.getMaxJobNumber()) + 1;
-    const engIds = dto.engineerIds || [];
+    const visitEngIds = dto.initialVisit?.engineerIds || [];
+    const engIds = Array.from(new Set([...(dto.engineerIds || []), ...visitEngIds]));
     const initialStatus: JobStatus =
       dto.status || (engIds.length > 0 && !dto.awaitingPo ? 'ALLOCATED' : 'NEW');
 
-    return this.repo.create({
+    const scheduledDate = dto.initialVisit?.date
+      ? new Date(`${dto.initialVisit.date}T${dto.initialVisit.startTime || '09:00'}:00`)
+      : dto.scheduledAt
+        ? new Date(dto.scheduledAt)
+        : null;
+
+    const job = await this.repo.create({
       jobNumber: nextNo,
       type: dto.type,
       name: dto.name,
@@ -119,30 +284,59 @@ export class JobsService {
       status: initialStatus,
       subStatus: dto.subStatus || null,
       value: dto.value ?? 0,
-      targetAt: dto.targetAt ? new Date(dto.targetAt) : null,
-      scheduledAt: dto.scheduledAt ? new Date(dto.scheduledAt) : null,
+      targetAt: dto.noTarget ? null : dto.targetAt ? new Date(dto.targetAt) : null,
+      scheduledAt: scheduledDate,
+      noTarget: dto.noTarget ?? false,
+      autoLogged: dto.autoLogged ?? false,
       awaitingPo: dto.awaitingPo ?? false,
       ramsRequired: dto.ramsRequired ?? false,
       ramsSent: dto.ramsSent ?? false,
+      whatsappGroup: dto.whatsappGroup ?? false,
+      officeNotesForEngineer: dto.officeNotesForEngineer || null,
+      engineerNoteImportant: dto.engineerNoteImportant ?? false,
+      internalNotes: dto.internalNotes || null,
+      extrasJson: dto.extrasJson ? (dto.extrasJson as Prisma.InputJsonValue) : undefined,
       assignments: engIds.length
         ? { create: engIds.map((engineerId) => ({ engineerId })) }
         : undefined,
+      visits:
+        dto.initialVisit && visitEngIds.length > 0
+          ? {
+              create: visitEngIds.map((engineerId) => ({
+                engineerId,
+                date: dto.initialVisit!.date,
+                startTime: dto.initialVisit!.startTime || '09:00',
+                endTime: dto.initialVisit!.endTime || '11:00',
+                outcome: 'Booked',
+              })),
+            }
+          : undefined,
+      jobAssets:
+        dto.assetIds && dto.assetIds.length > 0
+          ? { create: dto.assetIds.map((assetId) => ({ assetId })) }
+          : undefined,
       activities: {
         create: {
           actorName,
           kind: 'created',
-          message: `Job ${nextNo} created (${dto.category})`,
+          message: `Job #${nextNo} created (${dto.category})`,
         },
       },
     });
+
+    return this.get(job.id);
   }
 
   async update(idOrNo: number, dto: UpdateJobDto, actorName: string) {
     const existing = await this.get(idOrNo);
-    const { engineerIds, targetAt, scheduledAt, ...rest } = dto;
+    const { engineerIds, targetAt, scheduledAt, extrasJson, ...rest } = dto;
     const data: Prisma.JobUpdateInput = { ...rest };
 
+    if (extrasJson !== undefined) {
+      data.extrasJson = extrasJson as Prisma.InputJsonValue;
+    }
     if (targetAt !== undefined) data.targetAt = targetAt ? new Date(targetAt) : null;
+    if (dto.noTarget === true) data.targetAt = null;
     if (scheduledAt !== undefined) data.scheduledAt = scheduledAt ? new Date(scheduledAt) : null;
     if (dto.status && !OPEN_STATUSES.includes(dto.status) && !existing.completedAt) {
       data.completedAt = new Date();
@@ -154,19 +348,22 @@ export class JobsService {
         `Status changed to ${dto.status}${dto.subStatus ? ` (${dto.subStatus})` : ''}`,
       );
     }
+    if (dto.type && dto.type !== existing.type) {
+      activityMessages.push(`Job type changed to ${dto.type}`);
+    }
 
     if (engineerIds !== undefined) {
       await this.repo.replaceAssignments(existing.id, engineerIds);
       activityMessages.push(`Updated engineer assignments (${engineerIds.length} assigned)`);
     }
 
-    const updated = await this.repo.update(existing.id, data);
+    await this.repo.update(existing.id, data);
 
     for (const message of activityMessages) {
       await this.repo.createActivity(existing.id, actorName, 'status', message);
     }
 
-    return activityMessages.length > 0 ? this.get(existing.id) : updated;
+    return this.get(existing.id);
   }
 
   async bulkStatus(dto: BulkStatusDto, actorName: string) {
@@ -212,17 +409,44 @@ export class JobsService {
     const existing = await this.get(idOrNo);
     const count = await this.repo.getPurchaseOrderCount();
     const poNumber = `PO-${1050 + count + 1}`;
-    const total = dto.qty * dto.unitPrice;
+    const lines =
+      dto.lines && dto.lines.length > 0
+        ? dto.lines.map((l) => ({
+            description: l.description.trim(),
+            code: l.code?.trim() || null,
+            qty: l.qty,
+            unitCost: l.unitCost,
+          }))
+        : [
+            {
+              description: (dto.description || 'Materials').trim(),
+              code: null,
+              qty: dto.qty || 1,
+              unitCost: dto.unitPrice || 0,
+            },
+          ];
+
+    const total = lines.reduce((sum, l) => sum + l.qty * l.unitCost, 0);
+    const totalQty = lines.reduce((sum, l) => sum + l.qty, 0);
+    const summaryDesc =
+      dto.description?.trim() ||
+      (lines.length === 1 ? lines[0].description : `${lines[0].description} (+${lines.length - 1} more)`);
+
     const po = await this.repo.createPurchaseOrder({
       poNumber,
-      jobId: existing.id,
+      job: { connect: { id: existing.id } },
       supplier: dto.supplier.trim(),
-      description: dto.description.trim(),
-      qty: dto.qty,
-      unitPrice: dto.unitPrice,
+      description: summaryDesc,
+      qty: totalQty,
+      unitPrice: totalQty > 0 ? Number((total / totalQty).toFixed(2)) : 0,
       total,
       raisedBy: actorName,
+      deliveryType: dto.deliveryType || 'Collection',
+      notes: dto.notes?.trim() || null,
+      fromApp: dto.fromApp ?? false,
+      lines: { create: lines },
     });
+
     await this.repo.createActivity(
       existing.id,
       actorName,
@@ -261,5 +485,379 @@ export class JobsService {
     await this.get(idOrNo);
     await this.repo.deleteAttachment(attachmentId);
     return { ok: true };
+  }
+
+  // ---- Visits ----
+  listVisits(params: { date?: string; from?: string; to?: string; engineerId?: string; unreviewed?: string }) {
+    const where: Prisma.JobVisitWhereInput = {};
+    if (params.date) where.date = params.date;
+    else if (params.from || params.to) {
+      where.date = {
+        ...(params.from ? { gte: params.from } : {}),
+        ...(params.to ? { lte: params.to } : {}),
+      };
+    }
+    if (params.engineerId) where.engineerId = Number(params.engineerId);
+    if (params.unreviewed === 'true') {
+      where.reportReviewed = false;
+      where.outcome = { notIn: ['Booked', 'Travelling', 'On site'] };
+    }
+    return this.repo.listVisits(where);
+  }
+
+  async createVisit(idOrNo: number, dto: CreateVisitDto, actorName: string) {
+    const job = await this.get(idOrNo);
+    const engIds = dto.engineerIds?.length
+      ? dto.engineerIds
+      : dto.engineerId
+        ? [dto.engineerId]
+        : [];
+    if (!engIds.length) throw new BadRequestException('Select at least one engineer');
+
+    const created: Awaited<ReturnType<typeof this.repo.createVisit>>[] = [];
+    for (const engineerId of engIds) {
+      const v = await this.repo.createVisit({
+        jobId: job.id,
+        engineerId,
+        date: dto.date,
+        startTime: dto.startTime || '09:00',
+        endTime: dto.endTime || '11:00',
+        isReturn: dto.isReturn ?? false,
+        outcome: 'Booked',
+      });
+      await this.repo.ensureAssignment(job.id, engineerId);
+      created.push(v);
+    }
+
+    const patch: Prisma.JobUpdateInput = {
+      scheduledAt: new Date(`${dto.date}T${dto.startTime || '09:00'}:00`),
+    };
+    if (job.status === 'NEW' && !job.awaitingPo) {
+      patch.status = 'ALLOCATED';
+    }
+    if (dto.isReturn) patch.returnVisit = true;
+    await this.repo.update(job.id, patch);
+
+    await this.repo.createActivity(
+      job.id,
+      actorName,
+      'visit',
+      `Booked visit on ${dto.date} (${dto.startTime || '09:00'}–${dto.endTime || '11:00'}) for ${created.map((c) => c.engineer.name).join(', ')}`,
+    );
+    return created;
+  }
+
+  async updateVisit(idOrNo: number, visitId: number, dto: UpdateVisitDto, actorName: string) {
+    const job = await this.get(idOrNo);
+    const visit = await this.repo.findVisitById(visitId);
+    if (!visit || visit.jobId !== job.id) throw new NotFoundException('Visit not found');
+
+    if (dto.action === 'start-travel') {
+      const now = hhmmNow();
+      const updated = await this.repo.updateVisit(visit.id, {
+        outcome: 'Travelling',
+        travelStartedAt: now,
+      });
+      if (job.status === 'NEW' || job.status === 'ALLOCATED') {
+        await this.repo.update(job.id, { status: 'PROGRESS' });
+      }
+      await this.repo.createActivity(job.id, actorName, 'visit', `${visit.engineer.name} started travel (${now})`);
+      return updated;
+    }
+
+    if (dto.action === 'arrive') {
+      const now = hhmmNow();
+      const travelMins = visit.travelStartedAt ? diffHhmm(visit.travelStartedAt, now) : visit.travelMins;
+      const updated = await this.repo.updateVisit(visit.id, {
+        outcome: 'On site',
+        arrivedAt: now,
+        travelMins,
+      });
+      await this.repo.update(job.id, { status: 'PROGRESS' });
+      await this.repo.createActivity(job.id, actorName, 'visit', `${visit.engineer.name} arrived on site (${now})`);
+      return updated;
+    }
+
+    if (dto.action === 'complete') {
+      const now = hhmmNow();
+      const outcome = dto.outcome || 'Complete';
+      const onSiteMins =
+        dto.onSiteMins !== undefined
+          ? dto.onSiteMins
+          : visit.arrivedAt
+            ? diffHhmm(visit.arrivedAt, now)
+            : visit.onSiteMins;
+      const updated = await this.repo.updateVisit(visit.id, {
+        outcome,
+        leftAt: now,
+        onSiteMins,
+        travelMins: dto.travelMins ?? visit.travelMins,
+        workCarriedOut: dto.workCarriedOut ?? visit.workCarriedOut,
+        officeOnlyNote: dto.officeOnlyNote ?? visit.officeOnlyNote,
+        partsNeeded: dto.partsNeeded ?? visit.partsNeeded,
+        customerName: dto.customerName ?? visit.customerName,
+        customerPosition: dto.customerPosition ?? visit.customerPosition,
+        customerSigUrl: dto.customerSigUrl ?? visit.customerSigUrl,
+        engineerSigUrl: dto.engineerSigUrl ?? visit.engineerSigUrl,
+      });
+
+      const jobPatch: Prisma.JobUpdateInput = {
+        completionOutcome: outcome,
+        customerName: dto.customerName ?? job.customerName,
+        engineerNotes: dto.workCarriedOut ?? job.engineerNotes,
+        customerSigned: Boolean(dto.customerSigUrl || job.customerSigned),
+        engineerSigned: Boolean(dto.engineerSigUrl || job.engineerSigned),
+      };
+
+      if (outcome === 'Complete') {
+        jobPatch.status = 'COMPLETED';
+        jobPatch.subStatus = null;
+        jobPatch.completedAt = job.completedAt || new Date();
+        jobPatch.returnVisit = false;
+      } else if (outcome === 'End of day') {
+        jobPatch.status = 'PROGRESS';
+        jobPatch.subStatus = 'End of day';
+      } else {
+        jobPatch.status = 'PARTS';
+        jobPatch.subStatus = outcome;
+        jobPatch.returnVisit = true;
+        if (dto.partsNeeded || dto.workCarriedOut) {
+          jobPatch.returnVisitDesc = dto.partsNeeded || dto.workCarriedOut;
+        }
+      }
+
+      await this.repo.update(job.id, jobPatch);
+      await this.repo.createActivity(
+        job.id,
+        actorName,
+        'visit',
+        `${visit.engineer.name} finished visit: ${outcome}`,
+      );
+      return updated;
+    }
+
+    if (dto.action === 'reopen') {
+      const now = hhmmNow();
+      const reopened = await this.repo.createVisit({
+        jobId: job.id,
+        engineerId: visit.engineerId,
+        date: todayIso(),
+        startTime: now,
+        endTime: visit.endTime,
+        outcome: 'On site',
+        isReturn: true,
+        arrivedAt: now,
+        workCarriedOut: visit.workCarriedOut,
+      });
+      await this.repo.update(job.id, { status: 'PROGRESS', subStatus: null });
+      await this.repo.createActivity(
+        job.id,
+        actorName,
+        'visit',
+        `${visit.engineer.name} reopened visit to edit`,
+      );
+      return reopened;
+    }
+
+    const updated = await this.repo.updateVisit(visit.id, {
+      ...(dto.engineerId !== undefined ? { engineerId: dto.engineerId } : {}),
+      ...(dto.date !== undefined ? { date: dto.date } : {}),
+      ...(dto.startTime !== undefined ? { startTime: dto.startTime } : {}),
+      ...(dto.endTime !== undefined ? { endTime: dto.endTime } : {}),
+      ...(dto.outcome !== undefined ? { outcome: dto.outcome } : {}),
+      ...(dto.isReturn !== undefined ? { isReturn: dto.isReturn } : {}),
+      ...(dto.travelMins !== undefined ? { travelMins: dto.travelMins } : {}),
+      ...(dto.onSiteMins !== undefined ? { onSiteMins: dto.onSiteMins } : {}),
+      ...(dto.workCarriedOut !== undefined ? { workCarriedOut: dto.workCarriedOut } : {}),
+      ...(dto.officeOnlyNote !== undefined ? { officeOnlyNote: dto.officeOnlyNote } : {}),
+      ...(dto.reportReviewed !== undefined ? { reportReviewed: dto.reportReviewed } : {}),
+      ...(dto.reportSentAt !== undefined
+        ? { reportSentAt: dto.reportSentAt ? new Date(dto.reportSentAt) : null }
+        : {}),
+    });
+
+    if (dto.engineerId) {
+      await this.repo.ensureAssignment(job.id, dto.engineerId);
+    }
+    return updated;
+  }
+
+  async deleteVisit(idOrNo: number, visitId: number, actorName: string) {
+    const job = await this.get(idOrNo);
+    const visit = await this.repo.findVisitById(visitId);
+    if (!visit || visit.jobId !== job.id) throw new NotFoundException('Visit not found');
+    await this.repo.deleteVisit(visit.id);
+    await this.repo.createActivity(
+      job.id,
+      actorName,
+      'visit',
+      `Removed visit on ${visit.date} (${visit.engineer.name})`,
+    );
+    return { ok: true };
+  }
+
+  // ---- Cost Lines ----
+  private async recomputeJobValue(jobId: number) {
+    const lines = await this.repo.listCostLines(jobId);
+    if (lines.length === 0) return;
+    const totalSell = lines
+      .filter((l) => l.kind === 'item')
+      .reduce((sum, l) => sum + Number(l.qty || 0) * Number(l.unitSell || 0), 0);
+    await this.repo.update(jobId, { value: Number(totalSell.toFixed(2)) });
+  }
+
+  async addCostLine(idOrNo: number, dto: CreateCostLineDto, actorName: string) {
+    const job = await this.get(idOrNo);
+    const existingLines = await this.repo.listCostLines(job.id);
+    const kind = dto.kind || 'item';
+    const qty = dto.qty ?? 1;
+    const unitCost = dto.unitCost ?? 0;
+    const markupPct = dto.markupPct ?? 20;
+    const unitSell =
+      dto.unitSell !== undefined
+        ? dto.unitSell
+        : Number((unitCost * (1 + markupPct / 100)).toFixed(2));
+
+    const line = await this.repo.createCostLine({
+      jobId: job.id,
+      sortOrder: existingLines.length,
+      kind,
+      description: dto.description.trim(),
+      qty,
+      unitCost,
+      markupPct,
+      unitSell,
+      vatCode: dto.vatCode || 'std',
+      stockItemId: dto.stockItemId ?? null,
+      engineerId: dto.engineerId ?? null,
+      tbc: dto.tbc ?? false,
+      addedBy: actorName,
+    });
+
+    if (dto.stockItemId && dto.deductStock !== false) {
+      await this.repo.adjustStockDelta(
+        dto.stockItemId,
+        -Math.max(1, Math.round(qty)),
+        `Used on Job #${job.jobNumber}`,
+        actorName,
+      );
+    }
+
+    await this.recomputeJobValue(job.id);
+    await this.repo.createActivity(
+      job.id,
+      actorName,
+      'cost',
+      `Added cost line: ${dto.description.trim()} (${qty} × £${unitSell.toFixed(2)})`,
+    );
+    return line;
+  }
+
+  async updateCostLine(idOrNo: number, lineId: number, dto: UpdateCostLineDto) {
+    const job = await this.get(idOrNo);
+    const line = await this.repo.findCostLineById(lineId);
+    if (!line || line.jobId !== job.id) throw new NotFoundException('Cost line not found');
+
+    const unitCost = dto.unitCost ?? line.unitCost;
+    const markupPct = dto.markupPct ?? line.markupPct;
+    const unitSell =
+      dto.unitSell !== undefined
+        ? dto.unitSell
+        : dto.unitCost !== undefined || dto.markupPct !== undefined
+          ? Number((unitCost * (1 + markupPct / 100)).toFixed(2))
+          : line.unitSell;
+
+    const updated = await this.repo.updateCostLine(line.id, {
+      ...(dto.kind !== undefined ? { kind: dto.kind } : {}),
+      ...(dto.description !== undefined ? { description: dto.description.trim() } : {}),
+      ...(dto.qty !== undefined ? { qty: dto.qty } : {}),
+      unitCost,
+      markupPct,
+      unitSell,
+      ...(dto.vatCode !== undefined ? { vatCode: dto.vatCode } : {}),
+      ...(dto.tbc !== undefined ? { tbc: dto.tbc } : dto.unitCost && dto.unitCost > 0 ? { tbc: false } : {}),
+    });
+
+    await this.recomputeJobValue(job.id);
+    return updated;
+  }
+
+  async reorderCostLines(idOrNo: number, lineIds: number[]) {
+    const job = await this.get(idOrNo);
+    await this.repo.reorderCostLines(job.id, lineIds);
+    return this.repo.listCostLines(job.id);
+  }
+
+  async deleteCostLine(idOrNo: number, lineId: number, returnToVan: boolean, actorName: string) {
+    const job = await this.get(idOrNo);
+    const line = await this.repo.findCostLineById(lineId);
+    if (!line || line.jobId !== job.id) throw new NotFoundException('Cost line not found');
+
+    if (returnToVan && line.stockItemId) {
+      await this.repo.adjustStockDelta(
+        line.stockItemId,
+        Math.max(1, Math.round(line.qty)),
+        `Returned from Job #${job.jobNumber}`,
+        actorName,
+      );
+    }
+
+    await this.repo.deleteCostLine(line.id);
+    await this.recomputeJobValue(job.id);
+    return { ok: true };
+  }
+
+  // ---- Job Assets ----
+  async syncJobAssets(idOrNo: number, assetIds: number[]) {
+    const job = await this.get(idOrNo);
+    return this.repo.syncJobAssets(job.id, assetIds);
+  }
+
+  async updateJobAsset(
+    idOrNo: number,
+    assetIdOrRowId: number,
+    dto: UpdateJobAssetDto,
+    actorName: string,
+  ) {
+    const job = await this.get(idOrNo);
+    const ja = await this.repo.findJobAsset(job.id, assetIdOrRowId);
+    if (!ja) throw new NotFoundException('Job asset not found');
+
+    const isDone = dto.formStatus === 'PASS' || dto.formStatus === 'FAIL';
+    const updated = await this.repo.updateJobAsset(ja.id, {
+      ...(dto.assignedEngineerId !== undefined ? { assignedEngineerId: dto.assignedEngineerId } : {}),
+      ...(dto.engineerNote !== undefined ? { engineerNote: dto.engineerNote } : {}),
+      ...(dto.formStatus !== undefined ? { formStatus: dto.formStatus } : {}),
+      ...(dto.condition !== undefined ? { condition: dto.condition } : {}),
+      ...(dto.remedialNotes !== undefined ? { remedialNotes: dto.remedialNotes } : {}),
+      ...(dto.formDataJson !== undefined
+        ? { formDataJson: dto.formDataJson as Prisma.InputJsonValue }
+        : {}),
+      ...(dto.certificateHtml !== undefined ? { certificateHtml: dto.certificateHtml } : {}),
+      ...(isDone
+        ? {
+            completedBy: dto.completedBy || actorName,
+            completedAt: dto.completedAt ? new Date(dto.completedAt) : new Date(),
+          }
+        : {}),
+    });
+
+    if (isDone) {
+      const nextDue = new Date(Date.now() + (ja.asset.ppmIntervalDays || 180) * 86400000);
+      await this.repo.updateSiteAssetStatus(ja.assetId, {
+        lastServiceAt: new Date(),
+        nextServiceDue: nextDue,
+        condition: dto.condition || ja.asset.condition,
+        status: dto.formStatus === 'FAIL' ? 'REMEDIAL' : 'COMPLIANT',
+      });
+      await this.repo.createActivity(
+        job.id,
+        actorName,
+        'form',
+        `Service sheet ${dto.formStatus} for ${ja.asset.name} (${ja.asset.assetTag})`,
+      );
+    }
+
+    return updated;
   }
 }

@@ -11,8 +11,15 @@ export class JobsRepository {
       where: { type: { not: 'QUOTE' } },
       include: {
         client: { select: { id: true, name: true } },
-        site: { select: { id: true, name: true, postcode: true } },
+        site: { select: { id: true, name: true, postcode: true, address: true } },
         assignments: { include: { engineer: true } },
+        visits: {
+          include: {
+            engineer: { select: { id: true, code: true, name: true, avatarColor: true } },
+          },
+          orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+        },
+        _count: { select: { jobAssets: true, attachments: true } },
       },
       orderBy: { jobNumber: 'desc' },
     });
@@ -25,10 +32,36 @@ export class JobsRepository {
         client: true,
         site: true,
         assignments: { include: { engineer: true } },
+        visits: {
+          include: { engineer: true },
+          orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }],
+        },
+        jobAssets: {
+          include: {
+            asset: true,
+            assignedEngineer: { select: { id: true, code: true, name: true, avatarColor: true } },
+          },
+          orderBy: { id: 'asc' },
+        },
+        costLines: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
         activities: { orderBy: { createdAt: 'desc' } },
         materials: { orderBy: { createdAt: 'desc' } },
-        purchaseOrders: { orderBy: { createdAt: 'desc' } },
+        purchaseOrders: {
+          include: { lines: { orderBy: { id: 'asc' } } },
+          orderBy: { createdAt: 'desc' },
+        },
         attachments: { orderBy: { createdAt: 'desc' } },
+      },
+    });
+  }
+
+  findAllClientsAndSitesForParser() {
+    return this.prisma.client.findMany({
+      select: {
+        id: true,
+        name: true,
+        accountRef: true,
+        sites: { select: { id: true, name: true, postcode: true, address: true } },
       },
     });
   }
@@ -45,6 +78,8 @@ export class JobsRepository {
         client: true,
         site: true,
         assignments: { include: { engineer: true } },
+        visits: { include: { engineer: true } },
+        jobAssets: { include: { asset: true } },
         activities: { orderBy: { createdAt: 'desc' } },
       },
     });
@@ -58,6 +93,9 @@ export class JobsRepository {
         client: true,
         site: true,
         assignments: { include: { engineer: true } },
+        visits: { include: { engineer: true }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }] },
+        jobAssets: { include: { asset: true, assignedEngineer: true } },
+        costLines: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
         activities: { orderBy: { createdAt: 'desc' } },
       },
     });
@@ -69,6 +107,15 @@ export class JobsRepository {
       await this.prisma.jobAssignment.createMany({
         data: engineerIds.map((engineerId) => ({ jobId, engineerId })),
       });
+    }
+  }
+
+  async ensureAssignment(jobId: number, engineerId: number) {
+    const existing = await this.prisma.jobAssignment.findUnique({
+      where: { jobId_engineerId: { jobId, engineerId } },
+    });
+    if (!existing) {
+      await this.prisma.jobAssignment.create({ data: { jobId, engineerId } });
     }
   }
 
@@ -108,17 +155,11 @@ export class JobsRepository {
     return this.prisma.purchaseOrder.count();
   }
 
-  createPurchaseOrder(data: {
-    poNumber: string;
-    jobId: number;
-    supplier: string;
-    description: string;
-    qty: number;
-    unitPrice: number;
-    total: number;
-    raisedBy: string;
-  }) {
-    return this.prisma.purchaseOrder.create({ data });
+  createPurchaseOrder(data: Prisma.PurchaseOrderCreateInput) {
+    return this.prisma.purchaseOrder.create({
+      data,
+      include: { lines: { orderBy: { id: 'asc' } } },
+    });
   }
 
   createAttachment(data: {
@@ -134,5 +175,157 @@ export class JobsRepository {
 
   deleteAttachment(id: number) {
     return this.prisma.jobAttachment.delete({ where: { id } });
+  }
+
+  listVisits(where: Prisma.JobVisitWhereInput) {
+    return this.prisma.jobVisit.findMany({
+      where,
+      include: {
+        engineer: true,
+        job: {
+          include: {
+            client: true,
+            site: true,
+            assignments: { include: { engineer: true } },
+            visits: {
+              include: {
+                engineer: { select: { id: true, code: true, name: true, avatarColor: true } },
+              },
+            },
+            jobAssets: { include: { asset: true, assignedEngineer: true } },
+            costLines: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
+            materials: { orderBy: { createdAt: 'desc' } },
+            purchaseOrders: {
+              include: { lines: { orderBy: { id: 'asc' } } },
+              orderBy: { createdAt: 'desc' },
+            },
+            attachments: { orderBy: { createdAt: 'desc' } },
+          },
+        },
+      },
+      orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  findVisitById(id: number) {
+    return this.prisma.jobVisit.findUnique({
+      where: { id },
+      include: { engineer: true, job: true },
+    });
+  }
+
+  createVisit(data: Prisma.JobVisitUncheckedCreateInput) {
+    return this.prisma.jobVisit.create({
+      data,
+      include: { engineer: true },
+    });
+  }
+
+  updateVisit(id: number, data: Prisma.JobVisitUncheckedUpdateInput) {
+    return this.prisma.jobVisit.update({
+      where: { id },
+      data,
+      include: { engineer: true },
+    });
+  }
+
+  deleteVisit(id: number) {
+    return this.prisma.jobVisit.delete({ where: { id } });
+  }
+
+  listCostLines(jobId: number) {
+    return this.prisma.jobCostLine.findMany({
+      where: { jobId },
+      orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  findCostLineById(id: number) {
+    return this.prisma.jobCostLine.findUnique({ where: { id } });
+  }
+
+  createCostLine(data: Prisma.JobCostLineUncheckedCreateInput) {
+    return this.prisma.jobCostLine.create({ data });
+  }
+
+  updateCostLine(id: number, data: Prisma.JobCostLineUncheckedUpdateInput) {
+    return this.prisma.jobCostLine.update({ where: { id }, data });
+  }
+
+  deleteCostLine(id: number) {
+    return this.prisma.jobCostLine.delete({ where: { id } });
+  }
+
+  async reorderCostLines(jobId: number, lineIds: number[]) {
+    await Promise.all(
+      lineIds.map((id, idx) =>
+        this.prisma.jobCostLine.updateMany({
+          where: { id, jobId },
+          data: { sortOrder: idx },
+        }),
+      ),
+    );
+  }
+
+  async adjustStockDelta(stockItemId: number, delta: number, reason: string, actorName: string) {
+    const item = await this.prisma.stockItem.findUnique({ where: { id: stockItemId } });
+    if (!item) return null;
+    const nextQty = Math.max(0, item.qty + delta);
+    await this.prisma.stockItem.update({
+      where: { id: stockItemId },
+      data: { qty: nextQty },
+    });
+    await this.prisma.stockMovement.create({
+      data: { stockItemId, delta, reason, actorName },
+    });
+    return item;
+  }
+
+  async syncJobAssets(jobId: number, assetIds: number[]) {
+    const existing = await this.prisma.jobAsset.findMany({ where: { jobId } });
+    const existingIds = new Set(existing.map((e) => e.assetId));
+    const desired = new Set(assetIds);
+
+    const toCreate = assetIds.filter((aid) => !existingIds.has(aid));
+    const toRemove = existing
+      .filter((e) => !desired.has(e.assetId) && e.formStatus === 'TODO')
+      .map((e) => e.id);
+
+    if (toRemove.length) {
+      await this.prisma.jobAsset.deleteMany({ where: { id: { in: toRemove } } });
+    }
+    if (toCreate.length) {
+      await this.prisma.jobAsset.createMany({
+        data: toCreate.map((assetId) => ({ jobId, assetId })),
+        skipDuplicates: true,
+      });
+    }
+    return this.prisma.jobAsset.findMany({
+      where: { jobId },
+      include: { asset: true, assignedEngineer: true },
+      orderBy: { id: 'asc' },
+    });
+  }
+
+  findJobAsset(jobId: number, assetIdOrRowId: number) {
+    return this.prisma.jobAsset.findFirst({
+      where: {
+        jobId,
+        OR: [{ id: assetIdOrRowId }, { assetId: assetIdOrRowId }],
+      },
+      include: { asset: true },
+    });
+  }
+
+  updateJobAsset(id: number, data: Prisma.JobAssetUncheckedUpdateInput) {
+    return this.prisma.jobAsset.update({
+      where: { id },
+      data,
+      include: { asset: true, assignedEngineer: true },
+    });
+  }
+
+  updateSiteAssetStatus(assetId: number, data: Prisma.SiteAssetUpdateInput) {
+    return this.prisma.siteAsset.update({ where: { id: assetId }, data });
   }
 }

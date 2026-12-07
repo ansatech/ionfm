@@ -25,8 +25,11 @@ export class QuotesController {
   }
 
   @Patch(':id')
-  update(@Param('id', ParseIntPipe) id: number, @Body() body: { status: string }) {
-    return this.quotes.updateStatus(id, body.status);
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { status?: string; orderRef?: string; title?: string; notes?: string },
+  ) {
+    return this.quotes.update(id, body);
   }
 
   @Post(':id/convert')

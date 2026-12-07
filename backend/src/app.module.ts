@@ -13,6 +13,7 @@ import { InvoicesModule } from './modules/invoices/invoices.module';
 import { JobsModule } from './modules/jobs/jobs.module';
 import { PurchaseOrdersModule } from './modules/purchase-orders/purchase-orders.module';
 import { QuotesModule } from './modules/quotes/quotes.module';
+import { RecordsModule } from './modules/records/records.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { SitesModule } from './modules/sites/sites.module';
 import { StockModule } from './modules/stock/stock.module';
@@ -37,6 +38,7 @@ import { PrismaModule } from './prisma/prisma.module';
     UsersModule,
     PurchaseOrdersModule,
     QuotesModule,
+    RecordsModule,
     InvoicesModule,
     SuppliersModule,
     StockModule,

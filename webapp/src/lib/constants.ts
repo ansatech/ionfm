@@ -105,43 +105,33 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: 'dashboard', label: 'Dashboard', path: '/' },
       { key: 'inbox', label: 'Inbox', path: '/inbox' },
       { key: 'jobs', label: 'Jobs', path: '/jobs' },
-      { key: 'jreports', label: 'Job reports', path: '/job-reports' },
-      { key: 'schedule', label: 'Schedule', path: '/schedule' },
       { key: 'quotes', label: 'Quotes', path: '/quotes' },
-    ],
-  },
-  {
-    heading: 'Compliance',
-    items: [
+      { key: 'schedule', label: 'Schedule', path: '/schedule' },
       { key: 'assets', label: 'Assets & PPM', path: '/assets' },
-      { key: 'forms', label: 'Forms', path: '/forms' },
-    ],
-  },
-  {
-    heading: 'Purchasing',
-    items: [
-      { key: 'pos', label: 'Purchase orders', path: '/purchase-orders' },
-      { key: 'suppliers', label: 'Suppliers', path: '/suppliers' },
-      { key: 'stock', label: 'Van stock', path: '/stock' },
     ],
   },
   {
     heading: 'Money',
     items: [
       { key: 'invoices', label: 'Invoices', path: '/invoices' },
-      { key: 'reports', label: 'Reports', path: '/reports' },
+      { key: 'pos', label: 'Purchase orders', path: '/purchase-orders' },
     ],
   },
   {
     heading: 'People',
     items: [
-      { key: 'engineers', label: 'Engineers', path: '/engineers' },
+      { key: 'engineers', label: 'Staff', path: '/engineers' },
       { key: 'subs', label: 'Subcontractors', path: '/subcontractors' },
+      { key: 'clients', label: 'Clients', path: '/clients' },
+      { key: 'suppliers', label: 'Suppliers', path: '/suppliers' },
+      { key: 'sites', label: 'Sites', path: '/sites' },
       { key: 'users', label: 'Users & Logins', path: '/users' },
       { key: 'tracker', label: 'Tracker', path: '/tracker' },
-      { key: 'clients', label: 'Clients', path: '/clients' },
-      { key: 'sites', label: 'Sites', path: '/sites' },
     ],
+  },
+  {
+    heading: 'Office',
+    items: [{ key: 'reports', label: 'Reports', path: '/reports' }],
   },
 ];
 

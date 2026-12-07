@@ -29,6 +29,10 @@ export class CreateStockItemDto {
   @IsNumber()
   @Min(0)
   unitCost?: number;
+
+  @IsOptional()
+  @IsInt()
+  engineerId?: number;
 }
 
 export class AdjustStockDto {

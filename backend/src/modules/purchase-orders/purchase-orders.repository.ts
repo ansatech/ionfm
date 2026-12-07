@@ -27,6 +27,8 @@ export class PurchaseOrdersRepository {
     return this.prisma.purchaseOrder.findMany({
       where,
       include: {
+        lines: { orderBy: { id: 'asc' } },
+        supplierInvoices: { orderBy: { issuedAt: 'desc' } },
         job: {
           select: {
             id: true,
@@ -45,6 +47,8 @@ export class PurchaseOrdersRepository {
     return this.prisma.purchaseOrder.findUnique({
       where: { id },
       include: {
+        lines: { orderBy: { id: 'asc' } },
+        supplierInvoices: true,
         job: {
           select: {
             id: true,
@@ -63,6 +67,7 @@ export class PurchaseOrdersRepository {
       where: { id },
       data,
       include: {
+        lines: { orderBy: { id: 'asc' } },
         job: {
           select: {
             id: true,
@@ -76,7 +81,66 @@ export class PurchaseOrdersRepository {
     });
   }
 
+  async updateLineReceived(lineId: number, receivedQty: number) {
+    return this.prisma.purchaseOrderLine.update({
+      where: { id: lineId },
+      data: { receivedQty },
+    });
+  }
+
+  async addCostLineFromPo(jobId: number, description: string, qty: number, unitCost: number, actorName: string) {
+    const unitSell = Number((unitCost * 1.2).toFixed(2));
+    return this.prisma.jobCostLine.create({
+      data: {
+        jobId,
+        kind: 'item',
+        description,
+        qty,
+        unitCost,
+        markupPct: 20,
+        unitSell,
+        vatCode: 'std',
+        addedBy: actorName,
+      },
+    });
+  }
+
   delete(id: number) {
     return this.prisma.purchaseOrder.delete({ where: { id } });
+  }
+
+  listSupplierInvoices(status?: string, supplier?: string) {
+    return this.prisma.supplierInvoice.findMany({
+      where: {
+        ...(status && status !== 'ALL' ? { status } : {}),
+        ...(supplier ? { supplierName: { contains: supplier, mode: 'insensitive' } } : {}),
+      },
+      include: {
+        po: { select: { id: true, poNumber: true, total: true } },
+        job: { select: { id: true, jobNumber: true, name: true } },
+      },
+      orderBy: { issuedAt: 'desc' },
+    });
+  }
+
+  createSupplierInvoice(data: Prisma.SupplierInvoiceUncheckedCreateInput) {
+    return this.prisma.supplierInvoice.create({
+      data,
+      include: {
+        po: { select: { id: true, poNumber: true, total: true } },
+        job: { select: { id: true, jobNumber: true, name: true } },
+      },
+    });
+  }
+
+  updateSupplierInvoice(id: number, data: Prisma.SupplierInvoiceUpdateInput) {
+    return this.prisma.supplierInvoice.update({
+      where: { id },
+      data,
+      include: {
+        po: { select: { id: true, poNumber: true, total: true } },
+        job: { select: { id: true, jobNumber: true, name: true } },
+      },
+    });
   }
 }

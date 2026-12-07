@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CreateAbsenceDto } from './dto/create-absence.dto';
 import { CreateEngineerDto } from './dto/create-engineer.dto';
@@ -15,6 +15,11 @@ export class EngineersController {
     return this.engineers.list(subcontractors);
   }
 
+  @Get(':id')
+  get(@Param('id', ParseIntPipe) id: number) {
+    return this.engineers.get(id);
+  }
+
   @Post()
   create(@Body() dto: CreateEngineerDto) {
     return this.engineers.create(dto);
@@ -28,5 +33,13 @@ export class EngineersController {
   @Post(':id/absences')
   addAbsence(@Param('id', ParseIntPipe) id: number, @Body() dto: CreateAbsenceDto) {
     return this.engineers.addAbsence(id, dto);
+  }
+
+  @Delete(':id/absences/:absenceId')
+  removeAbsence(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('absenceId', ParseIntPipe) absenceId: number,
+  ) {
+    return this.engineers.removeAbsence(id, absenceId);
   }
 }

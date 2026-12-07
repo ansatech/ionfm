@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Inbox,
@@ -26,7 +26,9 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { api } from '../lib/api';
 import { NAV_GROUPS } from '../lib/constants';
+import { WorkspaceTabs } from './WorkspaceTabs';
 
 const ICONS: Record<string, React.ReactNode> = {
   dashboard: <LayoutDashboard className="w-4 h-4" />,
@@ -53,8 +55,16 @@ const ICONS: Record<string, React.ReactNode> = {
 export function Layout({ title, children }: { title: string; children: React.ReactNode }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [search, setSearch] = useState('');
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [reportsCount, setReportsCount] = useState(0);
+
+  useEffect(() => {
+    api<{ rev15?: { queues?: { reportsToReview?: number } } }>('/dashboard/summary')
+      .then((res) => setReportsCount(res?.rev15?.queues?.reportsToReview || 0))
+      .catch(() => {});
+  }, [location.pathname]);
 
   function onSearchSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -171,6 +181,23 @@ export function Layout({ title, children }: { title: string; children: React.Rea
           </form>
 
           <div className="flex items-center gap-3">
+            <Link
+              to="/job-reports"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                location.pathname === '/job-reports'
+                  ? 'bg-[var(--limeSoft)] border-[var(--limeLine)] text-[var(--limeInk)]'
+                  : 'bg-[var(--soft)] border-[var(--line)] text-[var(--head)] hover:bg-[var(--line2)]'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Job reports</span>
+              {reportsCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-[var(--lime)] text-white text-[10px] font-bold num">
+                  {reportsCount}
+                </span>
+              )}
+            </Link>
+
             {user && (
               <div className="flex items-center gap-2.5">
                 <span
@@ -195,6 +222,8 @@ export function Layout({ title, children }: { title: string; children: React.Rea
             </button>
           </div>
         </header>
+
+        <WorkspaceTabs />
 
         <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">{children}</main>
       </div>

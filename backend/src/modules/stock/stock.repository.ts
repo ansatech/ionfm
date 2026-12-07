@@ -6,19 +6,25 @@ import { PrismaService } from '../../prisma/prisma.service';
 export class StockRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  findAll(q?: string) {
+  findAll(q?: string, engineerId?: number) {
+    const where: Prisma.StockItemWhereInput = {};
+    if (engineerId !== undefined && !Number.isNaN(engineerId)) {
+      where.engineerId = engineerId;
+    }
+    if (q?.trim()) {
+      where.OR = [
+        { sku: { contains: q.trim(), mode: 'insensitive' } },
+        { name: { contains: q.trim(), mode: 'insensitive' } },
+        { category: { contains: q.trim(), mode: 'insensitive' } },
+        { location: { contains: q.trim(), mode: 'insensitive' } },
+      ];
+    }
     return this.prisma.stockItem.findMany({
-      where: q?.trim()
-        ? {
-            OR: [
-              { sku: { contains: q.trim(), mode: 'insensitive' } },
-              { name: { contains: q.trim(), mode: 'insensitive' } },
-              { category: { contains: q.trim(), mode: 'insensitive' } },
-              { location: { contains: q.trim(), mode: 'insensitive' } },
-            ],
-          }
-        : undefined,
-      include: { movements: { orderBy: { createdAt: 'desc' }, take: 5 } },
+      where: Object.keys(where).length ? where : undefined,
+      include: {
+        engineer: { select: { id: true, code: true, name: true } },
+        movements: { orderBy: { createdAt: 'desc' }, take: 5 },
+      },
       orderBy: { name: 'asc' },
     });
   }

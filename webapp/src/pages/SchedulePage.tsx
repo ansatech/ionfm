@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
+import { AlertTriangle, Calendar, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { AlertBanner, Avatar, Button, EmptyState, Modal, StatusBadge } from '../components/ui';
 import { api } from '../lib/api';
@@ -16,16 +16,36 @@ interface EngineerRow {
   absences: { id: number; date: string; type: string; note?: string | null }[];
 }
 
+interface VisitRow {
+  id: number;
+  jobId: number;
+  engineerId: number;
+  date: string;
+  startTime: string;
+  endTime: string;
+  outcome: string;
+  isReturn: boolean;
+  job: {
+    id: number;
+    jobNumber: number;
+    name: string;
+    category: string;
+    status: JobStatus;
+    client: { id: number; name: string };
+    site: { id: number; name: string; postcode?: string | null };
+  };
+}
+
 interface JobRow {
   id: number;
   jobNumber: number;
   name: string;
   category: string;
   status: JobStatus;
-  scheduledAt?: string | null;
   client: { id: number; name: string };
   site: { id: number; name: string; postcode?: string | null };
-  assignments: { engineerId: number; engineer: { id: number; code: string; name: string } }[];
+  visits?: { id: number }[];
+  assignments: { engineerId: number }[];
 }
 
 function getMonday(d: Date): Date {
@@ -38,32 +58,65 @@ function getMonday(d: Date): Date {
 }
 
 function toISODate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function timeMins(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
 }
 
 export function SchedulePage() {
-  const [weekStart, setWeekStart] = useState<Date>(() => getMonday(new Date()));
+  const [viewMode, setViewMode] = useState<'week' | 'day'>('week');
+  const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
+  const [staffFilter, setStaffFilter] = useState<'all' | 'staff' | 'subs'>('all');
   const [engineers, setEngineers] = useState<EngineerRow[]>([]);
+  const [visits, setVisits] = useState<VisitRow[]>([]);
   const [jobs, setJobs] = useState<JobRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const [allocJob, setAllocJob] = useState<JobRow | null>(null);
-  const [allocDate, setAllocDate] = useState('');
-  const [allocEngIds, setAllocEngIds] = useState<number[]>([]);
+  // Book visit modal
+  const [bookJob, setBookJob] = useState<JobRow | null>(null);
+  const [bookDate, setBookDate] = useState(() => toISODate(new Date()));
+  const [bookStart, setBookStart] = useState('09:00');
+  const [bookEnd, setBookEnd] = useState('11:00');
+  const [bookEngIds, setBookEngIds] = useState<number[]>([]);
+  const [bookReturn, setBookReturn] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const weekStart = useMemo(() => getMonday(anchorDate), [anchorDate]);
+  const days = useMemo(() => {
+    if (viewMode === 'day') {
+      return [
+        {
+          iso: toISODate(anchorDate),
+          label: anchorDate.toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'short' }),
+        },
+      ];
+    }
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(weekStart);
+      d.setDate(weekStart.getDate() + i);
+      return {
+        iso: toISODate(d),
+        label: d.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' }),
+      };
+    });
+  }, [viewMode, anchorDate, weekStart]);
 
   async function load() {
     setLoading(true);
     try {
-      const [engRes, jobRes] = await Promise.all([
+      const from = days[0].iso;
+      const to = days[days.length - 1].iso;
+      const [engRes, visitRes, jobRes] = await Promise.all([
         api<EngineerRow[]>('/engineers'),
+        api<VisitRow[]>(`/jobs/visits/list?from=${from}&to=${to}`),
         api<{ items: JobRow[] }>('/jobs?status=ALL'),
       ]);
       setEngineers(engRes);
+      setVisits(visitRes);
       setJobs(jobRes.items || []);
     } catch (err) {
       setBanner({ type: 'err', text: err instanceof Error ? err.message : 'Failed to load schedule' });
@@ -74,274 +127,324 @@ export function SchedulePage() {
 
   useEffect(() => {
     load();
-  }, []);
+  }, [days]);
 
-  const days = useMemo(() => {
-    return Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(weekStart);
-      d.setDate(weekStart.getDate() + i);
-      return {
-        iso: toISODate(d),
-        label: d.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' }),
-      };
+  const visibleEngineers = useMemo(() => {
+    return engineers.filter((e) => {
+      if (staffFilter === 'staff') return !e.isSubcontractor;
+      if (staffFilter === 'subs') return e.isSubcontractor;
+      return true;
     });
-  }, [weekStart]);
+  }, [engineers, staffFilter]);
 
   const unscheduled = useMemo(
     () =>
       jobs.filter(
         (j) =>
           ['NEW', 'ALLOCATED', 'PROGRESS', 'PARTS'].includes(j.status) &&
-          (!j.scheduledAt || j.assignments.length === 0),
+          (!j.visits || j.visits.length === 0),
       ),
     [jobs],
   );
 
-  function openAllocate(job: JobRow, defaultDate?: string) {
-    setAllocJob(job);
-    setAllocDate(
-      job.scheduledAt ? job.scheduledAt.slice(0, 10) : defaultDate || toISODate(new Date()),
-    );
-    setAllocEngIds(job.assignments.map((a) => a.engineerId));
+  function shiftDate(deltaDays: number) {
+    const d = new Date(anchorDate);
+    d.setDate(d.getDate() + deltaDays);
+    setAnchorDate(d);
   }
 
-  function toggleEngineer(id: number) {
-    setAllocEngIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  }
-
-  async function saveAllocation(e: React.FormEvent) {
+  async function submitBooking(e: React.FormEvent) {
     e.preventDefault();
-    if (!allocJob) return;
+    if (!bookJob || bookEngIds.length === 0) return;
     setSaving(true);
     setBanner(null);
     try {
-      await api(`/jobs/${allocJob.id}`, {
-        method: 'PATCH',
+      await api(`/jobs/${bookJob.id}/visits`, {
+        method: 'POST',
         body: JSON.stringify({
-          scheduledAt: allocDate ? `${allocDate}T09:00:00.000Z` : null,
-          engineerIds: allocEngIds,
-          ...(allocJob.status === 'NEW' && allocEngIds.length > 0 ? { status: 'ALLOCATED' } : {}),
+          engineerIds: bookEngIds,
+          date: bookDate,
+          startTime: bookStart,
+          endTime: bookEnd,
+          isReturn: bookReturn,
         }),
       });
-      setAllocJob(null);
-      setBanner({ type: 'ok', text: `Scheduled #${allocJob.jobNumber}` });
+      setBookJob(null);
+      setBookEngIds([]);
+      setBanner({ type: 'ok', text: `Booked visit for Job #${bookJob.jobNumber}` });
       await load();
     } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : 'Failed to schedule job' });
+      setBanner({ type: 'err', text: err instanceof Error ? err.message : 'Booking failed' });
     } finally {
       setSaving(false);
     }
   }
 
-  function shiftWeek(offsetDays: number) {
-    setWeekStart((prev) => {
-      const next = new Date(prev);
-      next.setDate(prev.getDate() + offsetDays);
-      return next;
-    });
-  }
-
   return (
-    <Layout title="Schedule & Dispatch">
-      <div className="space-y-4">
+    <Layout title="Schedule">
+      <div className="space-y-5">
         {banner && <AlertBanner type={banner.type} text={banner.text} />}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-xl border border-[var(--line)] p-3">
-          <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-[var(--limeDeep)]" />
-            <span className="text-sm font-bold text-[var(--head)]">
-              Week of {days[0]?.label} — {days[6]?.label}
-            </span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg bg-white border border-[var(--line)] p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setViewMode('day')}
+                className={`px-3 py-1 rounded-md font-semibold ${
+                  viewMode === 'day' ? 'bg-[var(--limeSoft)] text-[var(--limeInk)]' : 'text-[var(--muted)]'
+                }`}
+              >
+                Day
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('week')}
+                className={`px-3 py-1 rounded-md font-semibold ${
+                  viewMode === 'week' ? 'bg-[var(--limeSoft)] text-[var(--limeInk)]' : 'text-[var(--muted)]'
+                }`}
+              >
+                Week
+              </button>
+            </div>
+
+            <Button variant="secondary" onClick={() => shiftDate(viewMode === 'day' ? -1 : -7)}>
+              <ChevronLeft className="w-4 h-4" />
+            </Button>
+            <Button variant="secondary" onClick={() => setAnchorDate(new Date())}>
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Today</span>
+            </Button>
+            <Button variant="secondary" onClick={() => shiftDate(viewMode === 'day' ? 1 : 7)}>
+              <ChevronRight className="w-4 h-4" />
+            </Button>
           </div>
+
           <div className="flex items-center gap-2">
-            <Button variant="secondary" onClick={() => shiftWeek(-7)}>
-              <ChevronLeft className="w-3.5 h-3.5" />
-              <span>Prev</span>
-            </Button>
-            <Button variant="secondary" onClick={() => setWeekStart(getMonday(new Date()))}>
-              This Week
-            </Button>
-            <Button variant="secondary" onClick={() => shiftWeek(7)}>
-              <span>Next</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </Button>
+            {(['all', 'staff', 'subs'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setStaffFilter(f)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold border capitalize ${
+                  staffFilter === f
+                    ? 'bg-[var(--limeSoft)] border-[var(--lime)] text-[var(--limeInk)]'
+                    : 'bg-white border-[var(--line)] text-[var(--ink)]'
+                }`}
+              >
+                {f === 'subs' ? 'Subcontractors' : f}
+              </button>
+            ))}
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-[var(--line)] overflow-hidden">
+        <div className="bg-white rounded-xl border border-[var(--line)] overflow-x-auto">
           {loading ? (
             <div className="p-8 text-center text-xs text-[var(--muted)]">Loading diary...</div>
-          ) : engineers.length === 0 ? (
-            <EmptyState
-              message="No engineers in database"
-              sub="Add engineers on the Engineers page to populate the dispatch grid."
-            />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse min-w-[920px]">
-                <thead className="bg-[var(--soft)] border-b border-[var(--line2)] text-[11px] text-[var(--muted)] uppercase">
-                  <tr>
-                    <th className="px-3 py-2.5 w-48">Engineer</th>
-                    {days.map((d) => (
-                      <th key={d.iso} className="px-2.5 py-2.5 border-l border-[var(--line2)]">
-                        {d.label}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--line2)]">
-                  {engineers.map((eng) => (
-                    <tr key={eng.id} className="align-top">
-                      <td className="px-3 py-3 bg-[var(--soft)]/40">
-                        <div className="flex items-center gap-2">
-                          <Avatar initials={eng.code} color={eng.avatarColor} />
-                          <div>
-                            <div className="font-semibold text-[var(--head)]">{eng.name}</div>
-                            <div className="text-[11px] text-[var(--muted)]">
-                              {eng.trade || (eng.isSubcontractor ? 'Subcontractor' : 'Field Engineer')}
-                            </div>
+            <table className="w-full text-left text-xs min-w-[820px]">
+              <thead className="bg-[var(--soft)] border-b border-[var(--line2)] text-[var(--muted)]">
+                <tr>
+                  <th className="px-3 py-2.5 w-48 font-semibold">Engineer</th>
+                  {days.map((d) => (
+                    <th key={d.iso} className="px-2.5 py-2.5 font-semibold">
+                      {d.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--line2)]">
+                {visibleEngineers.map((eng) => (
+                  <tr key={eng.id} className="align-top">
+                    <td className="px-3 py-3 border-r border-[var(--line2)]">
+                      <div className="flex items-center gap-2">
+                        <Avatar initials={eng.code} color={eng.avatarColor} />
+                        <div>
+                          <div className="font-semibold text-[var(--head)]">{eng.name}</div>
+                          <div className="text-[11px] text-[var(--muted)]">
+                            {eng.isSubcontractor ? 'Subcontractor' : eng.trade || 'Engineer'}
                           </div>
                         </div>
-                      </td>
-                      {days.map((d) => {
-                        const dayAbsences = eng.absences.filter((a) => a.date === d.iso);
-                        const dayJobs = jobs.filter(
-                          (j) =>
-                            j.scheduledAt?.slice(0, 10) === d.iso &&
-                            j.assignments.some((a) => a.engineerId === eng.id),
-                        );
-                        return (
-                          <td
-                            key={d.iso}
-                            className="px-2 py-2 border-l border-[var(--line2)] space-y-1.5 min-w-[115px]"
-                          >
-                            {dayAbsences.map((a) => (
-                              <div
-                                key={a.id}
-                                className="px-2 py-1 rounded bg-[#FFF2DD] border border-[#F3D3A0] text-[#8A5208] text-[10px] font-semibold"
-                              >
-                                {a.type}
-                                {a.note ? ` · ${a.note}` : ''}
+                      </div>
+                    </td>
+                    {days.map((d) => {
+                      const dayVisits = visits.filter((v) => v.engineerId === eng.id && v.date === d.iso);
+                      const abs = eng.absences.filter((a) => a.date === d.iso);
+                      const hasClash = dayVisits.some((a, i) =>
+                        dayVisits.some(
+                          (b, j) =>
+                            i !== j &&
+                            timeMins(a.startTime) < timeMins(b.endTime) &&
+                            timeMins(b.startTime) < timeMins(a.endTime),
+                        ),
+                      );
+                      return (
+                        <td key={d.iso} className="px-2 py-2 border-r border-[var(--line2)] space-y-1.5 min-w-[140px]">
+                          {abs.map((a) => (
+                            <div
+                              key={a.id}
+                              className="px-2 py-1 rounded bg-[var(--amberSoft)] text-[var(--amberInk)] text-[10px] font-semibold"
+                            >
+                              {a.type}
+                              {a.note ? ` · ${a.note}` : ''}
+                            </div>
+                          ))}
+                          {hasClash && (
+                            <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--redSoft)] text-[var(--redInk)] text-[10px] font-bold">
+                              <AlertTriangle className="w-3 h-3" /> Time clash
+                            </div>
+                          )}
+                          {dayVisits.map((v) => (
+                            <Link
+                              key={v.id}
+                              to={`/jobs/${v.job.jobNumber}`}
+                              className="block p-2 rounded-lg bg-[var(--soft)] hover:bg-[var(--limeSoft)] border border-[var(--line2)] transition-colors"
+                            >
+                              <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-[var(--head)]">
+                                <span>
+                                  {v.startTime}–{v.endTime}
+                                </span>
+                                <span className="text-[var(--limeInk)]">{v.outcome}</span>
                               </div>
-                            ))}
-                            {dayJobs.map((j) => (
-                              <button
-                                key={j.id}
-                                type="button"
-                                onClick={() => openAllocate(j)}
-                                className="w-full text-left px-2 py-1.5 rounded-lg bg-[var(--limeSoft)] border border-[var(--limeLine)] hover:border-[var(--limeDeep)] transition-colors"
-                              >
-                                <div className="font-bold text-[var(--limeInk)] text-[11px]">
-                                  #{j.jobNumber}
-                                </div>
-                                <div className="text-[11px] font-semibold text-[var(--head)] truncate">
-                                  {j.name}
-                                </div>
-                                <div className="text-[10px] text-[var(--muted)] truncate">
-                                  {j.site?.name}
-                                </div>
-                              </button>
-                            ))}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                              <div className="font-semibold text-[var(--head)] truncate mt-0.5">
+                                #{v.job.jobNumber} {v.job.name}
+                              </div>
+                              <div className="text-[10px] text-[var(--muted)] truncate">
+                                {v.job.client.name} · {v.job.site.name}
+                              </div>
+                            </Link>
+                          ))}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
         </div>
 
-        <div className="bg-white rounded-xl border border-[var(--line)] p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-[var(--head)]">
-              Unscheduled / Unassigned Open Jobs ({unscheduled.length})
-            </h2>
-            <Link to="/jobs/new" className="text-xs font-semibold text-[var(--limeInk)] hover:underline">
-              + New Job
-            </Link>
-          </div>
+        <section className="bg-white rounded-xl border border-[var(--line)] p-4 space-y-3">
+          <h3 className="text-sm font-bold text-[var(--head)]">
+            Jobs awaiting visit booking ({unscheduled.length})
+          </h3>
           {unscheduled.length === 0 ? (
-            <div className="text-xs text-[var(--muted)]">All open jobs have a date and engineer assigned.</div>
+            <EmptyState message="All active jobs have visits booked" />
           ) : (
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
               {unscheduled.map((j) => (
                 <div
                   key={j.id}
-                  className="p-3 rounded-lg border border-[var(--line)] bg-[var(--soft)]/40 flex items-start justify-between gap-2"
+                  className="p-3 rounded-xl border border-[var(--line2)] bg-[var(--soft)] flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <Link
-                        to={`/jobs/${j.id}`}
-                        className="text-xs font-bold text-[var(--limeInk)] hover:underline"
-                      >
+                      <Link to={`/jobs/${j.jobNumber}`} className="text-xs font-bold text-[var(--head)] hover:underline">
                         #{j.jobNumber}
                       </Link>
                       <StatusBadge status={j.status} />
                     </div>
-                    <div className="text-xs font-semibold text-[var(--head)] truncate mt-1">{j.name}</div>
+                    <div className="text-xs font-semibold text-[var(--head)] truncate mt-0.5">{j.name}</div>
                     <div className="text-[11px] text-[var(--muted)] truncate">
-                      {j.client?.name} · {j.site?.name}
+                      {j.client.name} · {j.site.name}
                     </div>
                   </div>
-                  <Button variant="secondary" onClick={() => openAllocate(j)}>
-                    Schedule
+                  <Button
+                    onClick={() => {
+                      setBookJob(j);
+                      setBookDate(toISODate(anchorDate));
+                      setBookEngIds(j.assignments.map((a) => a.engineerId));
+                    }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Book</span>
                   </Button>
                 </div>
               ))}
             </div>
           )}
-        </div>
+        </section>
       </div>
 
       <Modal
-        open={Boolean(allocJob)}
-        title={allocJob ? `Schedule Job #${allocJob.jobNumber}` : 'Schedule Job'}
-        onClose={() => setAllocJob(null)}
+        open={Boolean(bookJob)}
+        title={bookJob ? `Book Visit · Job #${bookJob.jobNumber}` : ''}
+        onClose={() => setBookJob(null)}
       >
-        <form onSubmit={saveAllocation} className="space-y-3 text-xs">
-          <div>
-            <div className="font-semibold text-[var(--head)]">{allocJob?.name}</div>
-            <div className="text-[11px] text-[var(--muted)]">
-              {allocJob?.client?.name} · {allocJob?.site?.name}
+        <form onSubmit={submitBooking} className="space-y-3 text-xs">
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label className="block font-semibold text-[var(--head)] mb-1">Date</label>
+              <input
+                type="date"
+                required
+                value={bookDate}
+                onChange={(e) => setBookDate(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--head)] mb-1">Start</label>
+              <input
+                type="time"
+                required
+                value={bookStart}
+                onChange={(e) => setBookStart(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--head)] mb-1">End</label>
+              <input
+                type="time"
+                required
+                value={bookEnd}
+                onChange={(e) => setBookEnd(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
+              />
             </div>
           </div>
           <div>
-            <label className="block font-semibold text-[var(--head)] mb-1">Scheduled Date</label>
+            <label className="block font-semibold text-[var(--head)] mb-1">Engineers</label>
+            <div className="flex flex-wrap gap-1.5">
+              {engineers.map((eng) => {
+                const active = bookEngIds.includes(eng.id);
+                return (
+                  <button
+                    key={eng.id}
+                    type="button"
+                    onClick={() =>
+                      setBookEngIds((prev) =>
+                        prev.includes(eng.id) ? prev.filter((x) => x !== eng.id) : [...prev, eng.id],
+                      )
+                    }
+                    className={`px-2.5 py-1 rounded-lg border font-medium ${
+                      active
+                        ? 'bg-[var(--limeSoft)] border-[var(--lime)] text-[var(--limeInk)]'
+                        : 'bg-white border-[var(--line)] text-[var(--ink)]'
+                    }`}
+                  >
+                    {eng.code} · {eng.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <label className="flex items-center gap-2 cursor-pointer">
             <input
-              type="date"
-              value={allocDate}
-              onChange={(e) => setAllocDate(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-[var(--line)]"
+              type="checkbox"
+              checked={bookReturn}
+              onChange={(e) => setBookReturn(e.target.checked)}
+              className="accent-[var(--lime)]"
             />
-          </div>
-          <div>
-            <label className="block font-semibold text-[var(--head)] mb-1">Assign Engineers</label>
-            <div className="max-h-44 overflow-y-auto border border-[var(--line)] rounded-lg divide-y divide-[var(--line2)]">
-              {engineers.map((eng) => (
-                <label
-                  key={eng.id}
-                  className="flex items-center gap-2.5 px-3 py-2 cursor-pointer hover:bg-[var(--soft)]"
-                >
-                  <input
-                    type="checkbox"
-                    checked={allocEngIds.includes(eng.id)}
-                    onChange={() => toggleEngineer(eng.id)}
-                  />
-                  <span className="font-semibold text-[var(--head)]">{eng.code}</span>
-                  <span className="text-[var(--ink)]">{eng.name}</span>
-                </label>
-              ))}
-            </div>
-          </div>
+            Return visit
+          </label>
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setAllocJob(null)}>
+            <Button type="button" variant="secondary" onClick={() => setBookJob(null)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving}>
-              {saving ? 'Saving...' : 'Save Schedule'}
+            <Button type="submit" disabled={saving || bookEngIds.length === 0}>
+              {saving ? 'Booking...' : 'Confirm Visit'}
             </Button>
           </div>
         </form>

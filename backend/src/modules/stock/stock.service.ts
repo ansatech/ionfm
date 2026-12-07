@@ -6,8 +6,8 @@ import { StockRepository } from './stock.repository';
 export class StockService {
   constructor(private readonly repo: StockRepository) {}
 
-  async list(q?: string) {
-    const items = await this.repo.findAll(q);
+  async list(q?: string, engineerId?: string) {
+    const items = await this.repo.findAll(q, engineerId ? Number(engineerId) : undefined);
     const lowStockCount = items.filter((i) => i.qty <= i.minQty).length;
     return { items, lowStockCount };
   }
@@ -21,6 +21,7 @@ export class StockService {
       qty: dto.qty ?? 0,
       minQty: dto.minQty ?? 5,
       unitCost: dto.unitCost ?? 0,
+      ...(dto.engineerId ? { engineer: { connect: { id: dto.engineerId } } } : {}),
     });
   }
 

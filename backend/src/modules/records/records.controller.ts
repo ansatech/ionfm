@@ -1,0 +1,77 @@
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { AuthUser } from '../../common/types/auth-user.type';
+import {
+  CreateRecordContactDto,
+  CreateRecordDocumentDto,
+  UpdateRecordContactDto,
+  UpdateRecordDocumentDto,
+} from './dto/records.dto';
+import { RecordsService } from './records.service';
+
+@UseGuards(JwtAuthGuard)
+@Controller('records')
+export class RecordsController {
+  constructor(private readonly records: RecordsService) {}
+
+  @Get('engineer-docs')
+  listEngineerDocs() {
+    return this.records.listEngineerDocuments();
+  }
+
+  @Patch('contacts/:id')
+  updateContact(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateRecordContactDto) {
+    return this.records.updateContact(id, dto);
+  }
+
+  @Delete('contacts/:id')
+  deleteContact(@Param('id', ParseIntPipe) id: number) {
+    return this.records.deleteContact(id);
+  }
+
+  @Patch('documents/:id')
+  updateDocument(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateRecordDocumentDto) {
+    return this.records.updateDocument(id, dto);
+  }
+
+  @Delete('documents/:id')
+  deleteDocument(@Param('id', ParseIntPipe) id: number) {
+    return this.records.deleteDocument(id);
+  }
+
+  @Get(':entityType/:entityId/contacts')
+  listContacts(
+    @Param('entityType') entityType: string,
+    @Param('entityId', ParseIntPipe) entityId: number,
+  ) {
+    return this.records.listContacts(entityType, entityId);
+  }
+
+  @Post(':entityType/:entityId/contacts')
+  createContact(
+    @Param('entityType') entityType: string,
+    @Param('entityId', ParseIntPipe) entityId: number,
+    @Body() dto: CreateRecordContactDto,
+  ) {
+    return this.records.createContact(entityType, entityId, dto);
+  }
+
+  @Get(':entityType/:entityId/documents')
+  listDocuments(
+    @Param('entityType') entityType: string,
+    @Param('entityId', ParseIntPipe) entityId: number,
+  ) {
+    return this.records.listDocuments(entityType, entityId);
+  }
+
+  @Post(':entityType/:entityId/documents')
+  createDocument(
+    @Param('entityType') entityType: string,
+    @Param('entityId', ParseIntPipe) entityId: number,
+    @Body() dto: CreateRecordDocumentDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.records.createDocument(entityType, entityId, dto, user.name);
+  }
+}

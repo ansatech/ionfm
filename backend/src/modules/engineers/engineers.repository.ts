@@ -13,9 +13,26 @@ export class EngineersRepository {
       where: isSubcontractor !== undefined ? { isSubcontractor } : undefined,
       include: {
         absences: { orderBy: { date: 'desc' } },
-        _count: { select: { assignments: true } },
+        stockItems: { orderBy: { name: 'asc' } },
+        _count: { select: { assignments: true, visits: true } },
       },
       orderBy: [{ isSubcontractor: 'asc' }, { name: 'asc' }],
+    });
+  }
+
+  findById(id: number) {
+    return this.prisma.engineer.findUnique({
+      where: { id },
+      include: {
+        absences: { orderBy: { date: 'desc' } },
+        stockItems: { orderBy: { name: 'asc' } },
+        visits: {
+          take: 25,
+          orderBy: { date: 'desc' },
+          include: { job: { select: { id: true, jobNumber: true, name: true } } },
+        },
+        _count: { select: { assignments: true, visits: true } },
+      },
     });
   }
 
@@ -32,6 +49,12 @@ export class EngineersRepository {
   createAbsence(engineerId: number, dto: CreateAbsenceDto) {
     return this.prisma.engineerAbsence.create({
       data: { ...dto, engineerId },
+    });
+  }
+
+  deleteAbsence(engineerId: number, absenceId: number) {
+    return this.prisma.engineerAbsence.deleteMany({
+      where: { id: absenceId, engineerId },
     });
   }
 }

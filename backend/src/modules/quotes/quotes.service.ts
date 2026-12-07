@@ -26,6 +26,7 @@ export class QuotesService {
       title: dto.title.trim(),
       client: { connect: { id: dto.clientId } },
       site: { connect: { id: dto.siteId } },
+      orderRef: dto.orderRef?.trim() || null,
       category: dto.category || 'Electrical',
       status: 'DRAFT',
       notes: dto.notes?.trim() || null,
@@ -36,12 +37,26 @@ export class QuotesService {
     });
   }
 
-  async updateStatus(id: number, status: string) {
+  async update(
+    id: number,
+    body: { status?: string; orderRef?: string; title?: string; notes?: string },
+  ) {
     const existing = await this.repo.findById(id);
     if (!existing) throw new NotFoundException('Quote not found');
     const allowed = ['DRAFT', 'SENT', 'APPROVED', 'DECLINED', 'CONVERTED'];
-    if (!allowed.includes(status)) throw new BadRequestException('Invalid quote status');
-    return this.repo.update(id, { status });
+    if (body.status && !allowed.includes(body.status)) {
+      throw new BadRequestException('Invalid quote status');
+    }
+    return this.repo.update(id, {
+      ...(body.status !== undefined ? { status: body.status } : {}),
+      ...(body.orderRef !== undefined ? { orderRef: body.orderRef?.trim() || null } : {}),
+      ...(body.title !== undefined ? { title: body.title.trim() } : {}),
+      ...(body.notes !== undefined ? { notes: body.notes } : {}),
+    });
+  }
+
+  async updateStatus(id: number, status: string) {
+    return this.update(id, { status });
   }
 
   async convertToJob(id: number, actorName: string) {

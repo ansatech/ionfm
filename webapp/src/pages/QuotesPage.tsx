@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRightCircle, Plus, Trash2 } from 'lucide-react';
+import { ArrowRightCircle, Download, Plus, Trash2 } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { AlertBanner, Button, EmptyState, Modal, SearchInput } from '../components/ui';
 import { api } from '../lib/api';
 import { CATEGORIES, formatDateShort, formatGBP } from '../lib/constants';
+import { exportToCsv } from '../lib/csv';
 
 interface QuoteLine {
   id: number;
@@ -17,6 +18,7 @@ interface QuoteLine {
 interface QuoteRow {
   id: number;
   quoteNumber: string;
+  orderRef?: string | null;
   title: string;
   category: string;
   status: string;
@@ -55,11 +57,13 @@ export function QuotesPage() {
 
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
+  const [orderRef, setOrderRef] = useState('');
   const [clientId, setClientId] = useState('');
   const [siteId, setSiteId] = useState('');
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState([{ description: '', qty: 1, unitPrice: 0 }]);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
 
   async function load(nextStatus = status, nextQ = q) {
@@ -98,6 +102,7 @@ export function QuotesPage() {
         method: 'POST',
         body: JSON.stringify({
           title,
+          orderRef: orderRef || undefined,
           clientId: Number(clientId),
           siteId: Number(siteId),
           category,
@@ -107,6 +112,7 @@ export function QuotesPage() {
       });
       setOpen(false);
       setTitle('');
+      setOrderRef('');
       setNotes('');
       setLines([{ description: '', qty: 1, unitPrice: 0 }]);
       setBanner({ type: 'ok', text: 'Quote created' });
@@ -163,6 +169,28 @@ export function QuotesPage() {
             <Button variant="secondary" onClick={() => load(status, q)}>
               Search
             </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                const list = selected.size > 0 ? quotes.filter((qt) => selected.has(qt.id)) : quotes;
+                exportToCsv(
+                  `ionfm-quotes-${new Date().toISOString().slice(0, 10)}.csv`,
+                  ['Quote #', 'Title', 'Client', 'Site', 'Order No', 'Status', 'Total GBP'],
+                  list.map((qt) => [
+                    qt.quoteNumber,
+                    qt.title,
+                    qt.client.name,
+                    qt.site.name,
+                    qt.orderRef || '',
+                    qt.status,
+                    qt.total.toFixed(2),
+                  ]),
+                );
+              }}
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV{selected.size > 0 ? ` (${selected.size})` : ''}</span>
+            </Button>
             <Button onClick={() => setOpen(true)}>
               <Plus className="w-3.5 h-3.5" />
               <span>New Quote</span>
@@ -180,8 +208,19 @@ export function QuotesPage() {
               <table className="w-full text-left text-xs">
                 <thead className="bg-[var(--soft)] text-[var(--muted)] uppercase text-[11px] border-b border-[var(--line2)]">
                   <tr>
+                    <th className="px-3 py-3 w-8">
+                      <input
+                        type="checkbox"
+                        checked={selected.size === quotes.length && quotes.length > 0}
+                        onChange={() =>
+                          setSelected(selected.size === quotes.length ? new Set() : new Set(quotes.map((x) => x.id)))
+                        }
+                        className="rounded accent-[var(--lime)]"
+                      />
+                    </th>
                     <th className="px-4 py-3">Quote #</th>
                     <th className="px-4 py-3">Title & Client</th>
+                    <th className="px-4 py-3">Order no.</th>
                     <th className="px-4 py-3">Lines</th>
                     <th className="px-4 py-3 text-right">Total</th>
                     <th className="px-4 py-3">Status</th>
@@ -191,6 +230,21 @@ export function QuotesPage() {
                 <tbody className="divide-y divide-[var(--line2)]">
                   {quotes.map((qt) => (
                     <tr key={qt.id} className="hover:bg-[var(--soft)]/60">
+                      <td className="px-3 py-3">
+                        <input
+                          type="checkbox"
+                          checked={selected.has(qt.id)}
+                          onChange={() =>
+                            setSelected((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(qt.id)) next.delete(qt.id);
+                              else next.add(qt.id);
+                              return next;
+                            })
+                          }
+                          className="rounded accent-[var(--lime)]"
+                        />
+                      </td>
                       <td className="px-4 py-3 font-bold text-[var(--head)]">
                         <div>{qt.quoteNumber}</div>
                         <div className="text-[10px] font-normal text-[var(--muted)]">
@@ -203,8 +257,11 @@ export function QuotesPage() {
                           {qt.client.name} · {qt.site.name}
                         </div>
                       </td>
+                      <td className="px-4 py-3 font-mono text-[11px] text-[var(--ink)]">
+                        {qt.orderRef || '—'}
+                      </td>
                       <td className="px-4 py-3 text-[var(--muted)]">{qt.lines.length} items</td>
-                      <td className="px-4 py-3 text-right font-bold text-[var(--head)]">
+                      <td className="px-4 py-3 text-right font-bold text-[var(--head)] num">
                         {formatGBP(qt.total)}
                       </td>
                       <td className="px-4 py-3">
@@ -235,6 +292,17 @@ export function QuotesPage() {
                     </tr>
                   ))}
                 </tbody>
+                <tfoot className="bg-[var(--soft)] border-t border-[var(--line)]">
+                  <tr>
+                    <td colSpan={5} className="px-4 py-2.5 font-bold text-[var(--head)]">
+                      {quotes.length} quotes
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-extrabold text-[var(--head)] num">
+                      {formatGBP(quotes.reduce((s, qt) => s + Number(qt.total || 0), 0))}
+                    </td>
+                    <td colSpan={2} />
+                  </tr>
+                </tfoot>
               </table>
             </div>
           )}
@@ -290,19 +358,30 @@ export function QuotesPage() {
               </select>
             </div>
           </div>
-          <div>
-            <label className="block font-semibold text-[var(--head)] mb-1">Category</label>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-[var(--line)] bg-white"
-            >
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-[var(--head)] mb-1">Category</label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-[var(--line)] bg-white"
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--head)] mb-1">Order no.</label>
+              <input
+                value={orderRef}
+                onChange={(e) => setOrderRef(e.target.value)}
+                placeholder="Client WO / PO ref"
+                className="w-full px-3 py-2 rounded-lg border border-[var(--line)]"
+              />
+            </div>
           </div>
           <div className="space-y-2">
             <div className="flex items-center justify-between">

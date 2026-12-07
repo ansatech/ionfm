@@ -1,7 +1,10 @@
-import { JobStatus } from '@prisma/client';
-import { IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
+import { JobStatus, JobType } from '@prisma/client';
+import { Allow, IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
 
 export class UpdateJobDto {
+  @IsOptional()
+  @IsEnum(JobType)
+  type?: JobType;
   @IsOptional()
   @IsString()
   name?: string;
@@ -96,4 +99,56 @@ export class UpdateJobDto {
   @IsOptional()
   @IsString()
   part6Notes?: string | null;
+
+  @IsOptional()
+  @IsString()
+  officeNotesForEngineer?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  engineerNoteImportant?: boolean;
+
+  @IsOptional()
+  @IsString()
+  internalNotes?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  returnVisit?: boolean;
+
+  @IsOptional()
+  @IsString()
+  returnVisitDesc?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  extraWorks?: boolean;
+
+  @IsOptional()
+  @IsString()
+  extraWorksDesc?: string | null;
+
+  @IsOptional()
+  @IsString()
+  extraWorksBy?: string | null;
+
+  @IsOptional()
+  @Allow()
+  extrasJson?: unknown;
+
+  @IsOptional()
+  @IsBoolean()
+  noTarget?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  whatsappGroup?: boolean;
+
+  @IsOptional()
+  @IsString()
+  reportStatus?: string;
+
+  @IsOptional()
+  @IsString()
+  reportSentTo?: string | null;
 }

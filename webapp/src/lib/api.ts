@@ -109,6 +109,79 @@ export interface JobActivity {
   createdAt: string;
 }
 
+export interface JobVisit {
+  id: number;
+  jobId: number;
+  engineerId: number;
+  date: string;
+  startTime: string;
+  endTime: string;
+  outcome: string;
+  isReturn: boolean;
+  travelStartedAt?: string | null;
+  arrivedAt?: string | null;
+  leftAt?: string | null;
+  travelMins: number;
+  onSiteMins: number;
+  workCarriedOut?: string | null;
+  officeOnlyNote?: string | null;
+  partsNeeded?: string | null;
+  customerName?: string | null;
+  customerPosition?: string | null;
+  customerSigUrl?: string | null;
+  engineerSigUrl?: string | null;
+  reportReviewed: boolean;
+  reportSentAt?: string | null;
+  engineer: Engineer;
+}
+
+export interface JobAssetItem {
+  id: number;
+  jobId: number;
+  assetId: number;
+  assignedEngineerId?: number | null;
+  engineerNote?: string | null;
+  formStatus: string;
+  condition?: string | null;
+  remedialNotes?: string | null;
+  formDataJson?: Record<string, unknown> | null;
+  certificateHtml?: string | null;
+  completedBy?: string | null;
+  completedAt?: string | null;
+  asset: {
+    id: number;
+    assetTag: string;
+    name: string;
+    category: string;
+    manufacturer?: string | null;
+    model?: string | null;
+    serialNumber?: string | null;
+    location?: string | null;
+    status: string;
+    condition?: string | null;
+    lastServiceAt?: string | null;
+    nextServiceDue?: string | null;
+  };
+  assignedEngineer?: { id: number; code: string; name: string; avatarColor: string } | null;
+}
+
+export interface JobCostLine {
+  id: number;
+  jobId: number;
+  sortOrder: number;
+  kind: string;
+  description: string;
+  qty: number;
+  unitCost: number;
+  markupPct: number;
+  unitSell: number;
+  vatCode: string;
+  stockItemId?: number | null;
+  engineerId?: number | null;
+  tbc: boolean;
+  addedBy?: string | null;
+}
+
 export interface Job {
   id: number;
   jobNumber: number;
@@ -137,12 +210,46 @@ export interface Job {
   poNumber?: string | null;
   invoiceNumber?: string | null;
   fromQuoteNo?: number | null;
+  officeNotesForEngineer?: string | null;
+  engineerNoteImportant?: boolean;
+  internalNotes?: string | null;
+  returnVisitDesc?: string | null;
+  extraWorksDesc?: string | null;
+  extraWorksBy?: string | null;
+  noTarget?: boolean;
+  reportStatus?: string;
+  reportSentTo?: string | null;
+  reportSentAt?: string | null;
   createdAt: string;
   updatedAt: string;
   client: { id: number; name: string };
-  site: { id: number; name: string; postcode?: string | null; address?: string | null; accessNotes?: string | null };
+  site: {
+    id: number;
+    name: string;
+    postcode?: string | null;
+    address?: string | null;
+    accessNotes?: string | null;
+    contactName?: string | null;
+    contactPhone?: string | null;
+  };
   assignments: { id: number; engineerId: number; engineer: Engineer }[];
+  visits?: JobVisit[];
+  jobAssets?: JobAssetItem[];
+  costLines?: JobCostLine[];
   activities?: JobActivity[];
+  materials?: { id: number; name: string; qty: number; unitPrice: number; source: string; addedBy: string }[];
+  purchaseOrders?: {
+    id: number;
+    poNumber: string;
+    supplier: string;
+    description: string;
+    qty: number;
+    unitPrice: number;
+    total: number;
+    status: string;
+    deliveryType?: string;
+    lines?: { id: number; description: string; code?: string | null; qty: number; receivedQty: number; unitCost: number }[];
+  }[];
   attachments?: {
     id: number;
     kind: string;

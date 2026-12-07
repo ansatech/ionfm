@@ -36,4 +36,8 @@ export class JobQueryDto {
   @IsOptional()
   @IsString()
   dir?: string;
+
+  @IsOptional()
+  @IsString()
+  hideAuto?: string;
 }

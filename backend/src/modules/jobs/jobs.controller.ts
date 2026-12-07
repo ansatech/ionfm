@@ -6,10 +6,14 @@ import { AddActivityDto } from './dto/add-activity.dto';
 import { AddAttachmentDto } from './dto/add-attachment.dto';
 import { AddMaterialDto } from './dto/add-material.dto';
 import { BulkStatusDto } from './dto/bulk-status.dto';
+import { CreateCostLineDto, ReorderCostLinesDto, UpdateCostLineDto } from './dto/cost-line.dto';
 import { CreateJobDto } from './dto/create-job.dto';
+import { SyncJobAssetsDto, UpdateJobAssetDto } from './dto/job-asset.dto';
 import { JobQueryDto } from './dto/job-query.dto';
+import { ParseWoDto } from './dto/parse-wo.dto';
 import { RaisePoDto } from './dto/raise-po.dto';
 import { UpdateJobDto } from './dto/update-job.dto';
+import { CreateVisitDto, UpdateVisitDto } from './dto/visit.dto';
 import { JobsService } from './jobs.service';
 
 @UseGuards(JwtAuthGuard)
@@ -20,6 +24,27 @@ export class JobsController {
   @Get()
   list(@Query() query: JobQueryDto) {
     return this.jobs.list(query);
+  }
+
+  @Get('visits/list')
+  listVisits(
+    @Query('date') date?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('engineerId') engineerId?: string,
+    @Query('unreviewed') unreviewed?: string,
+  ) {
+    return this.jobs.listVisits({ date, from, to, engineerId, unreviewed });
+  }
+
+  @Post('parse-wo')
+  parseWo(@Body() dto: ParseWoDto) {
+    return this.jobs.parseWorksOrder(dto.rawText);
+  }
+
+  @Post('bulk-status')
+  bulkStatus(@Body() dto: BulkStatusDto, @CurrentUser() user: AuthUser) {
+    return this.jobs.bulkStatus(dto, user.name);
   }
 
   @Get(':id')
@@ -39,11 +64,6 @@ export class JobsController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.jobs.update(id, dto, user.name);
-  }
-
-  @Post('bulk-status')
-  bulkStatus(@Body() dto: BulkStatusDto, @CurrentUser() user: AuthUser) {
-    return this.jobs.bulkStatus(dto, user.name);
   }
 
   @Post(':id/activities')
@@ -88,5 +108,87 @@ export class JobsController {
     @Param('attachmentId', ParseIntPipe) attachmentId: number,
   ) {
     return this.jobs.deleteAttachment(id, attachmentId);
+  }
+
+  @Post(':id/visits')
+  createVisit(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: CreateVisitDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.jobs.createVisit(id, dto, user.name);
+  }
+
+  @Patch(':id/visits/:visitId')
+  updateVisit(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('visitId', ParseIntPipe) visitId: number,
+    @Body() dto: UpdateVisitDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.jobs.updateVisit(id, visitId, dto, user.name);
+  }
+
+  @Delete(':id/visits/:visitId')
+  deleteVisit(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('visitId', ParseIntPipe) visitId: number,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.jobs.deleteVisit(id, visitId, user.name);
+  }
+
+  @Post(':id/cost-lines/reorder')
+  reorderCostLines(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ReorderCostLinesDto,
+  ) {
+    return this.jobs.reorderCostLines(id, dto.lineIds);
+  }
+
+  @Post(':id/cost-lines')
+  addCostLine(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: CreateCostLineDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.jobs.addCostLine(id, dto, user.name);
+  }
+
+  @Patch(':id/cost-lines/:lineId')
+  updateCostLine(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('lineId', ParseIntPipe) lineId: number,
+    @Body() dto: UpdateCostLineDto,
+  ) {
+    return this.jobs.updateCostLine(id, lineId, dto);
+  }
+
+  @Delete(':id/cost-lines/:lineId')
+  deleteCostLine(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('lineId', ParseIntPipe) lineId: number,
+    @Query('returnToVan') returnToVan: string | undefined,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.jobs.deleteCostLine(id, lineId, returnToVan === 'true', user.name);
+  }
+
+  @Post(':id/assets')
+  syncJobAssets(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: SyncJobAssetsDto,
+  ) {
+    return this.jobs.syncJobAssets(id, dto.assetIds);
+  }
+
+  @Patch(':id/assets/:assetId')
+  updateJobAsset(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('assetId', ParseIntPipe) assetId: number,
+    @Body() dto: UpdateJobAssetDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.jobs.updateJobAsset(id, assetId, dto, user.name);
   }
 }

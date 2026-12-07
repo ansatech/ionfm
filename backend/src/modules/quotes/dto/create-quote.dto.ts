@@ -26,6 +26,10 @@ export class CreateQuoteDto {
 
   @IsOptional()
   @IsString()
+  orderRef?: string;
+
+  @IsOptional()
+  @IsString()
   category?: string;
 
   @IsOptional()

@@ -14,8 +14,8 @@ export class StockController {
   constructor(private readonly stock: StockService) {}
 
   @Get()
-  list(@Query('q') q?: string) {
-    return this.stock.list(q);
+  list(@Query('q') q?: string, @Query('engineerId') engineerId?: string) {
+    return this.stock.list(q, engineerId);
   }
 
   @Roles(UserRole.DIRECTOR, UserRole.OFFICE)

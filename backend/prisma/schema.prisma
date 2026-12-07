@@ -95,6 +95,15 @@ model Client {
   cisApplicable    Boolean  @default(false)
   paymentTermsDays Int      @default(30)
   notes            String?
+  vatNumber        String?
+  companyNumber    String?
+  website          String?
+  phone            String?
+  billingAddress   String?
+  vatTreatment     String   @default("Standard 20%")
+  poRule           String   @default("PO required")
+  calloutRate      Float    @default(85)
+  hourlyRate       Float    @default(55)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -105,18 +114,21 @@ model Client {
 }
 
 model Site {
-  id           Int      @id @default(autoincrement())
-  clientId     Int
-  name         String
-  address      String?
-  postcode     String?
-  accessNotes  String?
-  openingHours String?
-  contactName  String?
-  contactPhone String?
-  contactEmail String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                Int      @id @default(autoincrement())
+  clientId          Int
+  name              String
+  address           String?
+  postcode          String?
+  accessNotes       String?
+  parkingNotes      String?
+  keysLocation      String?
+  inductionRequired Boolean  @default(false)
+  openingHours      String?
+  contactName       String?
+  contactPhone      String?
+  contactEmail      String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
   jobs   Job[]
@@ -128,27 +140,45 @@ model Site {
 }
 
 model Engineer {
-  id                    Int      @id @default(autoincrement())
-  code                  String   @unique
-  name                  String
-  isSubcontractor       Boolean  @default(false)
-  avatarColor           String   @default("#4E7A1C")
-  trade                 String?
-  contactName           String?
-  email                 String?
-  phone                 String?
-  hourlyRate            Float    @default(45)
-  vanReg                String?
-  annualLeaveAllowance  Int      @default(28)
-  isActive              Boolean  @default(true)
-  userId                Int?     @unique
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  id                   Int      @id @default(autoincrement())
+  code                 String   @unique
+  name                 String
+  isSubcontractor      Boolean  @default(false)
+  avatarColor          String   @default("#4E7A1C")
+  trade                String?
+  position             String?
+  contactName          String?
+  email                String?
+  phone                String?
+  hourlyRate           Float    @default(45)
+  costRate             Float    @default(22)
+  chargeRate           Float    @default(50)
+  overtimeMultiplier   Float    @default(1.5)
+  vanReg               String?
+  vehicleModel         String?
+  motDue               String?
+  serviceDue           String?
+  taxDue               String?
+  insuranceDue         String?
+  fuelCard             String?
+  trackerRef           String?
+  poLimit              Float    @default(250)
+  qualsJson            Json?
+  kitJson              Json?
+  permissionsJson      Json?
+  annualLeaveAllowance Int      @default(28)
+  isActive             Boolean  @default(true)
+  userId               Int?     @unique
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
-  user          User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
-  absences      EngineerAbsence[]
-  assignments   JobAssignment[]
-  locationPings LocationPing[]
+  user              User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  absences          EngineerAbsence[]
+  assignments       JobAssignment[]
+  locationPings     LocationPing[]
+  visits            JobVisit[]
+  stockItems        StockItem[]
+  assignedJobAssets JobAsset[]
 }
 
 model EngineerAbsence {
@@ -191,33 +221,128 @@ model Job {
   extraWorks     Boolean   @default(false)
   returnVisit    Boolean   @default(false)
   whatsappGroup  Boolean   @default(false)
-  poNumber          String?
-  invoiceNumber     String?
-  fromQuoteNo       Int?
-  completionOutcome String?
-  customerName      String?
-  engineerNotes     String?
-  customerSigned    Boolean  @default(false)
-  engineerSigned    Boolean  @default(false)
-  part6CertRef      String?
-  part6Notes        String?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  poNumber                String?
+  invoiceNumber           String?
+  fromQuoteNo             Int?
+  completionOutcome       String?
+  customerName            String?
+  engineerNotes           String?
+  customerSigned          Boolean  @default(false)
+  engineerSigned          Boolean  @default(false)
+  part6CertRef            String?
+  part6Notes              String?
+  officeNotesForEngineer  String?
+  engineerNoteImportant   Boolean  @default(false)
+  internalNotes           String?
+  returnVisitDesc         String?
+  extraWorksDesc          String?
+  extraWorksBy            String?
+  extrasJson              Json?
+  noTarget                Boolean  @default(false)
+  reportStatus            String   @default("PENDING")
+  reportSentTo            String?
+  reportSentAt            DateTime?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
 
-  client         Client          @relation(fields: [clientId], references: [id])
-  site           Site            @relation(fields: [siteId], references: [id])
-  assignments    JobAssignment[]
-  activities     JobActivity[]
-  materials      JobMaterial[]
-  purchaseOrders PurchaseOrder[]
-  attachments    JobAttachment[]
-  invoices       Invoice[]
-  forms          ComplianceForm[]
+  client           Client            @relation(fields: [clientId], references: [id])
+  site             Site              @relation(fields: [siteId], references: [id])
+  assignments      JobAssignment[]
+  activities       JobActivity[]
+  materials        JobMaterial[]
+  purchaseOrders   PurchaseOrder[]
+  attachments      JobAttachment[]
+  invoices         Invoice[]
+  forms            ComplianceForm[]
+  visits           JobVisit[]
+  jobAssets        JobAsset[]
+  costLines        JobCostLine[]
+  supplierInvoices SupplierInvoice[]
 
   @@index([status])
   @@index([clientId])
   @@index([siteId])
   @@index([type])
+}
+
+model JobVisit {
+  id               Int       @id @default(autoincrement())
+  jobId            Int
+  engineerId       Int
+  date             String
+  startTime        String    @default("09:00")
+  endTime          String    @default("11:00")
+  outcome          String    @default("Booked")
+  isReturn         Boolean   @default(false)
+  travelStartedAt  String?
+  arrivedAt        String?
+  leftAt           String?
+  travelMins       Int       @default(0)
+  onSiteMins       Int       @default(0)
+  workCarriedOut   String?
+  officeOnlyNote   String?
+  partsNeeded      String?
+  customerName     String?
+  customerPosition String?
+  customerSigUrl   String?
+  engineerSigUrl   String?
+  reportReviewed   Boolean   @default(false)
+  reportSentAt     DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  job      Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  engineer Engineer @relation(fields: [engineerId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+  @@index([engineerId, date])
+  @@index([date])
+}
+
+model JobAsset {
+  id                 Int       @id @default(autoincrement())
+  jobId              Int
+  assetId            Int
+  assignedEngineerId Int?
+  engineerNote       String?
+  formStatus         String    @default("TODO")
+  condition          String?
+  remedialNotes      String?
+  formDataJson       Json?
+  certificateHtml    String?
+  completedBy        String?
+  completedAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  job              Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  asset            SiteAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  assignedEngineer Engineer? @relation(fields: [assignedEngineerId], references: [id], onDelete: SetNull)
+
+  @@unique([jobId, assetId])
+  @@index([assetId])
+}
+
+model JobCostLine {
+  id          Int      @id @default(autoincrement())
+  jobId       Int
+  sortOrder   Int      @default(0)
+  kind        String   @default("item")
+  description String
+  qty         Float    @default(1)
+  unitCost    Float    @default(0)
+  markupPct   Float    @default(20)
+  unitSell    Float    @default(0)
+  vatCode     String   @default("std")
+  stockItemId Int?
+  engineerId  Int?
+  tbc         Boolean  @default(false)
+  addedBy     String?
+  createdAt   DateTime @default(now())
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
 }
 
 model JobMaterial {
@@ -236,20 +361,62 @@ model JobMaterial {
 }
 
 model PurchaseOrder {
-  id          Int      @id @default(autoincrement())
-  poNumber    String   @unique
-  jobId       Int
-  supplier    String
+  id           Int      @id @default(autoincrement())
+  poNumber     String   @unique
+  jobId        Int
+  supplier     String
+  description  String
+  qty          Int      @default(1)
+  unitPrice    Float    @default(0)
+  total        Float    @default(0)
+  raisedBy     String
+  status       String   @default("RAISED")
+  deliveryType String   @default("Collection")
+  notes        String?
+  queryReason  String?
+  fromApp      Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  job              Job                 @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  lines            PurchaseOrderLine[]
+  supplierInvoices SupplierInvoice[]
+
+  @@index([jobId])
+}
+
+model PurchaseOrderLine {
+  id          Int     @id @default(autoincrement())
+  poId        Int
   description String
-  qty         Int      @default(1)
-  unitPrice   Float    @default(0)
-  total       Float    @default(0)
-  raisedBy    String
-  status      String   @default("RAISED")
-  createdAt   DateTime @default(now())
+  code        String?
+  qty         Int     @default(1)
+  receivedQty Int     @default(0)
+  unitCost    Float   @default(0)
 
-  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  po PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
 
+  @@index([poId])
+}
+
+model SupplierInvoice {
+  id            Int       @id @default(autoincrement())
+  poId          Int?
+  supplierName  String
+  jobId         Int?
+  invoiceNumber String
+  netAmount     Float     @default(0)
+  vatAmount     Float     @default(0)
+  totalAmount   Float     @default(0)
+  status        String    @default("To check")
+  queryNote     String?
+  fileDataUrl   String?
+  issuedAt      DateTime  @default(now())
+  paidAt        DateTime?
+
+  po  PurchaseOrder? @relation(fields: [poId], references: [id], onDelete: SetNull)
+  job Job?           @relation(fields: [jobId], references: [id], onDelete: SetNull)
+
+  @@index([poId])
   @@index([jobId])
 }
 
@@ -354,6 +521,7 @@ model Quote {
   title          String
   clientId       Int
   siteId         Int
+  orderRef       String?
   category       String      @default("Electrical")
   status         String      @default("DRAFT")
   notes          String?
@@ -394,20 +562,40 @@ model Invoice {
   subtotal      Float     @default(0)
   vatAmount     Float     @default(0)
   total         Float     @default(0)
+  paidAmount    Float     @default(0)
   dueDate       DateTime?
   paidAt        DateTime?
+  sentAt        DateTime?
+  chasedAt      DateTime?
+  paymentTerms  String    @default("30 days")
   notes         String?
   createdBy     String
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  client Client        @relation(fields: [clientId], references: [id])
-  job    Job?          @relation(fields: [jobId], references: [id], onDelete: SetNull)
-  lines  InvoiceLine[]
+  client      Client        @relation(fields: [clientId], references: [id])
+  job         Job?          @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  lines       InvoiceLine[]
+  creditNotes CreditNote[]
 
   @@index([clientId])
   @@index([jobId])
   @@index([status])
+}
+
+model CreditNote {
+  id           Int      @id @default(autoincrement())
+  creditNumber String   @unique
+  invoiceId    Int
+  amount       Float
+  reason       String?
+  linesJson    Json?
+  createdBy    String
+  createdAt    DateTime @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
 }
 
 model InvoiceLine {
@@ -424,17 +612,22 @@ model InvoiceLine {
 }
 
 model Supplier {
-  id           Int      @id @default(autoincrement())
-  name         String   @unique
-  accountCode  String?
-  category     String?
-  contactName  String?
-  email        String?
-  phone        String?
-  website      String?
-  notes        String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            Int      @id @default(autoincrement())
+  name          String   @unique
+  accountCode   String?
+  category      String?
+  contactName   String?
+  email         String?
+  phone         String?
+  website       String?
+  vatNumber     String?
+  companyNumber String?
+  paymentTerms  String   @default("30 days")
+  creditLimit   Float    @default(5000)
+  catalogueJson Json?
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 }
 
 model StockItem {
@@ -443,12 +636,17 @@ model StockItem {
   name       String
   category   String          @default("General")
   location   String          @default("Main Warehouse")
+  engineerId Int?
   qty        Int             @default(0)
   minQty     Int             @default(5)
   unitCost   Float           @default(0)
   createdAt  DateTime        @default(now())
   updatedAt  DateTime        @updatedAt
-  movements  StockMovement[]
+
+  engineer  Engineer?       @relation(fields: [engineerId], references: [id], onDelete: SetNull)
+  movements StockMovement[]
+
+  @@index([engineerId])
 }
 
 model StockMovement {
@@ -475,16 +673,52 @@ model SiteAsset {
   serialNumber    String?
   location        String?
   status          String    @default("COMPLIANT")
+  condition       String?
+  warrantyUntil   DateTime?
+  installDate     DateTime?
   ppmIntervalDays Int       @default(180)
   lastServiceAt   DateTime?
   nextServiceDue  DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  site      Site       @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  jobAssets JobAsset[]
 
   @@index([siteId])
   @@index([status])
+}
+
+model RecordContact {
+  id            Int      @id @default(autoincrement())
+  entityType    String
+  entityId      Int
+  name          String
+  role          String?
+  email         String?
+  phone         String?
+  functionsJson Json?
+  mainForJson   Json?
+  createdAt     DateTime @default(now())
+
+  @@index([entityType, entityId])
+}
+
+model RecordDocument {
+  id                 Int       @id @default(autoincrement())
+  entityType         String
+  entityId           Int
+  name               String
+  category           String    @default("doc")
+  mimeType           String?
+  dataUrl            String?
+  expiresAt          DateTime?
+  visibleToEngineers Boolean   @default(false)
+  uploadedBy         String
+  createdAt          DateTime  @default(now())
+
+  @@index([entityType, entityId])
+  @@index([visibleToEngineers])
 }
 
 model ComplianceForm {
