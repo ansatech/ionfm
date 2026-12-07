@@ -5,14 +5,15 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { AppStateProvider, useAppState } from './src/context/AppStateContext';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { AssetDetailScreen } from './src/screens/AssetDetailScreen';
 import { ClientsScreen } from './src/screens/ClientsScreen';
 import { JobScreen } from './src/screens/JobScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { MaterialsScreen } from './src/screens/MaterialsScreen';
 import { MeScreen } from './src/screens/MeScreen';
-import { Part6Screen } from './src/screens/Part6Screen';
 import { RaisePoScreen } from './src/screens/RaisePoScreen';
 import { ScheduleScreen } from './src/screens/ScheduleScreen';
+import { ServiceSheetScreen } from './src/screens/ServiceSheetScreen';
 import { COLORS } from './src/theme';
 
 function MobileShell() {
@@ -43,10 +44,13 @@ function MobileShell() {
   function renderBody() {
     if (tab === 'cli') return <ClientsScreen />;
     if (tab === 'me') return <MeScreen />;
-    if (subScreen.name === 'job') return <JobScreen jobId={subScreen.jobId} />;
-    if (subScreen.name === 'p6') return <Part6Screen jobId={subScreen.jobId} />;
-    if (subScreen.name === 'mat') return <MaterialsScreen jobId={subScreen.jobId} />;
-    if (subScreen.name === 'po') return <RaisePoScreen jobId={subScreen.jobId} />;
+    if (subScreen.name === 'job') return <JobScreen jobId={subScreen.jobId} visitId={subScreen.visitId} />;
+    if (subScreen.name === 'asset')
+      return <AssetDetailScreen jobId={subScreen.jobId} assetId={subScreen.assetId} visitId={subScreen.visitId} />;
+    if (subScreen.name === 'form')
+      return <ServiceSheetScreen jobId={subScreen.jobId} assetId={subScreen.assetId} visitId={subScreen.visitId} />;
+    if (subScreen.name === 'mat') return <MaterialsScreen jobId={subScreen.jobId} visitId={subScreen.visitId} />;
+    if (subScreen.name === 'po') return <RaisePoScreen jobId={subScreen.jobId} visitId={subScreen.visitId} />;
     return <ScheduleScreen />;
   }
 
@@ -85,7 +89,7 @@ function MobileShell() {
         <View style={styles.tabBar}>
           {(
             [
-              { k: 'sched', icon: 'calendar-outline', label: 'Jobs' },
+              { k: 'sched', icon: 'calendar-outline', label: 'Schedule' },
               { k: 'cli', icon: 'business-outline', label: 'Clients' },
               { k: 'me', icon: 'person-outline', label: 'Me' },
             ] as const

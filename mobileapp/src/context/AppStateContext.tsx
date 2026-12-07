@@ -5,10 +5,11 @@ import { useAuth } from './AuthContext';
 export type MainTab = 'sched' | 'cli' | 'me';
 export type SubScreen =
   | { name: 'none' }
-  | { name: 'job'; jobId: number }
-  | { name: 'p6'; jobId: number }
-  | { name: 'mat'; jobId: number }
-  | { name: 'po'; jobId: number };
+  | { name: 'job'; jobId: number; visitId?: number }
+  | { name: 'asset'; jobId: number; assetId: number; visitId?: number }
+  | { name: 'form'; jobId: number; assetId: number; visitId?: number }
+  | { name: 'mat'; jobId: number; visitId?: number }
+  | { name: 'po'; jobId: number; visitId?: number };
 
 export interface LiveClient {
   id: number;
@@ -26,11 +27,53 @@ export interface LiveSite {
   address?: string | null;
   postcode?: string | null;
   accessNotes?: string | null;
+  parkingNotes?: string | null;
+  keysLocation?: string | null;
   openingHours?: string | null;
   contactName?: string | null;
   contactPhone?: string | null;
   client?: { id: number; name: string };
   _count?: { jobs: number };
+}
+
+export interface LiveJobAsset {
+  id: number;
+  jobId: number;
+  assetId: number;
+  assignedEngineerId?: number | null;
+  engineerNote?: string | null;
+  formStatus: string;
+  condition?: string | null;
+  remedialNotes?: string | null;
+  formDataJson?: Record<string, unknown> | null;
+  certificateHtml?: string | null;
+  asset: {
+    id: number;
+    assetTag: string;
+    name: string;
+    category: string;
+    manufacturer?: string | null;
+    model?: string | null;
+    serialNumber?: string | null;
+    location?: string | null;
+    status: string;
+    condition?: string | null;
+    lastServiceAt?: string | null;
+    nextServiceDue?: string | null;
+    installDate?: string | null;
+    warrantyUntil?: string | null;
+  };
+}
+
+export interface LiveCostLine {
+  id: number;
+  kind: string;
+  description: string;
+  qty: number;
+  unitCost: number;
+  unitSell: number;
+  tbc: boolean;
+  stockItemId?: number | null;
 }
 
 export interface LiveMaterial {
@@ -43,6 +86,15 @@ export interface LiveMaterial {
   createdAt: string;
 }
 
+export interface LivePurchaseOrderLine {
+  id: number;
+  description: string;
+  code?: string | null;
+  qty: number;
+  receivedQty: number;
+  unitCost: number;
+}
+
 export interface LivePurchaseOrder {
   id: number;
   poNumber: string;
@@ -51,8 +103,11 @@ export interface LivePurchaseOrder {
   qty: number;
   unitPrice: number;
   total: number;
+  status: string;
+  deliveryType?: string;
   raisedBy: string;
   createdAt: string;
+  lines?: LivePurchaseOrderLine[];
 }
 
 export interface LiveAttachment {
@@ -69,6 +124,7 @@ export interface LiveSupplier {
   id: number;
   name: string;
   category?: string | null;
+  catalogueJson?: { code?: string; name: string; unitCost: number }[] | null;
 }
 
 export interface LiveStockItem {
@@ -76,7 +132,56 @@ export interface LiveStockItem {
   sku: string;
   name: string;
   qty: number;
+  minQty: number;
   unitCost: number;
+  engineerId?: number | null;
+}
+
+export interface LiveVisit {
+  id: number;
+  jobId: number;
+  engineerId: number;
+  date: string;
+  startTime: string;
+  endTime: string;
+  outcome: string;
+  isReturn: boolean;
+  travelStartedAt?: string | null;
+  arrivedAt?: string | null;
+  leftAt?: string | null;
+  travelMins: number;
+  onSiteMins: number;
+  workCarriedOut?: string | null;
+  officeOnlyNote?: string | null;
+  partsNeeded?: string | null;
+  customerName?: string | null;
+  customerPosition?: string | null;
+  engineer: { id: number; code: string; name: string; avatarColor: string };
+  job?: LiveJob;
+}
+
+export interface LiveEngineerProfile {
+  id: number;
+  code: string;
+  name: string;
+  trade?: string | null;
+  vanReg?: string | null;
+  vehicleModel?: string | null;
+  poLimit?: number;
+  qualsJson?: { name: string; expires?: string }[] | null;
+  kitJson?: { name: string; serial?: string; calDue?: string }[] | null;
+}
+
+export interface LiveEngineerDoc {
+  id: number;
+  entityType: string;
+  entityId: number;
+  ownerLabel: string;
+  name: string;
+  category: string;
+  mimeType?: string | null;
+  dataUrl?: string | null;
+  expiresAt?: string | null;
 }
 
 export interface LiveJob {
@@ -96,13 +201,16 @@ export interface LiveJob {
   completionOutcome?: string | null;
   customerName?: string | null;
   engineerNotes?: string | null;
+  officeNotesForEngineer?: string | null;
+  engineerNoteImportant?: boolean;
   customerSigned?: boolean;
   engineerSigned?: boolean;
-  part6CertRef?: string | null;
-  part6Notes?: string | null;
   client: LiveClient;
   site: LiveSite;
   assignments: { id: number; engineer: { id: number; code: string; name: string; avatarColor: string } }[];
+  visits?: LiveVisit[];
+  jobAssets?: LiveJobAsset[];
+  costLines?: LiveCostLine[];
   materials?: LiveMaterial[];
   purchaseOrders?: LivePurchaseOrder[];
   attachments?: LiveAttachment[];
@@ -115,20 +223,31 @@ export interface ClockEntry {
   clockedOffAt?: string | null;
 }
 
+function todayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 interface AppStateCtx {
   tab: MainTab;
   setTab: (t: MainTab) => void;
   subScreen: SubScreen;
   setSubScreen: (s: SubScreen) => void;
+  selectedDate: string;
+  setSelectedDate: (iso: string) => void;
+  shiftDate: (deltaDays: number) => void;
   selectedClientId: number | null;
   setSelectedClientId: (id: number | null) => void;
   jobScope: 'mine' | 'all';
   setJobScope: (scope: 'mine' | 'all') => void;
   jobs: LiveJob[];
+  visits: LiveVisit[];
   clients: LiveClient[];
   sites: LiveSite[];
   suppliers: LiveSupplier[];
   stockItems: LiveStockItem[];
+  engineerProfile: LiveEngineerProfile | null;
+  engineerDocs: LiveEngineerDoc[];
   clockEntry: ClockEntry | null;
   loadingData: boolean;
   refreshAll: () => Promise<void>;
@@ -136,8 +255,11 @@ interface AppStateCtx {
   clockOff: () => Promise<void>;
   loadJobDetail: (jobId: number) => Promise<LiveJob>;
   updateJob: (jobId: number, patch: Record<string, unknown>) => Promise<LiveJob>;
-  addMaterial: (jobId: number, body: { name: string; qty: number; unitPrice: number; source?: string }) => Promise<void>;
-  raisePo: (jobId: number, body: { supplier: string; description: string; qty: number; unitPrice: number }) => Promise<void>;
+  updateVisit: (jobId: number, visitId: number, patch: Record<string, unknown>) => Promise<LiveVisit>;
+  updateJobAsset: (jobId: number, assetId: number, patch: Record<string, unknown>) => Promise<void>;
+  addCostLine: (jobId: number, body: Record<string, unknown>) => Promise<void>;
+  raisePo: (jobId: number, body: Record<string, unknown>) => Promise<void>;
+  receivePo: (poId: number, jobId: number, lines: { lineId: number; receivedQty: number }[]) => Promise<void>;
   uploadAttachment: (
     jobId: number,
     body: { kind: string; filename: string; mimeType: string; dataUrl: string },
@@ -153,20 +275,32 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const [tab, setTab] = useState<MainTab>('sched');
   const [subScreen, setSubScreen] = useState<SubScreen>({ name: 'none' });
+  const [selectedDate, setSelectedDate] = useState<string>(() => todayIso());
   const [selectedClientId, setSelectedClientId] = useState<number | null>(null);
   const [jobScope, setJobScope] = useState<'mine' | 'all'>('all');
   const [jobs, setJobs] = useState<LiveJob[]>([]);
+  const [visits, setVisits] = useState<LiveVisit[]>([]);
   const [clients, setClients] = useState<LiveClient[]>([]);
   const [sites, setSites] = useState<LiveSite[]>([]);
   const [suppliers, setSuppliers] = useState<LiveSupplier[]>([]);
   const [stockItems, setStockItems] = useState<LiveStockItem[]>([]);
+  const [engineerProfile, setEngineerProfile] = useState<LiveEngineerProfile | null>(null);
+  const [engineerDocs, setEngineerDocs] = useState<LiveEngineerDoc[]>([]);
   const [clockEntry, setClockEntry] = useState<ClockEntry | null>(null);
   const [loadingData, setLoadingData] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   function showToast(msg: string) {
     setToast(msg);
-    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2400);
+    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2600);
+  }
+
+  function shiftDate(deltaDays: number) {
+    const d = new Date(`${selectedDate}T12:00:00`);
+    d.setDate(d.getDate() + deltaDays);
+    setSelectedDate(
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
+    );
   }
 
   useEffect(() => {
@@ -185,30 +319,47 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         jobScope === 'mine' && user.engineerId
           ? `/jobs?engineerId=${user.engineerId}`
           : '/jobs';
-      const [jobsRes, clientsRes, sitesRes, clockRes, supRes, stockRes] = await Promise.all([
-        api<{ items: LiveJob[] }>(jobsPath),
-        api<LiveClient[]>('/clients'),
-        api<LiveSite[]>('/sites'),
-        api<ClockEntry | null>('/clock/today'),
-        api<LiveSupplier[]>('/suppliers').catch(() => []),
-        api<{ items: LiveStockItem[] }>('/stock').catch(() => ({ items: [] })),
-      ]);
+      const visitsPath =
+        jobScope === 'mine' && user.engineerId
+          ? `/jobs/visits/list?date=${selectedDate}&engineerId=${user.engineerId}`
+          : `/jobs/visits/list?date=${selectedDate}`;
+      const stockPath =
+        user.engineerId ? `/stock?engineerId=${user.engineerId}` : '/stock';
+
+      const [jobsRes, visitsRes, clientsRes, sitesRes, clockRes, supRes, stockRes, docsRes, engRes] =
+        await Promise.all([
+          api<{ items: LiveJob[] }>(jobsPath),
+          api<LiveVisit[]>(visitsPath).catch(() => []),
+          api<LiveClient[]>('/clients'),
+          api<LiveSite[]>('/sites'),
+          api<ClockEntry | null>('/clock/today'),
+          api<LiveSupplier[]>('/suppliers').catch(() => []),
+          api<{ items: LiveStockItem[] }>(stockPath).catch(() => ({ items: [] })),
+          api<LiveEngineerDoc[]>('/records/engineer-docs').catch(() => []),
+          user.engineerId
+            ? api<LiveEngineerProfile>(`/engineers/${user.engineerId}`).catch(() => null)
+            : Promise.resolve(null),
+        ]);
       setJobs(jobsRes.items || []);
+      setVisits(visitsRes || []);
       setClients(clientsRes || []);
       setSites(sitesRes || []);
       setClockEntry(clockRes || null);
       setSuppliers(supRes || []);
       setStockItems(stockRes.items || []);
+      setEngineerDocs(docsRes || []);
+      setEngineerProfile(engRes);
     } finally {
       setLoadingData(false);
     }
-  }, [user, jobScope]);
+  }, [user, jobScope, selectedDate]);
 
   useEffect(() => {
     if (user) {
       refreshAll().catch(() => {});
     } else {
       setJobs([]);
+      setVisits([]);
       setClients([]);
       setSites([]);
       setClockEntry(null);
@@ -245,6 +396,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }
 
   async function clockOff() {
+    const activeVisit = visits.find(
+      (v) => v.outcome === 'Travelling' || v.outcome === 'On site',
+    );
+    if (activeVisit) {
+      showToast(`Finish active visit on #${activeVisit.job?.jobNumber || activeVisit.jobId} before clocking off`);
+      return;
+    }
     const entry = await api<ClockEntry>('/clock/off', { method: 'POST' });
     setClockEntry(entry);
     sendGpsPing('clock_off');
@@ -253,7 +411,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   async function loadJobDetail(jobId: number) {
     const job = await api<LiveJob>(`/jobs/${jobId}`);
-    setJobs((prev) => prev.map((j) => (j.id === job.id ? job : j)));
+    setJobs((prev) => {
+      const exists = prev.some((j) => j.id === job.id);
+      return exists ? prev.map((j) => (j.id === job.id ? job : j)) : [job, ...prev];
+    });
     return job;
   }
 
@@ -266,28 +427,52 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return updated;
   }
 
-  async function addMaterial(
-    jobId: number,
-    body: { name: string; qty: number; unitPrice: number; source?: string },
-  ) {
-    await api(`/jobs/${jobId}/materials`, {
+  async function updateVisit(jobId: number, visitId: number, patch: Record<string, unknown>) {
+    const updated = await api<LiveVisit>(`/jobs/${jobId}/visits/${visitId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+    await Promise.all([loadJobDetail(jobId), refreshAll()]);
+    return updated;
+  }
+
+  async function updateJobAsset(jobId: number, assetId: number, patch: Record<string, unknown>) {
+    await api(`/jobs/${jobId}/assets/${assetId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+    await loadJobDetail(jobId);
+  }
+
+  async function addCostLine(jobId: number, body: Record<string, unknown>) {
+    await api(`/jobs/${jobId}/cost-lines`, {
       method: 'POST',
       body: JSON.stringify(body),
     });
-    await loadJobDetail(jobId);
-    showToast(`Added ${body.qty}× ${body.name}`);
+    await Promise.all([loadJobDetail(jobId), refreshAll()]);
+    showToast(`Added ${String(body.description || 'material')}`);
   }
 
-  async function raisePo(
-    jobId: number,
-    body: { supplier: string; description: string; qty: number; unitPrice: number },
-  ) {
+  async function raisePo(jobId: number, body: Record<string, unknown>) {
     const po = await api<LivePurchaseOrder>(`/jobs/${jobId}/purchase-orders`, {
       method: 'POST',
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, fromApp: true }),
     });
     await loadJobDetail(jobId);
     showToast(`${po.poNumber} raised with ${po.supplier}`);
+  }
+
+  async function receivePo(
+    poId: number,
+    jobId: number,
+    lines: { lineId: number; receivedQty: number }[],
+  ) {
+    await api(`/purchase-orders/${poId}/receive`, {
+      method: 'POST',
+      body: JSON.stringify({ lines }),
+    });
+    await loadJobDetail(jobId);
+    showToast('PO receipt updated');
   }
 
   async function uploadAttachment(
@@ -308,15 +493,21 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setTab,
         subScreen,
         setSubScreen,
+        selectedDate,
+        setSelectedDate,
+        shiftDate,
         selectedClientId,
         setSelectedClientId,
         jobScope,
         setJobScope,
         jobs,
+        visits,
         clients,
         sites,
         suppliers,
         stockItems,
+        engineerProfile,
+        engineerDocs,
         clockEntry,
         loadingData,
         refreshAll,
@@ -324,8 +515,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         clockOff,
         loadJobDetail,
         updateJob,
-        addMaterial,
+        updateVisit,
+        updateJobAsset,
+        addCostLine,
         raisePo,
+        receivePo,
         uploadAttachment,
         sendGpsPing,
         toast,

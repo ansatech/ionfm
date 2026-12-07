@@ -10,7 +10,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../../theme';
 
-type ButtonVariant = 'primary' | 'blue' | 'danger' | 'small';
+type ButtonVariant = 'primary' | 'secondary' | 'blue' | 'danger' | 'small';
 
 interface AppButtonProps {
   label: string;
@@ -31,6 +31,17 @@ const VARIANT_STYLES: Record<ButtonVariant, { container: ViewStyle; textColor: s
       paddingHorizontal: 14,
     },
     textColor: '#fff',
+  },
+  secondary: {
+    container: {
+      backgroundColor: COLORS.soft,
+      borderWidth: 1,
+      borderColor: COLORS.line,
+      borderRadius: 10,
+      paddingVertical: 10,
+      paddingHorizontal: 14,
+    },
+    textColor: COLORS.head,
   },
   blue: {
     container: {

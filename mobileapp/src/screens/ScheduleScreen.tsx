@@ -1,213 +1,333 @@
-import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Linking, Platform, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { AvatarBadge, Card, EmptyCard, ScreenContainer } from '../components/ui';
+import { AppButton, Card, EmptyCard, ScreenContainer } from '../components/ui';
 import { useAppState } from '../context/AppStateContext';
 import { useAuth } from '../context/AuthContext';
 import { COLORS } from '../theme';
 
-function fmtHM(iso?: string | null) {
-  if (!iso) return '';
-  return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+function formatDayHeading(iso: string): string {
+  const d = new Date(`${iso}T12:00:00`);
+  return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+function formatDuration(startIso?: string | null, endIso?: string | null): string {
+  if (!startIso) return '0h 00m';
+  const start = new Date(startIso).getTime();
+  const end = endIso ? new Date(endIso).getTime() : Date.now();
+  const mins = Math.max(0, Math.floor((end - start) / 60000));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${h}h ${String(m).padStart(2, '0')}m`;
+}
+
+function openMaps(address?: string | null, postcode?: string | null) {
+  const q = encodeURIComponent([address, postcode].filter(Boolean).join(', '));
+  if (!q) return;
+  const url = `https://www.google.com/maps/search/?api=1&query=${q}`;
+  if (Platform.OS === 'web' && typeof window !== 'undefined') window.open(url, '_blank');
+  else Linking.openURL(url).catch(() => {});
+}
+
+function callTel(phone?: string | null) {
+  if (!phone) return;
+  Linking.openURL(`tel:${phone.replace(/\s+/g, '')}`).catch(() => {});
 }
 
 export function ScheduleScreen() {
   const { user } = useAuth();
   const {
+    visits,
     jobs,
-    jobScope,
-    setJobScope,
+    selectedDate,
+    shiftDate,
+    setSelectedDate,
     clockEntry,
     clockOn,
     clockOff,
     loadingData,
     refreshAll,
     setSubScreen,
+    jobScope,
+    setJobScope,
   } = useAppState();
 
-  return (
-    <ScreenContainer>
-      <Card style={styles.clockCard}>
-        <View style={styles.clockInfo}>
-          <AvatarBadge initials={user?.initials || 'U'} color={user?.avatarColor} size={36} />
-          <View style={styles.flex1}>
-            <Text style={styles.engName}>{user?.name}</Text>
-            <Text style={styles.engMeta}>
-              {user?.role} · {user?.email}
-            </Text>
-          </View>
-        </View>
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 30000);
+    return () => clearInterval(id);
+  }, []);
 
-        {!clockEntry ? (
-          <Pressable style={styles.clockOnBtn} onPress={clockOn}>
-            <Ionicons name="time-outline" size={14} color="#fff" />
-            <Text style={styles.clockOnText}>Clock on</Text>
-          </Pressable>
-        ) : clockEntry.clockedOffAt ? (
-          <View style={styles.clockPill}>
-            <Text style={styles.clockPillText}>Off {fmtHM(clockEntry.clockedOffAt)}</Text>
-          </View>
-        ) : (
-          <View style={[styles.clockPill, styles.clockPillOn]}>
-            <Text style={styles.clockPillOnText}>On {fmtHM(clockEntry.clockedOnAt)}</Text>
-            <Pressable onPress={clockOff}>
-              <Text style={styles.clockOffLink}>Clock off</Text>
-            </Pressable>
-          </View>
+  const isClockedOn = Boolean(clockEntry && !clockEntry.clockedOffAt);
+  const isClockedOff = Boolean(clockEntry && clockEntry.clockedOffAt);
+  const todayStr = new Date().toISOString().slice(0, 10);
+
+  // Fallback for open jobs that have no JobVisit rows yet
+  const visitJobIds = new Set(visits.map((v) => v.jobId));
+  const fallbackJobs =
+    selectedDate === todayStr
+      ? jobs.filter((j) => ['NEW', 'ALLOCATED', 'PROGRESS', 'PARTS'].includes(j.status) && !visitJobIds.has(j.id))
+      : [];
+
+  return (
+    <ScreenContainer
+      contentStyle={styles.content}
+      refreshControl={<RefreshControl refreshing={loadingData} onRefresh={refreshAll} />}
+    >
+      {/* Clock on/off + live duration */}
+      <Card style={styles.clockCard}>
+        <View>
+          <Text style={styles.clockTitle}>
+            {isClockedOn
+              ? `Clocked On · ${formatDuration(clockEntry?.clockedOnAt)}`
+              : isClockedOff
+                ? `Shift Complete · ${formatDuration(clockEntry?.clockedOnAt, clockEntry?.clockedOffAt)}`
+                : 'Not Clocked On'}
+          </Text>
+          <Text style={styles.clockSub} key={tick}>
+            {clockEntry?.clockedOnAt
+              ? `Started ${new Date(clockEntry.clockedOnAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
+              : 'Tap Clock On before starting travel'}
+          </Text>
+        </View>
+        {!isClockedOff && (
+          <AppButton
+            label={isClockedOn ? 'Clock Off' : 'Clock On'}
+            variant={isClockedOn ? 'secondary' : 'primary'}
+            onPress={isClockedOn ? clockOff : clockOn}
+          />
         )}
       </Card>
 
-      <Card style={styles.dateRow}>
-        <Text style={styles.dateTitle}>Live Jobs ({jobs.length})</Text>
-        <View style={styles.dateActions}>
-          {user?.engineerId ? (
-            <View style={styles.scopeGroup}>
-              <Pressable
-                style={[styles.scopeBtn, jobScope === 'mine' && styles.scopeBtnOn]}
-                onPress={() => setJobScope('mine')}
-              >
-                <Text style={[styles.scopeText, jobScope === 'mine' && styles.scopeTextOn]}>
-                  My Jobs
-                </Text>
-              </Pressable>
-              <Pressable
-                style={[styles.scopeBtn, jobScope === 'all' && styles.scopeBtnOn]}
-                onPress={() => setJobScope('all')}
-              >
-                <Text style={[styles.scopeText, jobScope === 'all' && styles.scopeTextOn]}>
-                  All Jobs
-                </Text>
-              </Pressable>
-            </View>
-          ) : null}
-          <Pressable style={styles.refreshBtn} onPress={refreshAll}>
-            {loadingData ? (
-              <ActivityIndicator size="small" color={COLORS.limeDeep} />
-            ) : (
-              <Ionicons name="refresh-outline" size={16} color={COLORS.head} />
-            )}
-          </Pressable>
+      {/* Date switcher */}
+      <View style={styles.dayBar}>
+        <Pressable style={styles.dayArrow} onPress={() => shiftDate(-1)}>
+          <Ionicons name="chevron-back" size={18} color={COLORS.head} />
+        </Pressable>
+        <View style={styles.dayCenter}>
+          <Text style={styles.dayLabel}>{formatDayHeading(selectedDate)}</Text>
+          {selectedDate !== todayStr && (
+            <Pressable onPress={() => setSelectedDate(todayStr)}>
+              <Text style={styles.todayLink}>Jump to Today</Text>
+            </Pressable>
+          )}
         </View>
-      </Card>
+        <Pressable style={styles.dayArrow} onPress={() => shiftDate(1)}>
+          <Ionicons name="chevron-forward" size={18} color={COLORS.head} />
+        </Pressable>
+      </View>
 
-      {jobs.length === 0 ? (
-        <EmptyCard
-          icon="briefcase-outline"
-          title="No jobs in database"
-          subtitle="Create jobs in the web portal (ionfm.ansatech.uk) and tap refresh to see them here."
-        />
+      {user?.engineerId && (
+        <View style={styles.scopeRow}>
+          {(['mine', 'all'] as const).map((sc) => (
+            <Pressable
+              key={sc}
+              style={[styles.scopeChip, jobScope === sc && styles.scopeChipActive]}
+              onPress={() => setJobScope(sc)}
+            >
+              <Text style={[styles.scopeText, jobScope === sc && styles.scopeTextActive]}>
+                {sc === 'mine' ? 'My visits' : 'All team'}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+
+      <Text style={styles.sectionTitle}>
+        Visits ({visits.length + fallbackJobs.length})
+      </Text>
+
+      {visits.length === 0 && fallbackJobs.length === 0 ? (
+        <EmptyCard message="No visits booked for this day." />
       ) : (
-        jobs.map((j) => (
-          <Card
-            key={j.id}
-            style={styles.visitCard}
-            onPress={() => setSubScreen({ name: 'job', jobId: j.id })}
-          >
-            <View style={styles.visitTop}>
-              <Text style={styles.timeSlot}>
-                #{j.jobNumber} · {j.type}
-              </Text>
-              <View style={styles.statusPill}>
-                <Text style={styles.statusText}>{j.status}</Text>
-              </View>
-            </View>
+        <>
+          {visits.map((v) => {
+            const j = v.job;
+            if (!j) return null;
+            const coEngineers = (j.visits || [])
+              .filter((other) => other.date === v.date && other.engineerId !== v.engineerId)
+              .map((other) => other.engineer.name);
+            const activeState = v.outcome === 'Travelling' || v.outcome === 'On site';
 
-            <Text style={styles.visitTitle}>{j.name}</Text>
-            <Text style={styles.visitClient}>
-              {j.client?.name} — {j.site?.name}
-            </Text>
-            {j.site?.address ? (
-              <Text style={styles.visitAddr}>
-                {j.site.address} {j.site.postcode || ''}
-              </Text>
-            ) : null}
-
-            <View style={styles.visitTags}>
-              <View style={styles.tag}>
-                <Text style={styles.tagText}>P{j.priority}</Text>
-              </View>
-              <View style={styles.tag}>
-                <Text style={styles.tagText}>{j.category}</Text>
-              </View>
-              {j.orderRef ? (
-                <View style={styles.tag}>
-                  <Text style={styles.tagText}>{j.orderRef}</Text>
+            return (
+              <Card key={v.id} style={[styles.visitCard, activeState && styles.visitCardActive]}>
+                <View style={styles.topRow}>
+                  <Text style={styles.timeBadge}>
+                    {v.startTime}–{v.endTime} · #{j.jobNumber}
+                  </Text>
+                  <View
+                    style={[
+                      styles.statusPill,
+                      v.outcome === 'On site'
+                        ? styles.pillLime
+                        : v.outcome === 'Travelling'
+                          ? styles.pillAmber
+                          : styles.pillSoft,
+                    ]}
+                  >
+                    <Text style={styles.statusText}>{v.outcome}</Text>
+                  </View>
                 </View>
-              ) : null}
-            </View>
-          </Card>
-        ))
+
+                <Text style={styles.jobTitle}>{j.name}</Text>
+                <Text style={styles.clientLine}>
+                  {j.client.name} · {j.site.name}
+                </Text>
+
+                {j.site.address && (
+                  <Text style={styles.addrLine}>
+                    {j.site.address} {j.site.postcode ? `(${j.site.postcode})` : ''}
+                  </Text>
+                )}
+
+                {coEngineers.length > 0 && (
+                  <View style={styles.coRow}>
+                    <Ionicons name="people-outline" size={13} color={COLORS.limeInk} />
+                    <Text style={styles.coText}>With {coEngineers.join(', ')}</Text>
+                  </View>
+                )}
+
+                {j.engineerNoteImportant && j.officeNotesForEngineer && (
+                  <View style={styles.impBanner}>
+                    <Ionicons name="warning" size={14} color={COLORS.amberInk} />
+                    <Text style={styles.impText}>Important: {j.officeNotesForEngineer}</Text>
+                  </View>
+                )}
+
+                <View style={styles.metaRow}>
+                  <Text style={styles.metaText}>
+                    {j.jobAssets?.length || 0} assets · {j.attachments?.length || 0} files
+                  </Text>
+                  {v.isReturn && <Text style={styles.returnTag}>Return visit</Text>}
+                </View>
+
+                <View style={styles.actionRow}>
+                  {(j.site.address || j.site.postcode) && (
+                    <AppButton
+                      label="Navigate"
+                      variant="secondary"
+                      style={styles.smallBtn}
+                      onPress={() => openMaps(j.site.address, j.site.postcode)}
+                    />
+                  )}
+                  {j.site.contactPhone && (
+                    <AppButton
+                      label="Call site"
+                      variant="secondary"
+                      style={styles.smallBtn}
+                      onPress={() => callTel(j.site.contactPhone)}
+                    />
+                  )}
+                  <AppButton
+                    label={activeState ? 'Continue job' : 'Open job'}
+                    style={styles.openBtn}
+                    onPress={() => setSubScreen({ name: 'job', jobId: j.id, visitId: v.id })}
+                  />
+                </View>
+              </Card>
+            );
+          })}
+
+          {fallbackJobs.map((j) => (
+            <Card key={`fb-${j.id}`} style={styles.visitCard}>
+              <View style={styles.topRow}>
+                <Text style={styles.timeBadge}>Unbooked · #{j.jobNumber}</Text>
+                <View style={[styles.statusPill, styles.pillSoft]}>
+                  <Text style={styles.statusText}>{j.status}</Text>
+                </View>
+              </View>
+              <Text style={styles.jobTitle}>{j.name}</Text>
+              <Text style={styles.clientLine}>
+                {j.client.name} · {j.site.name}
+              </Text>
+              <AppButton
+                label="Open job"
+                style={{ marginTop: 10 }}
+                onPress={() => setSubScreen({ name: 'job', jobId: j.id })}
+              />
+            </Card>
+          ))}
+        </>
       )}
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  flex1: { flex: 1 },
+  content: { padding: 14, gap: 10 },
   clockCard: {
-    padding: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 10,
   },
-  clockInfo: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
-  engName: { fontSize: 14, fontWeight: '700', color: COLORS.head },
-  engMeta: { fontSize: 11, color: COLORS.muted, marginTop: 1 },
-  clockOnBtn: {
+  clockTitle: { fontSize: 13, fontWeight: '700', color: COLORS.head },
+  clockSub: { fontSize: 11, color: COLORS.muted, marginTop: 2 },
+  dayBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    padding: 8,
+  },
+  dayArrow: { padding: 6, borderRadius: 8, backgroundColor: COLORS.soft },
+  dayCenter: { alignItems: 'center' },
+  dayLabel: { fontSize: 13, fontWeight: '700', color: COLORS.head },
+  todayLink: { fontSize: 11, fontWeight: '700', color: COLORS.limeInk, marginTop: 2 },
+  scopeRow: { flexDirection: 'row', gap: 8 },
+  scopeChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 99,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.card,
+  },
+  scopeChipActive: { backgroundColor: COLORS.limeSoft, borderColor: COLORS.lime },
+  scopeText: { fontSize: 11, fontWeight: '600', color: COLORS.muted },
+  scopeTextActive: { color: COLORS.limeInk, fontWeight: '700' },
+  sectionTitle: { fontSize: 12, fontWeight: '700', color: COLORS.muted, textTransform: 'uppercase' },
+  visitCard: { gap: 4 },
+  visitCardActive: { borderColor: COLORS.lime, borderWidth: 1.5 },
+  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  timeBadge: { fontSize: 12, fontWeight: '800', color: COLORS.head },
+  statusPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99 },
+  pillLime: { backgroundColor: COLORS.limeSoft },
+  pillAmber: { backgroundColor: COLORS.amberSoft },
+  pillSoft: { backgroundColor: COLORS.soft },
+  statusText: { fontSize: 10, fontWeight: '700', color: COLORS.head },
+  jobTitle: { fontSize: 14, fontWeight: '700', color: COLORS.head, marginTop: 2 },
+  clientLine: { fontSize: 12, color: COLORS.ink },
+  addrLine: { fontSize: 11, color: COLORS.muted },
+  coRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: COLORS.lime,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
+    backgroundColor: COLORS.limeSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    marginTop: 4,
+    alignSelf: 'flex-start',
   },
-  clockOnText: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  clockPill: {
+  coText: { fontSize: 11, fontWeight: '600', color: COLORS.limeInk },
+  impBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    backgroundColor: COLORS.soft,
-  },
-  clockPillOn: { backgroundColor: COLORS.limeSoft, borderWidth: 1, borderColor: COLORS.limeLine },
-  clockPillText: { fontSize: 11, fontWeight: '600', color: COLORS.muted },
-  clockPillOnText: { fontSize: 11, fontWeight: '700', color: COLORS.limeInk },
-  clockOffLink: { fontSize: 11, fontWeight: '700', color: COLORS.redInk, textDecorationLine: 'underline' },
-  dateRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  dateTitle: { fontSize: 13, fontWeight: '700', color: COLORS.head },
-  dateActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  scopeGroup: {
-    flexDirection: 'row',
-    backgroundColor: COLORS.soft,
+    gap: 6,
+    backgroundColor: COLORS.amberSoft,
+    padding: 8,
     borderRadius: 8,
-    padding: 2,
-    gap: 2,
+    marginTop: 4,
   },
-  scopeBtn: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
-  scopeBtnOn: { backgroundColor: COLORS.card },
-  scopeText: { fontSize: 11, fontWeight: '600', color: COLORS.muted },
-  scopeTextOn: { color: COLORS.limeInk, fontWeight: '700' },
-  refreshBtn: { padding: 6, borderRadius: 8, backgroundColor: COLORS.soft },
-  visitCard: { padding: 14, gap: 6 },
-  visitTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  timeSlot: { fontSize: 12, fontWeight: '700', color: COLORS.limeInk },
-  statusPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, backgroundColor: COLORS.soft },
-  statusText: { fontSize: 11, fontWeight: '700', color: COLORS.head },
-  visitTitle: { fontSize: 15, fontWeight: '700', color: COLORS.head },
-  visitClient: { fontSize: 12, fontWeight: '600', color: COLORS.ink },
-  visitAddr: { fontSize: 12, color: COLORS.muted },
-  visitTags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
-  tag: { backgroundColor: COLORS.soft, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
-  tagText: { fontSize: 11, fontWeight: '600', color: COLORS.ink },
+  impText: { flex: 1, fontSize: 11, fontWeight: '600', color: COLORS.amberInk },
+  metaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
+  metaText: { fontSize: 11, color: COLORS.muted },
+  returnTag: { fontSize: 10, fontWeight: '700', color: COLORS.amberInk },
+  actionRow: { flexDirection: 'row', gap: 6, marginTop: 8 },
+  smallBtn: { paddingHorizontal: 10 },
+  openBtn: { flex: 1 },
 });

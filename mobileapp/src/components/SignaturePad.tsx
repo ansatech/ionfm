@@ -26,14 +26,18 @@ export function SignaturePad({
   signed,
   onSignedChange,
   onSignatureData,
+  onChange,
 }: {
   label: string;
-  signed: boolean;
-  onSignedChange: (signed: boolean) => void;
+  signed?: boolean;
+  onSignedChange?: (signed: boolean) => void;
   onSignatureData?: (dataUrl: string | null) => void;
+  onChange?: (dataUrl: string | null) => void;
 }) {
   const [strokes, setStrokes] = useState<Point[][]>([]);
+  const [hasSigned, setHasSigned] = useState(false);
   const currentStroke = useRef<Point[]>([]);
+  const isSigned = signed ?? hasSigned;
 
   const panResponder = useRef(
     PanResponder.create({
@@ -44,10 +48,13 @@ export function SignaturePad({
         currentStroke.current = [{ x: locationX, y: locationY }];
         setStrokes((prev) => {
           const next = [...prev, currentStroke.current];
-          onSignatureData?.(strokesToSvgDataUrl(next));
+          const url = strokesToSvgDataUrl(next);
+          onSignatureData?.(url);
+          onChange?.(url);
           return next;
         });
-        onSignedChange(true);
+        setHasSigned(true);
+        onSignedChange?.(true);
       },
       onPanResponderMove: (evt) => {
         const { locationX, locationY } = evt.nativeEvent;
@@ -55,7 +62,9 @@ export function SignaturePad({
         setStrokes((prev) => {
           const copy = prev.slice(0, -1);
           const next = [...copy, currentStroke.current];
-          onSignatureData?.(strokesToSvgDataUrl(next));
+          const url = strokesToSvgDataUrl(next);
+          onSignatureData?.(url);
+          onChange?.(url);
           return next;
         });
       },
@@ -64,8 +73,10 @@ export function SignaturePad({
 
   function clear() {
     setStrokes([]);
-    onSignedChange(false);
+    setHasSigned(false);
+    onSignedChange?.(false);
     onSignatureData?.(null);
+    onChange?.(null);
   }
 
   return (
@@ -73,7 +84,7 @@ export function SignaturePad({
       <View style={styles.header}>
         <Text style={styles.label}>{label}</Text>
         <Pressable onPress={clear}>
-          <Text style={styles.clearBtn}>{signed ? 'Clear' : 'Tap/drag to sign'}</Text>
+          <Text style={styles.clearBtn}>{isSigned ? 'Clear' : 'Tap/drag to sign'}</Text>
         </Pressable>
       </View>
       <View style={styles.pad} {...panResponder.panHandlers}>

@@ -1,141 +1,188 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Card, EmptyCard, ScreenContainer, ScreenHeader } from '../components/ui';
-import { useAppState } from '../context/AppStateContext';
+import { AppButton, Card, EmptyCard, ScreenContainer, ScreenHeader } from '../components/ui';
+import { useAppState, type LiveEngineerDoc } from '../context/AppStateContext';
 import { COLORS } from '../theme';
 
 export function ClientsScreen() {
-  const { clients, sites, selectedClientId, setSelectedClientId } = useAppState();
+  const { clients, sites, engineerDocs, selectedClientId, setSelectedClientId } = useAppState();
   const [q, setQ] = useState('');
+  const [tab, setTab] = useState<'clients' | 'docs'>('clients');
+  const [previewDoc, setPreviewDoc] = useState<LiveEngineerDoc | null>(null);
 
-  if (selectedClientId !== null) {
-    const client = clients.find((c) => c.id === selectedClientId);
-    const clientSites = sites.filter((s) => s.clientId === selectedClientId);
+  const selectedClient = clients.find((c) => c.id === selectedClientId);
 
+  if (selectedClient) {
+    const clientSites = sites.filter((s) => s.clientId === selectedClient.id);
+    const clientDocs = engineerDocs.filter(
+      (d) =>
+        (d.entityType === 'client' && d.entityId === selectedClient.id) ||
+        (d.entityType === 'site' && clientSites.some((s) => s.id === d.entityId)),
+    );
     return (
-      <ScreenContainer>
+      <ScreenContainer contentStyle={styles.content}>
         <ScreenHeader
-          subtitle="Client"
-          title={client?.name || 'Client'}
+          subtitle="Client Sites & Docs"
+          title={selectedClient.name}
           onBack={() => setSelectedClientId(null)}
         />
-
-        {client?.notes ? (
-          <Card style={styles.card}>
-            <Text style={styles.secTitle}>Account Notes</Text>
-            <Text style={styles.bodyText}>{client.notes}</Text>
-          </Card>
-        ) : null}
-
-        <Card style={styles.card}>
-          <Text style={styles.secTitle}>Sites ({clientSites.length})</Text>
-          {clientSites.length === 0 ? (
-            <Text style={styles.bodyText}>No sites recorded for this client.</Text>
-          ) : (
-            clientSites.map((s) => (
-              <View key={s.id} style={styles.siteRow}>
-                <Text style={styles.docName}>{s.name}</Text>
-                {s.address ? (
-                  <Text style={styles.docKind}>
-                    {s.address} {s.postcode || ''}
+        {clientSites.length === 0 ? (
+          <EmptyCard message="No sites registered for this client." />
+        ) : (
+          clientSites.map((s) => (
+            <Card key={s.id} style={styles.card}>
+              <Text style={styles.title}>{s.name}</Text>
+              {(s.address || s.postcode) && (
+                <Text style={styles.muted}>
+                  {s.address} {s.postcode ? `· ${s.postcode}` : ''}
+                </Text>
+              )}
+              {s.accessNotes && <Text style={styles.access}>Access: {s.accessNotes}</Text>}
+              {s.contactPhone && (
+                <Pressable onPress={() => Linking.openURL(`tel:${s.contactPhone!.replace(/\s+/g, '')}`).catch(() => {})}>
+                  <Text style={styles.phone}>
+                    {s.contactName || 'Contact'}: {s.contactPhone}
                   </Text>
-                ) : null}
-                {s.accessNotes ? (
-                  <Text style={styles.accessNote}>Access: {s.accessNotes}</Text>
-                ) : null}
-                {s.contactName ? (
-                  <Text style={styles.docKind}>
-                    Contact: {s.contactName} {s.contactPhone ? `(${s.contactPhone})` : ''}
-                  </Text>
-                ) : null}
-              </View>
-            ))
-          )}
-        </Card>
+                </Pressable>
+              )}
+            </Card>
+          ))
+        )}
+
+        {clientDocs.length > 0 && (
+          <>
+            <Text style={styles.secHeading}>Shared Documents ({clientDocs.length})</Text>
+            {clientDocs.map((d) => (
+              <Card key={d.id} style={styles.docCard} onPress={() => setPreviewDoc(d)}>
+                <Ionicons name="document-text-outline" size={18} color={COLORS.limeDeep} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.title}>{d.name}</Text>
+                  <Text style={styles.muted}>{d.ownerLabel}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={COLORS.muted} />
+              </Card>
+            ))}
+          </>
+        )}
       </ScreenContainer>
     );
   }
 
-  const filtered = clients.filter((c) =>
-    c.name.toLowerCase().includes(q.trim().toLowerCase()),
+  const term = q.trim().toLowerCase();
+  const filteredClients = clients.filter((c) => !term || c.name.toLowerCase().includes(term));
+  const filteredDocs = engineerDocs.filter(
+    (d) => !term || `${d.name} ${d.ownerLabel}`.toLowerCase().includes(term),
   );
 
   return (
-    <ScreenContainer>
-      <View style={styles.searchWrap}>
-        <Ionicons name="search-outline" size={16} color={COLORS.muted} />
-        <TextInput
-          style={styles.searchInput}
-          value={q}
-          onChangeText={setQ}
-          placeholder="Search clients..."
-          placeholderTextColor={COLORS.faint}
-        />
+    <ScreenContainer contentStyle={styles.content}>
+      <TextInput
+        value={q}
+        onChangeText={setQ}
+        placeholder="Search clients, sites, or shared docs..."
+        style={styles.search}
+      />
+
+      <View style={styles.tabRow}>
+        <Pressable style={[styles.tabBtn, tab === 'clients' && styles.tabBtnActive]} onPress={() => setTab('clients')}>
+          <Text style={[styles.tabTxt, tab === 'clients' && styles.tabTxtActive]}>
+            Clients ({filteredClients.length})
+          </Text>
+        </Pressable>
+        <Pressable style={[styles.tabBtn, tab === 'docs' && styles.tabBtnActive]} onPress={() => setTab('docs')}>
+          <Text style={[styles.tabTxt, tab === 'docs' && styles.tabTxtActive]}>
+            Shared docs ({filteredDocs.length})
+          </Text>
+        </Pressable>
       </View>
 
-      {filtered.length === 0 ? (
-        <EmptyCard
-          icon="business-outline"
-          title="No clients in database"
-          subtitle="Add clients in the web portal to see them here."
-        />
-      ) : (
-        <Card style={styles.card}>
-          {filtered.map((c) => (
-            <Pressable
-              key={c.id}
-              style={styles.clientRow}
-              onPress={() => setSelectedClientId(c.id)}
-            >
-              <View style={styles.flex1}>
-                <Text style={styles.clientName}>{c.name}</Text>
-                <Text style={styles.clientDocs}>
+      {tab === 'clients' ? (
+        filteredClients.length === 0 ? (
+          <EmptyCard message="No matching clients." />
+        ) : (
+          filteredClients.map((c) => (
+            <Card key={c.id} style={styles.rowCard} onPress={() => setSelectedClientId(c.id)}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.title}>{c.name}</Text>
+                <Text style={styles.muted}>
                   {c._count?.sites ?? 0} sites · {c._count?.jobs ?? 0} jobs
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={16} color={COLORS.faint} />
-            </Pressable>
-          ))}
-        </Card>
+              <Ionicons name="chevron-forward" size={16} color={COLORS.muted} />
+            </Card>
+          ))
+        )
+      ) : filteredDocs.length === 0 ? (
+        <EmptyCard message="No engineer-visible documents shared yet." />
+      ) : (
+        filteredDocs.map((d) => (
+          <Card key={d.id} style={styles.docCard} onPress={() => setPreviewDoc(d)}>
+            <Ionicons name="document-text-outline" size={18} color={COLORS.limeDeep} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.title}>{d.name}</Text>
+              <Text style={styles.muted}>{d.ownerLabel}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={COLORS.muted} />
+          </Card>
+        ))
       )}
+
+      <Modal visible={Boolean(previewDoc)} transparent animationType="slide" onRequestClose={() => setPreviewDoc(null)}>
+        <View style={styles.modalBack}>
+          <View style={styles.modalCard}>
+            <Text style={styles.title}>{previewDoc?.name}</Text>
+            <Text style={styles.muted}>{previewDoc?.ownerLabel}</Text>
+            {previewDoc?.dataUrl ? (
+              <AppButton
+                label="Open attachment"
+                onPress={() => {
+                  if (previewDoc?.dataUrl) Linking.openURL(previewDoc.dataUrl).catch(() => {});
+                }}
+              />
+            ) : (
+              <Text style={styles.muted}>Document metadata only (no file attached).</Text>
+            )}
+            <AppButton label="Close" variant="secondary" onPress={() => setPreviewDoc(null)} />
+          </View>
+        </View>
+      </Modal>
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  flex1: { flex: 1 },
-  searchWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  content: { padding: 14, gap: 10 },
+  search: {
     backgroundColor: COLORS.card,
-    borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.line,
+    borderRadius: 10,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 9,
+    fontSize: 13,
   },
-  searchInput: { flex: 1, fontSize: 13, color: COLORS.head },
-  card: { padding: 12 },
-  clientRow: {
-    flexDirection: 'row',
+  tabRow: { flexDirection: 'row', gap: 8 },
+  tabBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.card,
     alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.line2,
   },
-  clientName: { fontSize: 14, fontWeight: '700', color: COLORS.head },
-  clientDocs: { fontSize: 11, color: COLORS.muted, marginTop: 2 },
-  secTitle: { fontSize: 13, fontWeight: '700', color: COLORS.head },
-  bodyText: { fontSize: 13, color: COLORS.ink, lineHeight: 19 },
-  siteRow: {
-    paddingVertical: 8,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.line2,
-    gap: 2,
-  },
-  docName: { fontSize: 13, fontWeight: '700', color: COLORS.head },
-  docKind: { fontSize: 11, color: COLORS.muted },
-  accessNote: { fontSize: 11, color: COLORS.limeInk, marginTop: 2 },
+  tabBtnActive: { backgroundColor: COLORS.limeSoft, borderColor: COLORS.lime },
+  tabTxt: { fontSize: 12, fontWeight: '600', color: COLORS.muted },
+  tabTxtActive: { color: COLORS.limeInk, fontWeight: '700' },
+  card: { gap: 4 },
+  rowCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  docCard: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  title: { fontSize: 13, fontWeight: '700', color: COLORS.head },
+  muted: { fontSize: 11, color: COLORS.muted },
+  access: { fontSize: 11, color: COLORS.amberInk, marginTop: 2 },
+  phone: { fontSize: 12, fontWeight: '700', color: COLORS.limeInk, marginTop: 4 },
+  secHeading: { fontSize: 12, fontWeight: '700', color: COLORS.muted, marginTop: 6 },
+  modalBack: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 18 },
+  modalCard: { backgroundColor: COLORS.card, borderRadius: 14, padding: 16, gap: 10 },
 });

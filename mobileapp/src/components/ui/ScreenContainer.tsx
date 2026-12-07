@@ -1,16 +1,21 @@
 import React from 'react';
-import { ScrollView, StyleProp, StyleSheet, ViewStyle } from 'react-native';
+import { RefreshControlProps, ScrollView, StyleProp, StyleSheet, ViewStyle } from 'react-native';
 import { COLORS } from '../../theme';
 
 interface ScreenContainerProps {
   children: React.ReactNode;
   contentStyle?: StyleProp<ViewStyle>;
+  refreshControl?: React.ReactElement<RefreshControlProps>;
 }
 
 /** Standard scrollable screen wrapper with ground background and consistent padding. */
-export function ScreenContainer({ children, contentStyle }: ScreenContainerProps) {
+export function ScreenContainer({ children, contentStyle, refreshControl }: ScreenContainerProps) {
   return (
-    <ScrollView style={styles.container} contentContainerStyle={[styles.content, contentStyle]}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={[styles.content, contentStyle]}
+      refreshControl={refreshControl}
+    >
       {children}
     </ScrollView>
   );
