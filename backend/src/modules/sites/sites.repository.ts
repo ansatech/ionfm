@@ -23,6 +23,8 @@ export class SitesRepository {
       where: { id },
       include: {
         client: true,
+        assets: { orderBy: { name: 'asc' } },
+        forms: { orderBy: { issuedAt: 'desc' } },
         jobs: {
           orderBy: { jobNumber: 'desc' },
           take: 25,

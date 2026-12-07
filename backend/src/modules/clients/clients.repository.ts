@@ -19,6 +19,13 @@ export class ClientsRepository {
       where: { id },
       include: {
         sites: { orderBy: { name: 'asc' } },
+        jobs: {
+          take: 30,
+          orderBy: { jobNumber: 'desc' },
+          include: { site: { select: { id: true, name: true } } },
+        },
+        quotes: { take: 20, orderBy: { createdAt: 'desc' } },
+        invoices: { take: 20, orderBy: { createdAt: 'desc' } },
         _count: { select: { sites: true, jobs: true } },
       },
     });

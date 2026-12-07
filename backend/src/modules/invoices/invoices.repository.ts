@@ -19,9 +19,10 @@ export class InvoicesRepository {
     return this.prisma.invoice.findMany({
       where,
       include: {
-        client: { select: { id: true, name: true, paymentTermsDays: true } },
+        client: { select: { id: true, name: true, paymentTermsDays: true, invoiceEmail: true } },
         job: { select: { id: true, jobNumber: true, name: true } },
         lines: true,
+        creditNotes: { orderBy: { createdAt: 'desc' } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -30,7 +31,12 @@ export class InvoicesRepository {
   findById(id: number) {
     return this.prisma.invoice.findUnique({
       where: { id },
-      include: { client: true, job: true, lines: true },
+      include: {
+        client: true,
+        job: true,
+        lines: true,
+        creditNotes: { orderBy: { createdAt: 'desc' } },
+      },
     });
   }
 
@@ -45,6 +51,7 @@ export class InvoicesRepository {
         client: { select: { id: true, name: true, paymentTermsDays: true } },
         job: { select: { id: true, jobNumber: true, name: true } },
         lines: true,
+        creditNotes: true,
       },
     });
   }
@@ -57,6 +64,7 @@ export class InvoicesRepository {
         client: { select: { id: true, name: true, paymentTermsDays: true } },
         job: { select: { id: true, jobNumber: true, name: true } },
         lines: true,
+        creditNotes: { orderBy: { createdAt: 'desc' } },
       },
     });
   }
@@ -64,7 +72,11 @@ export class InvoicesRepository {
   findJobForInvoicing(jobId: number) {
     return this.prisma.job.findUnique({
       where: { id: jobId },
-      include: { client: true, materials: true },
+      include: {
+        client: true,
+        materials: true,
+        costLines: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
+      },
     });
   }
 
@@ -83,5 +95,36 @@ export class InvoicesRepository {
         },
       },
     });
+  }
+
+  bulkStampChased(invoiceIds: number[]) {
+    return this.prisma.invoice.updateMany({
+      where: { id: { in: invoiceIds } },
+      data: { chasedAt: new Date() },
+    });
+  }
+
+  listCreditNotes() {
+    return this.prisma.creditNote.findMany({
+      include: {
+        invoice: {
+          select: {
+            id: true,
+            invoiceNumber: true,
+            total: true,
+            client: { select: { id: true, name: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  countCreditNotes() {
+    return this.prisma.creditNote.count();
+  }
+
+  createCreditNote(data: Prisma.CreditNoteUncheckedCreateInput) {
+    return this.prisma.creditNote.create({ data });
   }
 }

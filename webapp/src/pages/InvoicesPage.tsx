@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FilePlus2, Plus } from 'lucide-react';
+import { Download, Mail } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { AlertBanner, Button, EmptyState, Modal, SearchInput } from '../components/ui';
 import { api } from '../lib/api';
 import { formatDateShort, formatGBP } from '../lib/constants';
+import { exportToCsv } from '../lib/csv';
 
 interface InvoiceRow {
   id: number;
@@ -13,167 +14,113 @@ interface InvoiceRow {
   subtotal: number;
   vatAmount: number;
   total: number;
+  paidAmount: number;
   dueDate?: string | null;
-  paidAt?: string | null;
+  chasedAt?: string | null;
   createdAt: string;
-  client: { id: number; name: string };
+  client: { id: number; name: string; invoiceEmail?: string | null };
   job?: { id: number; jobNumber: number; name: string } | null;
 }
 
-interface InvoiceResponse {
-  items: InvoiceRow[];
-  summary: {
-    totalCount: number;
-    totalInvoiced: number;
-    totalPaid: number;
-    totalOutstanding: number;
-  };
-}
-
-interface JobOption {
+interface CreditNoteRow {
   id: number;
-  jobNumber: number;
-  name: string;
-  status: string;
-  value: number;
-  client: { name: string };
+  creditNumber: string;
+  amount: number;
+  reason?: string | null;
+  createdBy: string;
+  createdAt: string;
+  invoice: { invoiceNumber: string; client: { name: string } };
 }
 
-const INV_STATUSES = ['ALL', 'DRAFT', 'SENT', 'PAID', 'VOID'] as const;
+const INV_TABS = ['ALL', 'DRAFT', 'SENT', 'PARTIAL', 'PAID', 'OVERDUE', 'CREDITED', 'CREDIT_NOTES'] as const;
 
 export function InvoicesPage() {
-  const [data, setData] = useState<InvoiceResponse | null>(null);
-  const [jobs, setJobs] = useState<JobOption[]>([]);
-  const [clients, setClients] = useState<{ id: number; name: string }[]>([]);
+  const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
+  const [creditNotes, setCreditNotes] = useState<CreditNoteRow[]>([]);
   const [status, setStatus] = useState('ALL');
   const [q, setQ] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const [fromJobOpen, setFromJobOpen] = useState(false);
-  const [selectedJobId, setSelectedJobId] = useState('');
-  const [manualOpen, setManualOpen] = useState(false);
-  const [clientId, setClientId] = useState('');
-  const [desc, setDesc] = useState('');
-  const [amount, setAmount] = useState('0');
-  const [busy, setBusy] = useState(false);
+  // Payment & Credit modals
+  const [payInv, setPayInv] = useState<InvoiceRow | null>(null);
+  const [payAmt, setPayAmt] = useState('0');
+  const [cnInv, setCnInv] = useState<InvoiceRow | null>(null);
+  const [cnAmt, setCnAmt] = useState('0');
+  const [cnReason, setCnReason] = useState('');
 
-  async function load(nextStatus = status, nextQ = q) {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (nextStatus !== 'ALL') params.set('status', nextStatus);
-      if (nextQ.trim()) params.set('q', nextQ.trim());
-      const [invRes, jRes, cRes] = await Promise.all([
-        api<InvoiceResponse>(`/invoices?${params.toString()}`),
-        api<{ items: JobOption[] }>('/jobs?status=ALL'),
-        api<{ id: number; name: string }[]>('/clients'),
-      ]);
-      setData(invRes);
-      setJobs(
-        (jRes.items || []).filter((j) => ['COMPLETED', 'REQINV'].includes(j.status)),
-      );
-      setClients(cRes);
-    } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : 'Failed to load invoices' });
-    } finally {
-      setLoading(false);
-    }
+  async function load() {
+    const qs = new URLSearchParams();
+    if (status !== 'ALL' && status !== 'CREDIT_NOTES') qs.set('status', status);
+    if (q.trim()) qs.set('q', q.trim());
+    const [invRes, cnRes] = await Promise.all([
+      api<{ items: InvoiceRow[] }>(`/invoices?${qs.toString()}`),
+      api<CreditNoteRow[]>('/invoices/credit-notes').catch(() => []),
+    ]);
+    setInvoices(invRes.items || []);
+    setCreditNotes(cnRes || []);
   }
 
   useEffect(() => {
-    load(status, q);
+    load();
   }, [status]);
 
-  async function raiseFromJob(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedJobId) return;
-    setBusy(true);
-    setBanner(null);
-    try {
-      const inv = await api<{ invoiceNumber: string }>(`/invoices/from-job/${selectedJobId}`, {
-        method: 'POST',
-      });
-      setFromJobOpen(false);
-      setSelectedJobId('');
-      setBanner({ type: 'ok', text: `Raised invoice ${inv.invoiceNumber}` });
-      await load();
-    } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : 'Failed to raise invoice' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function createManual(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setBanner(null);
-    try {
-      await api('/invoices', {
-        method: 'POST',
-        body: JSON.stringify({
-          clientId: Number(clientId),
-          lines: [{ description: desc, qty: 1, unitPrice: Number(amount) || 0 }],
-        }),
-      });
-      setManualOpen(false);
-      setDesc('');
-      setAmount('0');
-      setBanner({ type: 'ok', text: 'Manual invoice created' });
-      await load();
-    } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : 'Failed to create invoice' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function setInvStatus(inv: InvoiceRow, nextStatus: string) {
-    await api(`/invoices/${inv.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status: nextStatus }),
+  async function chaseSelected() {
+    if (selected.size === 0) return;
+    const res = await api<{ chased: number }>('/invoices/bulk-chase', {
+      method: 'POST',
+      body: JSON.stringify({ invoiceIds: Array.from(selected) }),
     });
-    setBanner({ type: 'ok', text: `${inv.invoiceNumber} marked ${nextStatus}` });
-    await load();
+    setSelected(new Set());
+    setBanner({ type: 'ok', text: `Chased ${res.chased} invoice(s)` });
+    load();
   }
 
-  const items = data?.items || [];
-  const summary = data?.summary;
+  async function submitPayment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!payInv) return;
+    await api(`/invoices/${payInv.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ paidAmount: Number(payAmt) || 0 }),
+    });
+    setPayInv(null);
+    load();
+  }
+
+  async function submitCreditNote(e: React.FormEvent) {
+    e.preventDefault();
+    if (!cnInv) return;
+    await api(`/invoices/${cnInv.id}/credit-notes`, {
+      method: 'POST',
+      body: JSON.stringify({ amount: Number(cnAmt) || 0, reason: cnReason.trim() || undefined }),
+    });
+    setCnInv(null);
+    setCnReason('');
+    setBanner({ type: 'ok', text: `Credit note raised against ${cnInv.invoiceNumber}` });
+    load();
+  }
+
+  const totals = invoices.reduce(
+    (acc, inv) => {
+      acc.sub += inv.subtotal || 0;
+      acc.vat += inv.vatAmount || 0;
+      acc.tot += inv.total || 0;
+      const paid = inv.status === 'PAID' ? inv.total : inv.paidAmount || 0;
+      acc.paid += paid;
+      acc.bal += Math.max(0, (inv.total || 0) - paid);
+      return acc;
+    },
+    { sub: 0, vat: 0, tot: 0, paid: 0, bal: 0 },
+  );
 
   return (
     <Layout title="Invoices">
       <div className="space-y-4">
         {banner && <AlertBanner type={banner.type} text={banner.text} />}
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="bg-white rounded-xl border border-[var(--line)] p-4">
-            <div className="text-[11px] font-semibold uppercase text-[var(--muted)]">Invoices</div>
-            <div className="text-xl font-bold text-[var(--head)] mt-1">{summary?.totalCount ?? 0}</div>
-          </div>
-          <div className="bg-white rounded-xl border border-[var(--line)] p-4">
-            <div className="text-[11px] font-semibold uppercase text-[var(--muted)]">Total Invoiced</div>
-            <div className="text-xl font-bold text-[var(--head)] mt-1">
-              {formatGBP(summary?.totalInvoiced ?? 0)}
-            </div>
-          </div>
-          <div className="bg-white rounded-xl border border-[var(--line)] p-4">
-            <div className="text-[11px] font-semibold uppercase text-[var(--muted)]">Paid</div>
-            <div className="text-xl font-bold text-[#1C6B3D] mt-1">
-              {formatGBP(summary?.totalPaid ?? 0)}
-            </div>
-          </div>
-          <div className="bg-white rounded-xl border border-[var(--line)] p-4">
-            <div className="text-[11px] font-semibold uppercase text-[var(--muted)]">Outstanding</div>
-            <div className="text-xl font-bold text-[#8A5208] mt-1">
-              {formatGBP(summary?.totalOutstanding ?? 0)}
-            </div>
-          </div>
-        </div>
-
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {INV_STATUSES.map((s) => (
+          <div className="flex flex-wrap gap-1.5">
+            {INV_TABS.map((s) => (
               <button
                 key={s}
                 type="button"
@@ -184,171 +131,257 @@ export function InvoicesPage() {
                     : 'bg-white border-[var(--line)] text-[var(--ink)]'
                 }`}
               >
-                {s}
+                {s === 'CREDIT_NOTES' ? `Credit notes (${creditNotes.length})` : s}
               </button>
             ))}
           </div>
+
           <div className="flex flex-wrap items-center gap-2">
-            <SearchInput value={q} onChange={setQ} placeholder="Search ION# or client..." />
-            <Button variant="secondary" onClick={() => setFromJobOpen(true)}>
-              <FilePlus2 className="w-3.5 h-3.5" />
-              <span>Raise from Job</span>
+            <SearchInput value={q} onChange={setQ} placeholder="Search invoice#, client..." />
+            <Button variant="secondary" onClick={load}>
+              Search
             </Button>
-            <Button onClick={() => setManualOpen(true)}>
-              <Plus className="w-3.5 h-3.5" />
-              <span>Manual Invoice</span>
+            {selected.size > 0 && (
+              <Button onClick={chaseSelected}>
+                <Mail className="w-3.5 h-3.5" /> Chase selected ({selected.size})
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                const list = selected.size > 0 ? invoices.filter((i) => selected.has(i.id)) : invoices;
+                exportToCsv(
+                  `ionfm-invoices-${new Date().toISOString().slice(0, 10)}.csv`,
+                  ['Invoice #', 'Client', 'Status', 'Subtotal', 'VAT', 'Total', 'Paid'],
+                  list.map((i) => [
+                    i.invoiceNumber,
+                    i.client.name,
+                    i.status,
+                    i.subtotal.toFixed(2),
+                    i.vatAmount.toFixed(2),
+                    i.total.toFixed(2),
+                    (i.paidAmount || 0).toFixed(2),
+                  ]),
+                );
+              }}
+            >
+              <Download className="w-3.5 h-3.5" /> Export CSV
             </Button>
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-[var(--line)] overflow-hidden">
-          {loading ? (
-            <div className="p-8 text-center text-xs text-[var(--muted)]">Loading invoices...</div>
-          ) : items.length === 0 ? (
-            <EmptyState
-              message="No invoices yet"
-              sub="Raise an invoice from any Completed or Requires Invoice job."
-            />
-          ) : (
-            <div className="overflow-x-auto">
+        {status === 'CREDIT_NOTES' ? (
+          <div className="bg-white rounded-xl border border-[var(--line)] overflow-x-auto">
+            {creditNotes.length === 0 ? (
+              <EmptyState message="No credit notes issued yet" />
+            ) : (
               <table className="w-full text-left text-xs">
-                <thead className="bg-[var(--soft)] text-[var(--muted)] uppercase text-[11px] border-b border-[var(--line2)]">
+                <thead className="bg-[var(--soft)] text-[var(--muted)] border-b border-[var(--line2)]">
                   <tr>
-                    <th className="px-4 py-3">Invoice #</th>
-                    <th className="px-4 py-3">Client / Job</th>
-                    <th className="px-4 py-3 text-right">Subtotal</th>
-                    <th className="px-4 py-3 text-right">VAT (20%)</th>
-                    <th className="px-4 py-3 text-right">Total</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
+                    <th className="px-4 py-2.5">Credit #</th>
+                    <th className="px-4 py-2.5">Invoice & Client</th>
+                    <th className="px-4 py-2.5">Reason</th>
+                    <th className="px-4 py-2.5 text-right">Amount</th>
+                    <th className="px-4 py-2.5">Issued</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--line2)]">
-                  {items.map((inv) => (
-                    <tr key={inv.id} className="hover:bg-[var(--soft)]/60">
-                      <td className="px-4 py-3 font-bold text-[var(--head)]">
-                        <div>{inv.invoiceNumber}</div>
-                        <div className="text-[10px] font-normal text-[var(--muted)]">
-                          {formatDateShort(inv.createdAt)}
-                        </div>
+                  {creditNotes.map((cn) => (
+                    <tr key={cn.id}>
+                      <td className="px-4 py-2.5 font-bold text-[var(--head)]">{cn.creditNumber}</td>
+                      <td className="px-4 py-2.5">
+                        {cn.invoice.invoiceNumber} · {cn.invoice.client.name}
                       </td>
-                      <td className="px-4 py-3">
-                        <div className="font-semibold text-[var(--head)]">{inv.client.name}</div>
-                        {inv.job ? (
-                          <Link
-                            to={`/jobs/${inv.job.id}`}
-                            className="text-[11px] text-[var(--limeInk)] hover:underline"
-                          >
-                            Job #{inv.job.jobNumber} · {inv.job.name}
-                          </Link>
-                        ) : null}
-                      </td>
-                      <td className="px-4 py-3 text-right">{formatGBP(inv.subtotal)}</td>
-                      <td className="px-4 py-3 text-right text-[var(--muted)]">{formatGBP(inv.vatAmount)}</td>
-                      <td className="px-4 py-3 text-right font-bold text-[var(--head)]">
-                        {formatGBP(inv.total)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--soft)] text-[var(--head)]">
-                          {inv.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          {inv.status === 'DRAFT' && (
-                            <Button variant="secondary" onClick={() => setInvStatus(inv, 'SENT')}>
-                              Mark Sent
-                            </Button>
-                          )}
-                          {(inv.status === 'DRAFT' || inv.status === 'SENT') && (
-                            <Button onClick={() => setInvStatus(inv, 'PAID')}>Mark Paid</Button>
-                          )}
-                        </div>
-                      </td>
+                      <td className="px-4 py-2.5 text-[var(--muted)]">{cn.reason || '—'}</td>
+                      <td className="px-4 py-2.5 text-right font-bold num">{formatGBP(cn.amount)}</td>
+                      <td className="px-4 py-2.5 text-[var(--muted)]">{formatDateShort(cn.createdAt)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        ) : (
+          <div className="bg-white rounded-xl border border-[var(--line)] overflow-x-auto">
+            {invoices.length === 0 ? (
+              <EmptyState message="No invoices found" />
+            ) : (
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[var(--soft)] text-[var(--muted)] border-b border-[var(--line2)]">
+                  <tr>
+                    <th className="px-3 py-2.5 w-8">
+                      <input
+                        type="checkbox"
+                        checked={selected.size === invoices.length && invoices.length > 0}
+                        onChange={() =>
+                          setSelected(selected.size === invoices.length ? new Set() : new Set(invoices.map((i) => i.id)))
+                        }
+                        className="accent-[var(--lime)]"
+                      />
+                    </th>
+                    <th className="px-3 py-2.5">Invoice #</th>
+                    <th className="px-3 py-2.5">Client & Job</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5 text-right">Subtotal</th>
+                    <th className="px-3 py-2.5 text-right">VAT</th>
+                    <th className="px-3 py-2.5 text-right">Total</th>
+                    <th className="px-3 py-2.5 text-right">Balance</th>
+                    <th className="px-3 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--line2)]">
+                  {invoices.map((inv) => {
+                    const paid = inv.status === 'PAID' ? inv.total : inv.paidAmount || 0;
+                    const balance = Math.max(0, inv.total - paid);
+                    return (
+                      <tr key={inv.id} className="hover:bg-[var(--soft)]/60">
+                        <td className="px-3 py-2.5">
+                          <input
+                            type="checkbox"
+                            checked={selected.has(inv.id)}
+                            onChange={() =>
+                              setSelected((prev) => {
+                                const n = new Set(prev);
+                                if (n.has(inv.id)) n.delete(inv.id);
+                                else n.add(inv.id);
+                                return n;
+                              })
+                            }
+                            className="accent-[var(--lime)]"
+                          />
+                        </td>
+                        <td className="px-3 py-2.5 font-bold text-[var(--head)]">
+                          <div>{inv.invoiceNumber}</div>
+                          <div className="text-[10px] font-normal text-[var(--muted)]">
+                            {formatDateShort(inv.createdAt)}
+                            {inv.chasedAt ? ` · Chased ${formatDateShort(inv.chasedAt)}` : ''}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-semibold text-[var(--head)]">{inv.client.name}</div>
+                          {inv.job && (
+                            <Link to={`/jobs/${inv.job.jobNumber}`} className="text-[11px] text-[var(--limeInk)] hover:underline">
+                              Job #{inv.job.jobNumber}
+                            </Link>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 font-semibold">{inv.status}</td>
+                        <td className="px-3 py-2.5 text-right num">{formatGBP(inv.subtotal)}</td>
+                        <td className="px-3 py-2.5 text-right num">{formatGBP(inv.vatAmount)}</td>
+                        <td className="px-3 py-2.5 text-right font-bold num">{formatGBP(inv.total)}</td>
+                        <td className="px-3 py-2.5 text-right font-bold num">{formatGBP(balance)}</td>
+                        <td className="px-3 py-2.5 text-right">
+                          <div className="inline-flex gap-1.5">
+                            {inv.status === 'DRAFT' && (
+                              <Button
+                                variant="secondary"
+                                onClick={async () => {
+                                  await api(`/invoices/${inv.id}`, {
+                                    method: 'PATCH',
+                                    body: JSON.stringify({ status: 'SENT' }),
+                                  });
+                                  load();
+                                }}
+                              >
+                                Send
+                              </Button>
+                            )}
+                            {inv.status !== 'PAID' && inv.status !== 'CREDITED' && (
+                              <>
+                                <Button
+                                  variant="secondary"
+                                  onClick={() => {
+                                    setPayInv(inv);
+                                    setPayAmt(String(inv.total));
+                                  }}
+                                >
+                                  Payment
+                                </Button>
+                                <Button
+                                  variant="secondary"
+                                  onClick={() => {
+                                    setCnInv(inv);
+                                    setCnAmt(String(balance));
+                                  }}
+                                >
+                                  Credit
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot className="bg-[var(--soft)] border-t border-[var(--line)]">
+                  <tr>
+                    <td colSpan={4} className="px-3 py-2.5 font-bold text-[var(--head)]">
+                      {invoices.length} invoices
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-bold num">{formatGBP(totals.sub)}</td>
+                    <td className="px-3 py-2.5 text-right font-bold num">{formatGBP(totals.vat)}</td>
+                    <td className="px-3 py-2.5 text-right font-extrabold num">{formatGBP(totals.tot)}</td>
+                    <td className="px-3 py-2.5 text-right font-extrabold num">{formatGBP(totals.bal)}</td>
+                    <td />
+                  </tr>
+                </tfoot>
+              </table>
+            )}
+          </div>
+        )}
       </div>
 
-      <Modal open={fromJobOpen} title="Raise Invoice from Completed Job" onClose={() => setFromJobOpen(false)}>
-        <form onSubmit={raiseFromJob} className="space-y-3 text-xs">
+      {/* Record Payment Modal */}
+      <Modal open={Boolean(payInv)} title={`Record Payment · ${payInv?.invoiceNumber || ''}`} onClose={() => setPayInv(null)}>
+        <form onSubmit={submitPayment} className="space-y-3 text-xs">
           <div>
-            <label className="block font-semibold text-[var(--head)] mb-1">Select Job</label>
-            <select
+            <label className="block font-semibold mb-1">Total Paid to Date (£) (Total: {formatGBP(payInv?.total || 0)})</label>
+            <input
+              type="number"
+              step="0.01"
               required
-              value={selectedJobId}
-              onChange={(e) => setSelectedJobId(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-[var(--line)] bg-white"
-            >
-              <option value="">Choose completed job...</option>
-              {jobs.map((j) => (
-                <option key={j.id} value={j.id}>
-                  #{j.jobNumber} · {j.name} ({j.client.name}) — {formatGBP(j.value)}
-                </option>
-              ))}
-            </select>
+              value={payAmt}
+              onChange={(e) => setPayAmt(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-[var(--line)]"
+            />
           </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setFromJobOpen(false)}>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setPayInv(null)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy}>
-              {busy ? 'Generating...' : 'Generate ION Invoice'}
-            </Button>
+            <Button type="submit">Save Payment</Button>
           </div>
         </form>
       </Modal>
 
-      <Modal open={manualOpen} title="New Manual Invoice" onClose={() => setManualOpen(false)}>
-        <form onSubmit={createManual} className="space-y-3 text-xs">
+      {/* Credit Note Modal */}
+      <Modal open={Boolean(cnInv)} title={`Raise Credit Note · ${cnInv?.invoiceNumber || ''}`} onClose={() => setCnInv(null)}>
+        <form onSubmit={submitCreditNote} className="space-y-3 text-xs">
           <div>
-            <label className="block font-semibold text-[var(--head)] mb-1">Client</label>
-            <select
-              required
-              value={clientId}
-              onChange={(e) => setClientId(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-[var(--line)] bg-white"
-            >
-              <option value="">Select client...</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block font-semibold text-[var(--head)] mb-1">Description</label>
+            <label className="block font-semibold mb-1">Credit Amount (£)</label>
             <input
-              required
-              value={desc}
-              onChange={(e) => setDesc(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-[var(--line)]"
-              placeholder="e.g. Monthly Maintenance Retainer"
-            />
-          </div>
-          <div>
-            <label className="block font-semibold text-[var(--head)] mb-1">Net Amount (£)</label>
-            <input
-              required
               type="number"
               step="0.01"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              required
+              value={cnAmt}
+              onChange={(e) => setCnAmt(e.target.value)}
               className="w-full px-3 py-2 rounded-lg border border-[var(--line)]"
             />
           </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setManualOpen(false)}>
+          <div>
+            <label className="block font-semibold mb-1">Reason</label>
+            <input
+              value={cnReason}
+              onChange={(e) => setCnReason(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-[var(--line)]"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setCnInv(null)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy}>
-              {busy ? 'Creating...' : 'Create Invoice'}
-            </Button>
+            <Button type="submit">Issue Credit Note</Button>
           </div>
         </form>
       </Modal>

@@ -1,4 +1,4 @@
-import { IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsOptional, IsString } from 'class-validator';
 
 export class UpdateSiteDto {
   @IsOptional()
@@ -32,4 +32,16 @@ export class UpdateSiteDto {
   @IsOptional()
   @IsString()
   contactEmail?: string;
+
+  @IsOptional()
+  @IsString()
+  parkingNotes?: string;
+
+  @IsOptional()
+  @IsString()
+  keysLocation?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  inductionRequired?: boolean;
 }

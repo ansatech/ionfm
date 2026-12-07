@@ -1,4 +1,4 @@
-import { IsBoolean, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsNumber, IsOptional, IsString, Min } from 'class-validator';
 
 export class UpdateClientDto {
   @IsOptional()
@@ -25,4 +25,40 @@ export class UpdateClientDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsString()
+  vatNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  companyNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  website?: string;
+
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  billingAddress?: string;
+
+  @IsOptional()
+  @IsString()
+  vatTreatment?: string;
+
+  @IsOptional()
+  @IsString()
+  poRule?: string;
+
+  @IsOptional()
+  @IsNumber()
+  calloutRate?: number;
+
+  @IsOptional()
+  @IsNumber()
+  hourlyRate?: number;
 }

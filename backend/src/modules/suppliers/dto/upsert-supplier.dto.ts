@@ -1,4 +1,4 @@
-import { IsOptional, IsString } from 'class-validator';
+import { Allow, IsNumber, IsOptional, IsString } from 'class-validator';
 
 export class UpsertSupplierDto {
   @IsString()
@@ -31,4 +31,24 @@ export class UpsertSupplierDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsString()
+  vatNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  companyNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  paymentTerms?: string;
+
+  @IsOptional()
+  @IsNumber()
+  creditLimit?: number;
+
+  @IsOptional()
+  @Allow()
+  catalogueJson?: unknown;
 }

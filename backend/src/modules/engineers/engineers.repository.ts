@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateAbsenceDto } from './dto/create-absence.dto';
 import { CreateEngineerDto } from './dto/create-engineer.dto';
@@ -37,13 +38,33 @@ export class EngineersRepository {
   }
 
   create(dto: CreateEngineerDto) {
+    const { qualsJson, kitJson, permissionsJson, ...rest } = dto;
     return this.prisma.engineer.create({
-      data: { ...dto, code: dto.code.trim().toUpperCase() },
+      data: {
+        ...rest,
+        code: dto.code.trim().toUpperCase(),
+        ...(qualsJson !== undefined ? { qualsJson: qualsJson as Prisma.InputJsonValue } : {}),
+        ...(kitJson !== undefined ? { kitJson: kitJson as Prisma.InputJsonValue } : {}),
+        ...(permissionsJson !== undefined
+          ? { permissionsJson: permissionsJson as Prisma.InputJsonValue }
+          : {}),
+      },
     });
   }
 
   update(id: number, dto: UpdateEngineerDto) {
-    return this.prisma.engineer.update({ where: { id }, data: dto });
+    const { qualsJson, kitJson, permissionsJson, ...rest } = dto;
+    return this.prisma.engineer.update({
+      where: { id },
+      data: {
+        ...rest,
+        ...(qualsJson !== undefined ? { qualsJson: qualsJson as Prisma.InputJsonValue } : {}),
+        ...(kitJson !== undefined ? { kitJson: kitJson as Prisma.InputJsonValue } : {}),
+        ...(permissionsJson !== undefined
+          ? { permissionsJson: permissionsJson as Prisma.InputJsonValue }
+          : {}),
+      },
+    });
   }
 
   createAbsence(engineerId: number, dto: CreateAbsenceDto) {

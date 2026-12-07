@@ -21,6 +21,10 @@ export class SuppliersRepository {
     });
   }
 
+  findById(id: number) {
+    return this.prisma.supplier.findUnique({ where: { id } });
+  }
+
   create(data: Prisma.SupplierCreateInput) {
     return this.prisma.supplier.create({ data });
   }

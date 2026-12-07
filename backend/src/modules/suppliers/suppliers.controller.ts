@@ -16,6 +16,11 @@ export class SuppliersController {
     return this.suppliers.list(q);
   }
 
+  @Get(':id')
+  get(@Param('id', ParseIntPipe) id: number) {
+    return this.suppliers.get(id);
+  }
+
   @Roles(UserRole.DIRECTOR, UserRole.OFFICE)
   @Post()
   create(@Body() dto: UpsertSupplierDto) {
