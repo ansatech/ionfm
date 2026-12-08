@@ -19,7 +19,7 @@ export function WorkspaceTabs({ actions }: { actions?: React.ReactNode }) {
           to={isQuoteContext ? '/quotes' : '/jobs'}
           className={`inline-flex items-center gap-2 h-10 px-3.5 rounded-[14px] border text-[13px] font-bold whitespace-nowrap transition-colors ${
             location.pathname === '/jobs' || location.pathname === '/quotes'
-              ? 'bg-[var(--head)] border-[var(--head)] text-white'
+              ? 'bg-[#E7EAE4] border-[#D6DAD2] text-[var(--head)]'
               : 'bg-white border-[var(--line)] text-[var(--muted)] hover:text-[var(--head)]'
           }`}
         >
@@ -41,7 +41,9 @@ export function WorkspaceTabs({ actions }: { actions?: React.ReactNode }) {
             role="tab"
             className={`inline-flex items-center gap-2 h-10 pl-3.5 pr-2 rounded-[14px] border text-[13px] font-bold whitespace-nowrap transition-colors ${
               active
-                ? 'bg-[var(--head)] border-[var(--head)] text-white'
+                ? isNewJob
+                  ? 'bg-[#E7EAE4] border-[#D6DAD2] text-[var(--head)]'
+                  : 'bg-[var(--limeSoft)] border-[var(--limeLine)] text-[var(--limeInk)]'
                 : 'bg-white border-[var(--line)] text-[var(--muted)] hover:text-[var(--head)]'
             }`}
           >
@@ -62,7 +64,7 @@ export function WorkspaceTabs({ actions }: { actions?: React.ReactNode }) {
               }}
               className={`w-6 h-6 rounded-[7px] inline-flex items-center justify-center cursor-pointer transition-colors ${
                 active
-                  ? 'text-white/70 hover:text-white hover:bg-white/15'
+                  ? 'text-[var(--muted)] hover:text-[var(--head)] hover:bg-black/5'
                   : 'text-[var(--faint)] hover:text-[var(--head)] hover:bg-[var(--soft)]'
               }`}
               title="Close tab"

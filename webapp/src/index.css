@@ -492,3 +492,242 @@ table.ion-table tbody tr:last-child td {
   padding: 28px;
   box-shadow: 0 8px 24px rgba(47, 49, 51, 0.06);
 }
+
+/* Prototype New Job UI/UX Primitives */
+.njhead {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 4px 4px 0;
+  flex-wrap: wrap;
+}
+.njhead h1 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.6px;
+  color: var(--head);
+  line-height: 1.15;
+}
+.njhead h1 span {
+  color: var(--faint);
+  font-weight: 600;
+  margin-left: 6px;
+}
+.njhead p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.tseg {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.tseg button {
+  height: 44px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 12px;
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--head);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+.tseg button:hover {
+  background: var(--soft);
+}
+.tseg button.on {
+  border-color: var(--limeLine);
+  box-shadow: inset 0 0 0 1px var(--lime);
+  background: var(--limeSoft);
+  color: var(--limeInk);
+  font-weight: 700;
+}
+
+.prb {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: var(--soft);
+  color: var(--head);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.prb.p1 {
+  background: #FCE3E1;
+  color: #9E2A2A;
+  box-shadow: none;
+}
+.prb.p2 {
+  background: #FDEBD9;
+  color: #93500E;
+  box-shadow: none;
+}
+.prb.p3 {
+  background: #FFF3D6;
+  color: #7A5806;
+  box-shadow: none;
+}
+.prb.p7 {
+  background: var(--limeSoft);
+  color: var(--limeInk);
+  box-shadow: none;
+}
+
+.ion-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  cursor: pointer;
+  user-select: none;
+}
+.ion-toggle .sw {
+  width: 40px;
+  height: 24px;
+  border-radius: 99px;
+  background: var(--line);
+  position: relative;
+  flex-shrink: 0;
+  transition: background 0.15s;
+}
+.ion-toggle .sw::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: transform 0.15s;
+}
+.ion-toggle.on .sw {
+  background: var(--limeDeep);
+}
+.ion-toggle.on .sw::after {
+  transform: translateX(16px);
+}
+
+.nbox {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  transition: border-color 0.15s, background 0.15s;
+}
+.nbox:focus-within {
+  border-color: var(--limeDeep);
+}
+.nbox.imp {
+  background: #FFF8EC;
+  border-color: #EBCB8E;
+}
+.nbox textarea {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  resize: vertical;
+  min-height: 64px;
+  padding: 10px 118px 10px 12px;
+  font-size: 13.5px;
+  color: var(--head);
+}
+.nbox textarea:focus {
+  outline: none;
+}
+.nimp {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  cursor: pointer;
+}
+.nimp:hover {
+  border-color: #E8C27E;
+  color: #8A5208;
+}
+.nimp.on {
+  background: #FFE7BF;
+  border-color: #E8C27E;
+  color: #8A5208;
+}
+
+.drop2 {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  min-height: 300px;
+  border: 2px dashed var(--limeLine);
+  background: var(--limeSoft);
+  border-radius: 18px;
+  padding: 28px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.drop2:hover,
+.drop2.over {
+  border-color: var(--limeDeep);
+  background: #E6F2D4;
+}
+.dicon {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: var(--card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--limeInk);
+  box-shadow: 0 1px 3px rgba(47, 49, 51, 0.08);
+}
+
+.chipb {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--head);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.chipb:hover {
+  border-color: var(--limeDeep);
+  background: var(--limeSoft);
+}

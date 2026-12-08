@@ -159,10 +159,12 @@ function isItemActive(item: RailItem, pathname: string): boolean {
 export function Layout({
   title,
   headerActions,
+  hideTopBar = false,
   children,
 }: {
   title: string;
   headerActions?: React.ReactNode;
+  hideTopBar?: boolean;
   children: React.ReactNode;
 }) {
   const { user, logout } = useAuth();
@@ -446,6 +448,7 @@ export function Layout({
           <WorkspaceTabs actions={headerActions} />
 
           {/* Floating Header Row (No Sticky White Bar) */}
+          {!hideTopBar && (
           <div className="flex items-center gap-3.5 pt-1 px-1 flex-wrap">
             <button
               type="button"
@@ -599,6 +602,7 @@ export function Layout({
               )}
             </div>
           </div>
+          )}
 
           {draftBanner && (
             <div className="draftb">
