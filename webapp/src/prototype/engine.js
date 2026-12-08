@@ -8099,6 +8099,13 @@ window.__ionBackendBridge = {
         JOBS.length = 0;
         NOTIFS.length = 0;
         if (Array.isArray(INBOX)) INBOX.length = 0;
+        if (Array.isArray(GENPO)) GENPO.length = 0;
+        if (Array.isArray(ABSL)) ABSL.length = 0;
+        if (typeof RX === 'object' && RX) {
+          Object.keys(RX).forEach(t => {
+            if (RX[t]) Object.keys(RX[t]).forEach(k => delete RX[t][k]);
+          });
+        }
         Object.keys(SUPPLIERS).forEach(k => delete SUPPLIERS[k]);
         Object.keys(VANS).forEach(k => delete VANS[k]);
         Object.keys(NAMES).forEach(k => delete NAMES[k]);
