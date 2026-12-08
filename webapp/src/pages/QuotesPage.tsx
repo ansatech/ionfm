@@ -1,9 +1,30 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRightCircle, Download, Plus, Trash2 } from 'lucide-react';
+import {
+  ArrowRightCircle,
+  Calendar,
+  Check,
+  ChevronDown,
+  ClipboardCheck,
+  Download,
+  Edit3,
+  FileText,
+  List,
+  ListOrdered,
+  Mail,
+  MapPin,
+  MoreHorizontal,
+  Plus,
+  Receipt,
+  Search,
+  ShieldCheck,
+  Upload,
+} from 'lucide-react';
 import { Layout } from '../components/Layout';
-import { AlertBanner, Button, Dropdown, EmptyState, Modal, SearchInput } from '../components/ui';
-import { api } from '../lib/api';
+import { JobActivityPanel } from '../components/jobs/JobActivityPanel';
+import { ScheduleJobModal } from '../components/jobs/ScheduleJobModal';
+import { AlertBanner, Button, Dropdown, EmptyState, Modal, SearchInput, StatusBadge, TypeBadge } from '../components/ui';
+import { api, type Engineer, type Job, type JobActivity } from '../lib/api';
 import { CATEGORIES, formatDateShort, formatGBP } from '../lib/constants';
 import { exportToCsv } from '../lib/csv';
 
@@ -22,13 +43,16 @@ interface QuoteRow {
   title: string;
   category: string;
   status: string;
+  notes?: string | null;
   total: number;
   validUntil?: string | null;
   convertedJobId?: number | null;
   createdBy: string;
   createdAt: string;
+  clientId?: number;
+  siteId?: number;
   client: { id: number; name: string };
-  site: { id: number; name: string };
+  site: { id: number; name: string; address?: string | null; postcode?: string | null };
   lines: QuoteLine[];
 }
 
@@ -41,9 +65,31 @@ interface SiteOpt {
   id: number;
   clientId: number;
   name: string;
+  address?: string | null;
+  postcode?: string | null;
 }
 
-const QUOTE_STATUSES = ['ALL', 'DRAFT', 'SENT', 'APPROVED', 'DECLINED', 'CONVERTED'] as const;
+const QUOTE_STATUS_META: Record<string, { label: string; color: string; bg: string; ink: string }> = {
+  DRAFT: { label: 'Draft', color: '#9AA19A', bg: '#EFF0EE', ink: '#4C514B' },
+  SENT: { label: 'Sent', color: '#3D7CC0', bg: '#E3EEF8', ink: '#24527F' },
+  APPROVED: { label: 'Accepted', color: '#2E9A5B', bg: '#E3F4EA', ink: '#1C6B3D' },
+  DECLINED: { label: 'Declined', color: '#D64545', bg: '#FCEBEA', ink: '#A92F2F' },
+  CONVERTED: { label: 'Archived', color: '#A9ADA4', bg: '#F5F6F3', ink: '#74786F' },
+};
+
+const QUOTE_STATUS_TABS = ['ALL', 'DRAFT', 'SENT', 'APPROVED', 'DECLINED', 'CONVERTED'] as const;
+const TYPE_FILTERS = ['All types', 'Call-outs', 'PPM', 'Projects', 'Installations'] as const;
+const QUOTE_TYPES = ['Call-out', 'PPM', 'Project', 'Installation'] as const;
+
+const SAMPLES = [
+  { label: 'goPuff via Rothwell', client: 'Rothwell', title: 'Shutter repair', orderRef: 'WO-435204', desc: 'Inspect and repair loading bay shutter curtain and limit switches.' },
+  { label: 'VINCI', client: 'VINCI', title: 'Emergency lighting monthly test', orderRef: 'PO-90124', desc: 'Carry out monthly emergency lighting function test and update logbook.' },
+  { label: 'Liverpool City Council', client: 'Liverpool', title: 'Fire alarm fault investigation', orderRef: 'LCC-8821', desc: 'Investigate panel fault on loop 2 and replace faulty smoke detector.' },
+  { label: 'Stevenson Whyte', client: 'Stevenson', title: 'Door entry intercom upgrade', orderRef: 'SW-4410', desc: 'Supply and fit replacement 6-way audio entry panel and test handsets.' },
+  { label: 'EFT Systems', client: 'EFT', title: 'AICO detector replacement', orderRef: 'EFT-309', desc: 'Replace expired optical and heat detectors across communal areas.' },
+  { label: 'HESIS', client: 'HESIS', title: 'Roller shutter service', orderRef: 'HS-1180', desc: 'Full annual service, tension check, and safety brake test.' },
+  { label: 'X1', client: 'X1', title: 'Access control fob reader', orderRef: 'X1-772', desc: 'Replace damaged proximity reader at main entrance and reprogram fobs.' },
+];
 
 export function QuotesPage() {
   const navigate = useNavigate();
@@ -51,32 +97,65 @@ export function QuotesPage() {
   const [clients, setClients] = useState<ClientOpt[]>([]);
   const [sites, setSites] = useState<SiteOpt[]>([]);
   const [status, setStatus] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState<(typeof TYPE_FILTERS)[number]>('All types');
+  const [clientFilter, setClientFilter] = useState('');
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
 
-  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<'list' | 'new' | 'detail'>('list');
+  const [activeQuoteId, setActiveQuoteId] = useState<number | null>(null);
+  const [detailTab, setDetailTab] = useState<'quote' | 'schedule' | 'costs'>('quote');
+
+  const [rowStatusId, setRowStatusId] = useState<number | null>(null);
+  const [rowMenuId, setRowMenuId] = useState<number | null>(null);
+
   const [title, setTitle] = useState('');
+  const [quoteType, setQuoteType] = useState<(typeof QUOTE_TYPES)[number]>('Call-out');
   const [orderRef, setOrderRef] = useState('');
   const [clientId, setClientId] = useState('');
   const [siteId, setSiteId] = useState('');
   const [category, setCategory] = useState(CATEGORIES[0]);
+  const [quotedCost, setQuotedCost] = useState('');
   const [notes, setNotes] = useState('');
-  const [lines, setLines] = useState([{ description: '', qty: 1, unitPrice: 0 }]);
-  const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
+  const descRef = useRef<HTMLTextAreaElement>(null);
+  const woInputRef = useRef<HTMLInputElement>(null);
 
-  async function load(nextStatus = status, nextQ = q) {
+  const [detDesc, setDetDesc] = useState('');
+  const [detEngNote, setDetEngNote] = useState('');
+  const [detEngImp, setDetEngImp] = useState(false);
+  const [detIntNote, setDetIntNote] = useState('');
+  const [noSiteVisit, setNoSiteVisit] = useState(true);
+  const [detStatusOpen, setDetStatusOpen] = useState(false);
+  const [detMoreOpen, setDetMoreOpen] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [sendModalOpen, setSendModalOpen] = useState(false);
+  const [sendTo, setSendTo] = useState('');
+  const [sendSubj, setSendSubj] = useState('');
+  const [sendBody, setSendBody] = useState('');
+  const [quoteActs, setQuoteActs] = useState<Record<number, JobActivity[]>>({});
+  const [siteHistory, setSiteHistory] = useState<Job[]>([]);
+  const [historyQuery, setHistoryQuery] = useState('');
+  const [quoteDocs, setQuoteDocs] = useState<{ id: number; name: string }[]>([]);
+  const [engineers, setEngineers] = useState<Engineer[]>([]);
+  const [schedOpen, setSchedOpen] = useState(false);
+  const [quoteVisits, setQuoteVisits] = useState<Record<number, { engineerId: number; date: string; start: string; end: string }[]>>({});
+  const qDocRef = useRef<HTMLInputElement>(null);
+  const qSapRef = useRef<HTMLInputElement>(null);
+  const detDescRef = useRef<HTMLTextAreaElement>(null);
+
+  const load = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      if (nextStatus !== 'ALL') params.set('status', nextStatus);
-      if (nextQ.trim()) params.set('q', nextQ.trim());
-      const [qRes, cRes, sRes] = await Promise.all([
-        api<QuoteRow[]>(`/quotes?${params.toString()}`),
+      const [qRes, cRes, sRes, eRes] = await Promise.all([
+        api<QuoteRow[]>('/quotes'),
         api<ClientOpt[]>('/clients'),
         api<SiteOpt[]>('/sites'),
+        api<Engineer[]>('/engineers').catch(() => [] as Engineer[]),
       ]);
+      setEngineers(eRes);
       setQuotes(qRes);
       setClients(cRes);
       setSites(sRes);
@@ -85,38 +164,114 @@ export function QuotesPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    load(status, q);
-  }, [status]);
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    if (rowStatusId === null && rowMenuId === null && !detStatusOpen && !detMoreOpen) return;
+    const off = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest('.q-pop-wrap')) return;
+      setRowStatusId(null);
+      setRowMenuId(null);
+      setDetStatusOpen(false);
+      setDetMoreOpen(false);
+    };
+    document.addEventListener('mousedown', off);
+    return () => document.removeEventListener('mousedown', off);
+  }, [rowStatusId, rowMenuId, detStatusOpen, detMoreOpen]);
+
+  const activeQuote = useMemo(
+    () => quotes.find((x) => x.id === activeQuoteId) || null,
+    [quotes, activeQuoteId],
+  );
+
+  function openDetail(qt: QuoteRow) {
+    setActiveQuoteId(qt.id);
+    setDetailTab('quote');
+    setDetDesc(qt.notes || '');
+    setDetEngNote('');
+    setDetIntNote('');
+    setSendSubj(`Quote ${qt.quoteNumber} — ${qt.title}`);
+    setSendBody(`Hi,\n\nPlease find attached our quote ${qt.quoteNumber} for ${qt.title} at ${qt.site.name}.\n\nThanks,\n\nION Group`);
+    if (!quoteActs[qt.id]) {
+      setQuoteActs((prev) => ({
+        ...prev,
+        [qt.id]: [
+          {
+            id: 1,
+            jobId: qt.id,
+            actorName: qt.createdBy || 'Office',
+            kind: qt.status === 'SENT' ? 'email' : 'created',
+            message: qt.status === 'SENT' ? `Quote ${qt.quoteNumber} emailed to the client` : 'Quote created',
+            createdAt: qt.createdAt,
+          },
+        ],
+      }));
+    }
+    setHistoryQuery('');
+    api<{ items?: Job[] } | Job[]>('/jobs')
+      .then((res) => {
+        const list = Array.isArray(res) ? res : res.items || [];
+        setSiteHistory(list.filter((x) => x.siteId === (qt.siteId ?? qt.site.id)));
+      })
+      .catch(() => setSiteHistory([]));
+    setView('detail');
+  }
+
+  function openNewQuote() {
+    setTitle('');
+    setQuoteType('Call-out');
+    setOrderRef('');
+    setClientId('');
+    setSiteId('');
+    setCategory(CATEGORIES[0]);
+    setQuotedCost('');
+    setNotes('');
+    setView('new');
+  }
 
   const filteredSites = sites.filter((s) => !clientId || s.clientId === Number(clientId));
 
-  async function createQuote(e: React.FormEvent) {
-    e.preventDefault();
+  const filteredQuotes = useMemo(() => {
+    return quotes.filter((qt) => {
+      if (status !== 'ALL' && qt.status !== status) return false;
+      if (clientFilter && String(qt.client.id) !== clientFilter) return false;
+      if (q.trim()) {
+        const hay = `${qt.quoteNumber} ${qt.title} ${qt.client.name} ${qt.site.name} ${qt.orderRef || ''}`.toLowerCase();
+        if (!hay.includes(q.trim().toLowerCase())) return false;
+      }
+      return true;
+    });
+  }, [quotes, status, clientFilter, q]);
+
+  async function createQuote(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    if (!clientId || !siteId) {
+      setBanner({ type: 'err', text: 'Select a client and site' });
+      return;
+    }
     setBusy(true);
     setBanner(null);
     try {
-      await api('/quotes', {
+      const price = Number(quotedCost) || 0;
+      const created = await api<QuoteRow>('/quotes', {
         method: 'POST',
         body: JSON.stringify({
-          title,
-          orderRef: orderRef || undefined,
+          title: title.trim() || 'Quoted works',
+          orderRef: orderRef.trim() || undefined,
           clientId: Number(clientId),
           siteId: Number(siteId),
           category,
           notes,
-          lines: lines.filter((l) => l.description.trim()),
+          lines: [{ description: title.trim() || 'Quoted works', qty: 1, unitPrice: price }],
         }),
       });
-      setOpen(false);
-      setTitle('');
-      setOrderRef('');
-      setNotes('');
-      setLines([{ description: '', qty: 1, unitPrice: 0 }]);
-      setBanner({ type: 'ok', text: 'Quote created' });
       await load();
+      setBanner({ type: 'ok', text: `Quote ${created.quoteNumber} created` });
+      openDetail(created);
     } catch (err) {
       setBanner({ type: 'err', text: err instanceof Error ? err.message : 'Failed to create quote' });
     } finally {
@@ -135,12 +290,967 @@ export function QuotesPage() {
       const res = await api<{ job: { id: number; jobNumber: number } }>(`/quotes/${id}/convert`, {
         method: 'POST',
       });
-      setBanner({ type: 'ok', text: `Converted to Job #${res.job.jobNumber}` });
-      navigate(`/jobs/${res.job.id}`);
+      navigate(`/jobs/${res.job.jobNumber}`);
     } catch (err) {
       setBanner({ type: 'err', text: err instanceof Error ? err.message : 'Conversion failed' });
     }
   }
+
+  function insertPrefix(ref: React.RefObject<HTMLTextAreaElement | null>, val: string, setVal: (v: string) => void, prefix: string) {
+    const el = ref.current;
+    if (!el) {
+      setVal(val ? `${val}\n${prefix}` : prefix);
+      return;
+    }
+    const start = el.selectionStart ?? val.length;
+    const end = el.selectionEnd ?? val.length;
+    const selectedTxt = val.slice(start, end);
+    const formatted = (selectedTxt || '')
+      .split('\n')
+      .map((l, idx) => (prefix === '1. ' ? `${idx + 1}. ${l}` : `${prefix}${l}`))
+      .join('\n');
+    setVal(val.slice(0, start) + formatted + val.slice(end));
+  }
+
+  async function parseWoFile(file: File) {
+    const text = await file.text().catch(() => '');
+    const res = await api<{
+      clientName?: string;
+      siteName?: string;
+      orderRef?: string;
+      title?: string;
+      description?: string;
+    }>('/jobs/parse-wo', {
+      method: 'POST',
+      body: JSON.stringify({ filename: file.name, content: text.slice(0, 12000) }),
+    }).catch(() => null);
+    if (!res) return;
+    if (res.title) setTitle(res.title);
+    if (res.orderRef) setOrderRef(res.orderRef);
+    if (res.description) setNotes(res.description);
+    if (res.clientName) {
+      const match = clients.find((c) => c.name.toLowerCase().includes(res.clientName!.toLowerCase()));
+      if (match) {
+        setClientId(String(match.id));
+        const sm = sites.find((s) => s.clientId === match.id);
+        if (sm) setSiteId(String(sm.id));
+      }
+    }
+  }
+
+  if (view === 'new') {
+    return (
+      <Layout
+        title="New quote"
+        hideTopBar
+        headerActions={
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setView('list')} className="ion-btn ion-btn-sm h-10 px-4">
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => createQuote()}
+              className="ion-btn ion-btn-go ion-btn-sm h-10 px-4"
+            >
+              <Check className="w-4 h-4" />
+              <span>{busy ? 'Creating…' : 'Create quote'}</span>
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          {banner && <AlertBanner type={banner.type} text={banner.text} />}
+          <div>
+            <h1 className="m-0 text-[24px] font-extrabold text-[var(--head)] tracking-[-0.4px]">
+              New quote <span className="text-[var(--faint)] font-bold">QU-{100 + quotes.length + 1}</span>
+            </h1>
+            <p className="m-0 mt-0.5 text-[13px] text-[var(--muted)]">
+              Upload the client request to fill this in, or type it yourself.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.85fr)] gap-4 items-start">
+            <div className="space-y-4">
+              <section className="ion-card p-6 space-y-4">
+                <h2 className="m-0 text-[18px] font-bold text-[var(--head)]">Client and site</h2>
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[13px] font-bold text-[var(--head)]">
+                      <span>
+                        Client <em className="text-[var(--red)] not-italic">*</em>
+                      </span>
+                      <button type="button" onClick={() => navigate('/clients')} className="text-xs font-bold text-[var(--limeInk)] hover:underline cursor-pointer">
+                        + New
+                      </button>
+                    </div>
+                    <Dropdown
+                      searchable
+                      value={clientId}
+                      placeholder="Search or choose a client"
+                      options={clients.map((c) => ({ value: String(c.id), label: c.name }))}
+                      onChange={(val) => {
+                        setClientId(val);
+                        const firstSite = sites.find((s) => s.clientId === Number(val));
+                        setSiteId(firstSite ? String(firstSite.id) : '');
+                      }}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[13px] font-bold text-[var(--head)]">
+                      <span>
+                        Site <em className="text-[var(--red)] not-italic">*</em>
+                      </span>
+                      <button type="button" onClick={() => navigate('/sites')} className="text-xs font-bold text-[var(--limeInk)] hover:underline cursor-pointer">
+                        + New
+                      </button>
+                    </div>
+                    <Dropdown
+                      searchable
+                      disabled={!clientId}
+                      value={siteId}
+                      placeholder={clientId ? 'Choose a site' : 'Choose a client first'}
+                      options={filteredSites.map((s) => ({ value: String(s.id), label: s.name }))}
+                      onChange={setSiteId}
+                    />
+                  </div>
+                </div>
+              </section>
+
+              <section className="ion-card p-6 space-y-4">
+                <h2 className="m-0 text-[18px] font-bold text-[var(--head)]">The quote</h2>
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="block text-[13px] font-bold text-[var(--head)]">Quote name</label>
+                    <input
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="e.g. Intruder alarm installation"
+                      className="w-full h-[42px] px-3 rounded-[12px] border border-[var(--line)] text-[13.5px] focus:outline-none focus:border-[var(--limeDeep)]"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[13px] font-bold text-[var(--head)]">Quote type</label>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {QUOTE_TYPES.map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setQuoteType(t)}
+                          className={`h-[42px] rounded-[12px] border text-[12.5px] font-semibold cursor-pointer ${
+                            quoteType === t
+                              ? 'border-[var(--lime)] bg-[var(--limeSoft)] text-[var(--limeInk)] font-bold'
+                              : 'border-[var(--line)] bg-white text-[var(--head)]'
+                          }`}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[13px]">
+                      <b className="text-[var(--head)]">Category</b>
+                      <span className="text-[11.5px] text-[var(--muted)]">Trade covered</span>
+                    </div>
+                    <Dropdown
+                      value={category}
+                      options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+                      onChange={setCategory}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[13px]">
+                      <b className="text-[var(--head)]">Client order no.</b>
+                      <span className="text-[11.5px] text-[var(--muted)]">PO or WO</span>
+                    </div>
+                    <input
+                      value={orderRef}
+                      onChange={(e) => setOrderRef(e.target.value)}
+                      className="w-full h-[42px] px-3 rounded-[12px] border border-[var(--line)] text-[13.5px] focus:outline-none focus:border-[var(--limeDeep)]"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[13px]">
+                      <b className="text-[var(--head)]">Quoted cost</b>
+                      <span className="text-[11.5px] text-[var(--muted)]">Optional. Add the detail in Costs later</span>
+                    </div>
+                    <div className="flex items-center h-[42px] px-3 rounded-[12px] border border-[var(--line)] bg-white">
+                      <span className="text-[var(--muted)] font-semibold mr-2">£</span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={quotedCost}
+                        onChange={(e) => setQuotedCost(e.target.value)}
+                        className="w-full bg-transparent text-[13.5px] num focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-[13px] font-bold text-[var(--head)]">
+                    Quoted works description <em className="text-[var(--red)] not-italic">*</em>
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <button type="button" onClick={() => insertPrefix(descRef, notes, setNotes, '• ')} className="chipb">
+                      <List className="w-3.5 h-3.5 text-[var(--muted)]" />
+                      <span>Bullets</span>
+                    </button>
+                    <button type="button" onClick={() => insertPrefix(descRef, notes, setNotes, '1. ')} className="chipb">
+                      <ListOrdered className="w-3.5 h-3.5 text-[var(--muted)]" />
+                      <span>Numbers</span>
+                    </button>
+                  </div>
+                  <textarea
+                    ref={descRef}
+                    rows={5}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Describe the works to be quoted..."
+                    className="w-full p-3.5 rounded-[12px] border border-[var(--line)] bg-white text-[13.5px] focus:outline-none focus:border-[var(--limeDeep)]"
+                  />
+                </div>
+              </section>
+            </div>
+
+            <section className="ion-card p-5 space-y-3">
+              <div
+                onClick={() => woInputRef.current?.click()}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const f = e.dataTransfer.files?.[0];
+                  if (f) parseWoFile(f);
+                }}
+                className="p-8 rounded-[16px] border-2 border-dashed border-[var(--limeLine)] bg-[var(--limeSoft)]/55 text-center space-y-2 cursor-pointer hover:bg-[var(--limeSoft)]"
+              >
+                <span className="w-11 h-11 rounded-xl bg-white border border-[var(--limeLine)] inline-flex items-center justify-center text-[var(--limeInk)]">
+                  <Upload className="w-5 h-5" />
+                </span>
+                <div className="text-[15px] font-bold text-[var(--head)]">Upload the works order, PO or email</div>
+                <p className="m-0 text-[12.5px] text-[var(--muted)]">
+                  Drag a PDF or saved email (.eml) here, or <span className="underline text-[var(--limeInk)] font-semibold">choose a file</span>. We&apos;ll read it and fill in the quote.
+                </p>
+                <input
+                  ref={woInputRef}
+                  type="file"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) parseWoFile(f);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-[var(--muted)]">Try one of ION&apos;s real examples</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {SAMPLES.map((sp) => (
+                    <button
+                      key={sp.label}
+                      type="button"
+                      onClick={() => {
+                        setTitle(sp.title);
+                        setOrderRef(sp.orderRef);
+                        setNotes(sp.desc);
+                        const mc = clients.find((c) => c.name.toLowerCase().includes(sp.client.toLowerCase())) || clients[0];
+                        if (mc) {
+                          setClientId(String(mc.id));
+                          const ms = sites.find((s) => s.clientId === mc.id);
+                          if (ms) setSiteId(String(ms.id));
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-full bg-[var(--limeSoft)] border border-[var(--limeLine)] text-[11.5px] font-bold text-[var(--limeInk)] cursor-pointer hover:bg-[var(--lime)]/20"
+                    >
+                      {sp.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </Layout>
+    );
+  }
+
+  if (view === 'detail' && activeQuote) {
+    const sm = QUOTE_STATUS_META[activeQuote.status] || QUOTE_STATUS_META.DRAFT;
+    const acts = quoteActs[activeQuote.id] || [];
+    return (
+      <Layout
+        title={activeQuote.quoteNumber}
+        hideTopBar
+        headerActions={
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setView('list')} className="ion-btn ion-btn-sm h-10 px-4">
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                await api(`/quotes/${activeQuote.id}`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ notes: detDesc }),
+                });
+                await load();
+                setBanner({ type: 'ok', text: 'Quote saved' });
+              }}
+              className="ion-btn ion-btn-sm h-10 px-4"
+            >
+              <Check className="w-4 h-4" />
+              <span>Save</span>
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                await api(`/quotes/${activeQuote.id}`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ notes: detDesc }),
+                });
+                await load();
+                setView('list');
+              }}
+              className="ion-btn ion-btn-go ion-btn-sm h-10 px-4"
+            >
+              Save and close
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          {banner && <AlertBanner type={banner.type} text={banner.text} />}
+
+          <section className="ion-card">
+            <div className="p-5 pb-4 flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-[260px] flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                  <span className="px-2 py-0.5 rounded-md bg-[#F0EBFA] text-[#5A4596] font-bold">Quote</span>
+                  <span className="font-extrabold text-[var(--head)] num text-[13.5px]">{activeQuote.quoteNumber}</span>
+                  <span className="text-[var(--muted)] font-semibold">{activeQuote.category}</span>
+                </div>
+                <h1 className="m-0 text-[22px] font-extrabold text-[var(--head)] tracking-[-0.4px]">{activeQuote.title}</h1>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-[var(--ink)]">
+                  <b className="text-[var(--head)]">{activeQuote.client.name}</b>
+                  <span className="inline-flex items-center gap-1 text-[var(--muted)]">
+                    <MapPin className="w-3.5 h-3.5" />
+                    {activeQuote.site.name}
+                    {activeQuote.site.postcode ? `, ${activeQuote.site.postcode}` : ''}
+                  </span>
+                  <span className="text-[var(--muted)]">
+                    Order no. <b className="num text-[var(--head)]">{activeQuote.orderRef || 'Add PO no.'}</b>
+                  </span>
+                </div>
+                <div className="text-[12.5px] text-[var(--muted)]">
+                  Value <b className="num text-[var(--head)] ml-1">{formatGBP(activeQuote.total)}</b>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-2 h-11 px-4 rounded-full border border-[var(--line)] bg-[var(--soft)]/80 relative q-pop-wrap">
+                  <span className="text-[12px] font-semibold text-[var(--muted)]">Status</span>
+                  <button
+                    type="button"
+                    onClick={() => setDetStatusOpen((v) => !v)}
+                    className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-[12.5px] font-bold cursor-pointer"
+                    style={{ background: sm.bg, color: sm.ink }}
+                  >
+                    <i className="w-2 h-2 rounded-full" style={{ background: sm.color }} />
+                    <span>{sm.label}</span>
+                    <ChevronDown className="w-3.5 h-3.5 opacity-75" />
+                  </button>
+                  {detStatusOpen && (
+                    <div className="absolute left-0 top-[calc(100%+8px)] z-50 w-48 p-2 rounded-[16px] bg-white border border-[var(--line)] shadow-[0_14px_34px_rgba(0,0,0,0.14)] flex flex-col gap-0.5">
+                      {Object.entries(QUOTE_STATUS_META).map(([sk, meta]) => (
+                        <button
+                          key={sk}
+                          type="button"
+                          onClick={() => {
+                            setDetStatusOpen(false);
+                            setQuoteStatus(activeQuote.id, sk);
+                          }}
+                          className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] hover:bg-[var(--soft)] cursor-pointer"
+                        >
+                          <span
+                            className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[12px] font-bold"
+                            style={{ background: meta.bg, color: meta.ink }}
+                          >
+                            <i className="w-2 h-2 rounded-full" style={{ background: meta.color }} />
+                            {meta.label}
+                          </span>
+                          {activeQuote.status === sk && <Check className="w-4 h-4 text-[var(--head)]" />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSendModalOpen(true)}
+                  className="ion-btn ion-btn-go h-11 px-4"
+                >
+                  <Mail className="w-4 h-4" />
+                  <span>{activeQuote.status === 'DRAFT' ? 'Send quote' : 'Send revised quote'}</span>
+                </button>
+
+                <button type="button" onClick={() => setEditModalOpen(true)} className="ion-btn h-11 px-4">
+                  <Edit3 className="w-4 h-4" />
+                  <span>Edit</span>
+                </button>
+
+                <div className="relative q-pop-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setDetMoreOpen((v) => !v)}
+                    className="w-11 h-11 rounded-full border border-[var(--line)] bg-[var(--soft)] flex items-center justify-center cursor-pointer hover:bg-[var(--limeSoft)]"
+                  >
+                    <MoreHorizontal className="w-4 h-4" />
+                  </button>
+                  {detMoreOpen && (
+                    <div className="absolute right-0 top-[calc(100%+8px)] z-50 w-48 p-2 rounded-[18px] bg-white border border-[var(--line)] shadow-[0_14px_34px_rgba(0,0,0,0.14)] flex flex-col gap-0.5">
+                      {!activeQuote.convertedJobId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDetMoreOpen(false);
+                            convertQuote(activeQuote.id);
+                          }}
+                          className="w-full text-left px-3 py-2.5 rounded-[12px] text-[13.5px] font-semibold text-[var(--head)] hover:bg-[var(--soft)] cursor-pointer"
+                        >
+                          Convert to job
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDetMoreOpen(false);
+                          setQuoteStatus(activeQuote.id, 'CONVERTED');
+                        }}
+                        className="w-full text-left px-3 py-2.5 rounded-[12px] text-[13.5px] font-semibold text-[var(--head)] hover:bg-[var(--soft)] cursor-pointer"
+                      >
+                        Archive quote
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDetMoreOpen(false);
+                          setQuoteStatus(activeQuote.id, 'DECLINED');
+                        }}
+                        className="w-full text-left px-3 py-2.5 rounded-[12px] text-[13.5px] font-semibold text-[var(--redInk)] hover:bg-[var(--redSoft)] cursor-pointer"
+                      >
+                        Mark declined
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-6 px-6 border-t border-[var(--line2)]">
+              {[
+                { key: 'quote' as const, label: 'Quote', icon: <ClipboardCheck className="w-3.5 h-3.5" /> },
+                { key: 'schedule' as const, label: 'Schedule', icon: <Calendar className="w-3.5 h-3.5" /> },
+                {
+                  key: 'costs' as const,
+                  label: 'Costs',
+                  icon: <Receipt className="w-3.5 h-3.5" />,
+                  badge: formatGBP(activeQuote.total),
+                },
+              ].map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => (t.key === 'schedule' ? setSchedOpen(true) : setDetailTab(t.key))}
+                  className={`inline-flex items-center gap-2 py-3 text-[13.5px] font-bold border-b-2 cursor-pointer ${
+                    detailTab === t.key ? 'border-[var(--limeDeep)] text-[var(--head)]' : 'border-transparent text-[var(--muted)] hover:text-[var(--head)]'
+                  }`}
+                >
+                  {t.icon}
+                  <span>{t.label}</span>
+                  {t.badge && <span className="text-[12px] font-semibold text-[var(--muted)] num">{t.badge}</span>}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
+            <div className="space-y-4 min-w-0">
+              {detailTab === 'quote' && (
+                <>
+                  <section className="ion-card p-6">
+                    <div className="grid lg:grid-cols-2 gap-5">
+                      <div className="space-y-2.5">
+                        <label className="text-[13px] font-bold text-[var(--head)] block">Quoted works description</label>
+                        <div className="flex items-center gap-1.5">
+                          <button type="button" onClick={() => insertPrefix(detDescRef, detDesc, setDetDesc, '• ')} className="chipb">
+                            <List className="w-3.5 h-3.5 text-[var(--muted)]" />
+                            <span>Bullets</span>
+                          </button>
+                          <button type="button" onClick={() => insertPrefix(detDescRef, detDesc, setDetDesc, '1. ')} className="chipb">
+                            <ListOrdered className="w-3.5 h-3.5 text-[var(--muted)]" />
+                            <span>Numbers</span>
+                          </button>
+                        </div>
+                        <textarea
+                          ref={detDescRef}
+                          rows={6}
+                          value={detDesc}
+                          onChange={(e) => setDetDesc(e.target.value)}
+                          className="w-full p-3.5 rounded-[12px] border border-[var(--line)] bg-white text-[13.5px] leading-relaxed focus:outline-none focus:border-[var(--limeDeep)]"
+                        />
+                      </div>
+
+                      <div className="space-y-4">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[13px]">
+                            <b className="text-[var(--head)]">Notes for the engineer</b>
+                            <span className="text-[11.5px] text-[var(--muted)]">Shown on the mobile app</span>
+                          </div>
+                          <div className="relative">
+                            <textarea
+                              rows={3}
+                              value={detEngNote}
+                              onChange={(e) => setDetEngNote(e.target.value)}
+                              placeholder="Add a note for the engineer"
+                              className={`w-full p-3 rounded-[12px] border text-[13px] focus:outline-none ${
+                                detEngImp ? 'border-[#EBCB8E] bg-[#FFF8EC]' : 'border-[var(--line)] bg-white'
+                              }`}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setDetEngImp((v) => !v)}
+                              className={`chipb absolute right-2 bottom-2 ${detEngImp ? 'border-[#EBCB8E] bg-[#FFF2DD] text-[var(--amberInk)]' : ''}`}
+                            >
+                              Important
+                            </button>
+                          </div>
+                        </div>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[13px]">
+                            <b className="text-[var(--head)]">Internal notes</b>
+                            <span className="text-[11.5px] text-[var(--muted)]">Office only</span>
+                          </div>
+                          <textarea
+                            rows={3}
+                            value={detIntNote}
+                            onChange={(e) => setDetIntNote(e.target.value)}
+                            placeholder="Add an internal note"
+                            className="w-full p-3 rounded-[12px] border border-[var(--line)] bg-white text-[13px] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="ion-card p-5 flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="m-0 text-[18px] font-bold text-[var(--head)]">Assets</h2>
+                      <p className="m-0 text-[12.5px] text-[var(--muted)]">None on this quote.</p>
+                    </div>
+                    <button type="button" onClick={() => navigate('/assets')} className="ion-btn ion-btn-sm">
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add assets</span>
+                    </button>
+                  </section>
+
+                  <div className="grid lg:grid-cols-2 gap-4 items-start">
+                    <section className="ion-card p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <h2 className="m-0 text-[18px] font-bold text-[var(--head)]">Schedule</h2>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            disabled={noSiteVisit}
+                            onClick={() => setSchedOpen(true)}
+                            className="ion-btn ion-btn-sm disabled:opacity-45 disabled:cursor-not-allowed"
+                          >
+                            <Calendar className="w-3.5 h-3.5 text-[var(--muted)]" />
+                            <span>Schedule</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={noSiteVisit}
+                            onClick={() => setSchedOpen(true)}
+                            className="ion-btn ion-btn-sm disabled:opacity-45 disabled:cursor-not-allowed"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-[var(--muted)]" />
+                            <span>Site visit request</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={noSiteVisit}
+                            onClick={() => setSendModalOpen(true)}
+                            className="ion-btn ion-btn-sm disabled:opacity-45 disabled:cursor-not-allowed"
+                          >
+                            <Mail className="w-3.5 h-3.5 text-[var(--muted)]" />
+                            <span>ETA</span>
+                          </button>
+                        </div>
+                      </div>
+                      <label className="flex items-start gap-3 p-3.5 rounded-[14px] bg-[var(--soft)] border border-[var(--line2)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={noSiteVisit}
+                          onChange={(e) => setNoSiteVisit(e.target.checked)}
+                          className="mt-0.5 accent-[var(--limeDeep)] w-4 h-4"
+                        />
+                        <div className="text-xs">
+                          <b className="text-[var(--head)] block text-[13px]">No site visit needed</b>
+                          <span className="text-[var(--muted)]">Not scheduled. Untick to book an engineer for a site visit.</span>
+                        </div>
+                      </label>
+                    </section>
+
+                    <section className="ion-card p-5 space-y-3">
+                      <div className="flex items-start justify-between gap-2 flex-wrap">
+                        <div>
+                          <h2 className="m-0 text-[18px] font-bold text-[var(--head)]">Documents</h2>
+                          <p className="m-0 text-[12.5px] text-[var(--muted)]">Includes photos and forms from the engineer app.</p>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <button type="button" onClick={() => qSapRef.current?.click()} className="ion-btn ion-btn-sm">
+                            <ShieldCheck className="w-3.5 h-3.5 text-[var(--muted)]" />
+                            <span>Add Site Audit Pro</span>
+                          </button>
+                          <button type="button" onClick={() => qDocRef.current?.click()} className="ion-btn ion-btn-sm">
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Upload</span>
+                          </button>
+                          <input
+                            ref={qSapRef}
+                            type="file"
+                            multiple
+                            className="hidden"
+                            onChange={(e) => {
+                              const files = Array.from(e.target.files || []).map((f, i) => ({ id: Date.now() + i, name: f.name }));
+                              setQuoteDocs((prev) => [...prev, ...files]);
+                              e.target.value = '';
+                            }}
+                          />
+                          <input
+                            ref={qDocRef}
+                            type="file"
+                            multiple
+                            className="hidden"
+                            onChange={(e) => {
+                              const files = Array.from(e.target.files || []).map((f, i) => ({ id: Date.now() + i, name: f.name }));
+                              setQuoteDocs((prev) => [...prev, ...files]);
+                              e.target.value = '';
+                            }}
+                          />
+                        </div>
+                      </div>
+                      {quoteDocs.length === 0 ? (
+                        <div className="docsempty">No documents yet. Upload files, or they arrive here from the engineer app and WhatsApp.</div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {quoteDocs.map((d) => (
+                            <div key={d.id} className="flex items-center justify-between p-2.5 rounded-[12px] border border-[var(--line2)] bg-white text-xs font-semibold text-[var(--head)]">
+                              <span>{d.name}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  </div>
+
+                  {/* Site history */}
+                  {(() => {
+                    const hq = historyQuery.trim().toLowerCase();
+                    const filteredHistory = siteHistory.filter((hj) => {
+                      if (!hq) return true;
+                      const hay = `${hj.jobNumber} ${hj.name} ${hj.category} ${hj.assignments?.map((a) => a.engineer.name).join(' ') || ''}`.toLowerCase();
+                      return hay.includes(hq);
+                    });
+                    return (
+                      <section className="ion-card p-5 space-y-3">
+                        <div className="flex items-start justify-between gap-3 flex-wrap">
+                          <div>
+                            <h2 className="m-0 text-[18px] font-bold text-[var(--head)]">Site history</h2>
+                            <p className="m-0 mt-0.5 text-[13px] text-[var(--muted)]">
+                              {siteHistory.length} other job{siteHistory.length === 1 ? '' : 's'} at {activeQuote.site.name}. Engineers see this in the app.
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 px-3 h-10 rounded-full border border-[var(--line)] bg-white min-w-[210px]">
+                            <Search className="w-4 h-4 text-[var(--muted)]" />
+                            <input
+                              type="text"
+                              value={historyQuery}
+                              onChange={(e) => setHistoryQuery(e.target.value)}
+                              placeholder="Search history"
+                              className="w-full bg-transparent text-[13px] focus:outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        {filteredHistory.length === 0 ? (
+                          <div className="p-5 text-center text-xs text-[var(--muted)] bg-[var(--soft)] rounded-[14px]">
+                            No other jobs recorded at this site.
+                          </div>
+                        ) : (
+                          <div className="overflow-x-auto">
+                            <table className="ion-table text-xs">
+                              <thead>
+                                <tr>
+                                  <th>Date ↓</th>
+                                  <th>Job</th>
+                                  <th>Engineer and notes</th>
+                                  <th>Status</th>
+                                  <th />
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {filteredHistory.map((hj) => {
+                                  const engNames = hj.assignments?.map((a) => a.engineer.name).join(', ') || '—';
+                                  return (
+                                    <tr key={hj.id} onClick={() => navigate(`/jobs/${hj.jobNumber}`)} className="cursor-pointer">
+                                      <td className="num text-[var(--muted)] whitespace-nowrap">
+                                        {new Date(hj.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit' })}
+                                      </td>
+                                      <td>
+                                        <div className="flex items-center gap-2">
+                                          <TypeBadge type={hj.type} />
+                                          <b className="num text-[var(--head)]">{hj.jobNumber}</b>
+                                          <span className="font-semibold text-[var(--head)]">{hj.name}</span>
+                                        </div>
+                                      </td>
+                                      <td className="text-[var(--muted)]">{engNames}</td>
+                                      <td>
+                                        <StatusBadge status={hj.status} />
+                                      </td>
+                                      <td className="text-right text-[var(--muted)] font-bold">›</td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </section>
+                    );
+                  })()}
+                </>
+              )}
+
+              {detailTab === 'schedule' && (
+                <section className="ion-card p-6 space-y-3">
+                  <h2 className="m-0 text-[18px] font-bold text-[var(--head)]">Site visit schedule</h2>
+                  <p className="m-0 text-[13px] text-[var(--muted)]">
+                    Convert this quote to a job when accepted, or book a site survey from the Schedule page.
+                  </p>
+                  <div className="flex gap-2">
+                    <Button onClick={() => navigate('/schedule')}>Open schedule</Button>
+                    {!activeQuote.convertedJobId && (
+                      <Button variant="secondary" onClick={() => convertQuote(activeQuote.id)}>
+                        <ArrowRightCircle className="w-4 h-4" />
+                        Convert to job
+                      </Button>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {detailTab === 'costs' && (
+                <section className="ion-card cost4 space-y-4">
+                  <div className="njch">
+                    <div>
+                      <h2>Quote costs</h2>
+                      <p>Quoted items and pricing for {activeQuote.quoteNumber}.</p>
+                    </div>
+                    <div className="njbtns">
+                      <button type="button" className="c4-btn go" onClick={() => setSendModalOpen(true)}>
+                        <Mail />
+                        Send quote
+                      </button>
+                    </div>
+                  </div>
+                  <table className="c4t">
+                    <thead>
+                      <tr>
+                        <th>Item</th>
+                        <th className="r">Qty</th>
+                        <th className="r">Unit sell</th>
+                        <th className="r">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {activeQuote.lines.map((l) => (
+                        <tr key={l.id}>
+                          <td className="font-semibold text-[var(--head)]">{l.description}</td>
+                          <td className="r num">{l.qty}</td>
+                          <td className="r num">{formatGBP(l.unitPrice)}</td>
+                          <td className="r num font-bold">{formatGBP(l.total)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <div className="cinv2">
+                    <div>
+                      <span>Net quoted</span>
+                      <b className="num">{formatGBP(activeQuote.total)}</b>
+                    </div>
+                    <div>
+                      <span>VAT (20%)</span>
+                      <b className="num">{formatGBP(activeQuote.total * 0.2)}</b>
+                    </div>
+                    <div className="cvt">
+                      <span>Quote total</span>
+                      <b className="num">{formatGBP(activeQuote.total * 1.2)}</b>
+                    </div>
+                  </div>
+                </section>
+              )}
+            </div>
+
+            <JobActivityPanel
+              activities={acts}
+              onEmailClient={() => setSendModalOpen(true)}
+              onAddNote={(text) => {
+                setQuoteActs((prev) => ({
+                  ...prev,
+                  [activeQuote.id]: [
+                    {
+                      id: Date.now(),
+                      jobId: activeQuote.id,
+                      actorName: 'Office',
+                      kind: 'note',
+                      message: text,
+                      createdAt: new Date().toISOString(),
+                    },
+                    ...(prev[activeQuote.id] || []),
+                  ],
+                }));
+              }}
+            />
+          </div>
+        </div>
+
+        <Modal open={sendModalOpen} onClose={() => setSendModalOpen(false)} title="Send quote" maxWidth="max-w-xl">
+          <form
+            className="space-y-3 text-xs"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await api('/gmail/send', {
+                method: 'POST',
+                body: JSON.stringify({ to: sendTo.trim(), subject: sendSubj.trim(), body: sendBody }),
+              }).catch(() => null);
+              await setQuoteStatus(activeQuote.id, 'SENT');
+              setSendModalOpen(false);
+              setBanner({ type: 'ok', text: `Quote ${activeQuote.quoteNumber} marked as sent` });
+            }}
+          >
+            <div>
+              <label className="block font-bold mb-1">To</label>
+              <input type="email" required value={sendTo} onChange={(e) => setSendTo(e.target.value)} className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]" placeholder="client@company.co.uk" />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Subject</label>
+              <input required value={sendSubj} onChange={(e) => setSendSubj(e.target.value)} className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]" />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Message</label>
+              <textarea rows={6} required value={sendBody} onChange={(e) => setSendBody(e.target.value)} className="w-full p-3 rounded-[12px] border border-[var(--line)]" />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" type="button" onClick={() => setSendModalOpen(false)}>Cancel</Button>
+              <Button type="submit">Send quote</Button>
+            </div>
+          </form>
+        </Modal>
+
+        <Modal open={editModalOpen} onClose={() => setEditModalOpen(false)} title="Edit quote">
+          <form
+            className="space-y-3 text-xs"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await api(`/quotes/${activeQuote.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ title: activeQuote.title, orderRef: activeQuote.orderRef }),
+              });
+              setEditModalOpen(false);
+              await load();
+            }}
+          >
+            <div>
+              <label className="block font-bold mb-1">Quote name</label>
+              <input
+                value={activeQuote.title}
+                onChange={(e) =>
+                  setQuotes((prev) => prev.map((x) => (x.id === activeQuote.id ? { ...x, title: e.target.value } : x)))
+                }
+                className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Order no.</label>
+              <input
+                value={activeQuote.orderRef || ''}
+                onChange={(e) =>
+                  setQuotes((prev) => prev.map((x) => (x.id === activeQuote.id ? { ...x, orderRef: e.target.value } : x)))
+                }
+                className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" type="button" onClick={() => setEditModalOpen(false)}>Cancel</Button>
+              <Button type="submit">Save</Button>
+            </div>
+          </form>
+        </Modal>
+        <ScheduleJobModal
+          open={schedOpen}
+          job={{
+            id: -activeQuote.id,
+            jobNumber: activeQuote.quoteNumber,
+            name: activeQuote.title,
+            type: 'QUOTE',
+            category: activeQuote.category,
+            priority: 3,
+            client: activeQuote.client,
+            site: activeQuote.site,
+            visits: (quoteVisits[activeQuote.id] || []).map((v, idx) => ({
+              id: idx + 1,
+              jobId: -activeQuote.id,
+              engineerId: v.engineerId,
+              date: v.date,
+              startTime: v.start,
+              endTime: v.end,
+              outcome: 'Booked',
+              isReturn: false,
+              travelMins: 0,
+              onSiteMins: 0,
+              reportReviewed: false,
+              engineer: engineers.find((e) => e.id === v.engineerId) || ({ id: v.engineerId, code: '??', name: 'Engineer', avatarColor: '#8EC044', isSubcontractor: false, hourlyRate: 0, annualLeaveAllowance: 28, isActive: true } as Engineer),
+            })),
+          }}
+          engineers={engineers}
+          onClose={() => setSchedOpen(false)}
+          onConfirmPending={(visits) => {
+            setQuoteVisits((prev) => ({ ...prev, [activeQuote.id]: visits }));
+            if (visits.length > 0) setNoSiteVisit(false);
+          }}
+          onBooked={(msg) => {
+            setSchedOpen(false);
+            setBanner({ type: 'ok', text: msg });
+          }}
+        />
+      </Layout>
+    );
+  }
+
+  const sentQuotes = quotes.filter((x) => x.status === 'SENT');
+  const sentTotal = sentQuotes.reduce((s, x) => s + Number(x.total || 0), 0);
+  const draftCount = quotes.filter((x) => x.status === 'DRAFT').length;
+  const expiredCount = quotes.filter((x) => x.validUntil && new Date(x.validUntil).getTime() < Date.now()).length;
 
   return (
     <Layout title="Quotes">
@@ -148,52 +1258,87 @@ export function QuotesPage() {
         {banner && <AlertBanner type={banner.type} text={banner.text} />}
 
         <section className="attn">
-          <div className="att cursor-default">
+          <div className="att" onClick={() => setStatus('SENT')}>
             <span className="bar" />
-            <span className="n num">{quotes.filter((x) => x.status === 'DRAFT').length}</span>
+            <span className="n num">{sentQuotes.length}</span>
             <span className="l">
-              Draft quotes
+              Awaiting a reply
+              <small>Sent to the client, {formatGBP(sentTotal)}</small>
+            </span>
+          </div>
+          <div className="att" onClick={() => setStatus('DRAFT')}>
+            <span className="bar" />
+            <span className="n num">{draftCount}</span>
+            <span className="l">
+              Drafts
               <small>Not sent yet</small>
             </span>
           </div>
-          <div className="att amber cursor-default">
+          <div className="att amber" onClick={() => setStatus('SENT')}>
             <span className="bar" />
-            <span className="n num">{quotes.filter((x) => x.status === 'SENT').length}</span>
+            <span className="n num">{expiredCount}</span>
             <span className="l">
-              Awaiting reply
-              <small>Sent to client</small>
+              Expiring or expired
+              <small>Valid for 30 days from sending</small>
             </span>
           </div>
-          <Button onClick={() => setOpen(true)} className="ml-auto h-12 px-[22px]">
+          <Button onClick={openNewQuote} className="ml-auto h-12 px-[22px]">
             <Plus className="w-4 h-4" />
             <span>New quote</span>
           </Button>
         </section>
 
-        <div className="ion-card overflow-hidden">
+        <div className="ion-card">
           <div className="ion-tabs">
-            {QUOTE_STATUSES.map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setStatus(s)}
-                className={`ion-tab ${status === s ? 'on' : ''}`}
-              >
-                {s}
-              </button>
-            ))}
+            {QUOTE_STATUS_TABS.map((sKey) => {
+              const cnt = sKey === 'ALL' ? quotes.length : quotes.filter((x) => x.status === sKey).length;
+              const meta = sKey === 'ALL' ? null : QUOTE_STATUS_META[sKey];
+              return (
+                <button
+                  key={sKey}
+                  type="button"
+                  onClick={() => setStatus(sKey)}
+                  className={`ion-tab ${status === sKey ? 'on' : ''}`}
+                >
+                  {meta && <i className="w-2 h-2 rounded-full" style={{ background: meta.color }} />}
+                  <span>{sKey === 'ALL' ? 'All' : meta?.label}</span>
+                  <span className="text-[11.5px] text-[var(--muted)] num">{cnt}</span>
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5 border-b border-[var(--line2)]">
-            <SearchInput value={q} onChange={setQ} placeholder="Search quotes..." className="w-64" />
-            <div className="flex items-center gap-2">
-              <Button variant="secondary" onClick={() => load(status, q)}>
-                Search
-              </Button>
+            <div className="seg">
+              {TYPE_FILTERS.map((tf) => (
+                <button
+                  key={tf}
+                  type="button"
+                  onClick={() => setTypeFilter(tf)}
+                  className={typeFilter === tf ? 'on' : ''}
+                >
+                  {tf}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 ml-auto">
+              <Dropdown
+                size="sm"
+                className="w-[180px]"
+                value={clientFilter}
+                placeholder="All clients"
+                options={[
+                  { value: '', label: 'All clients' },
+                  ...clients.map((c) => ({ value: String(c.id), label: c.name })),
+                ]}
+                onChange={setClientFilter}
+              />
+              <SearchInput value={q} onChange={setQ} placeholder="Search" className="w-56" />
               <Button
                 variant="secondary"
                 onClick={() => {
-                  const list = selected.size > 0 ? quotes.filter((qt) => selected.has(qt.id)) : quotes;
+                  const list = selected.size > 0 ? filteredQuotes.filter((qt) => selected.has(qt.id)) : filteredQuotes;
                   exportToCsv(
                     `ionfm-quotes-${new Date().toISOString().slice(0, 10)}.csv`,
                     ['Quote #', 'Title', 'Client', 'Site', 'Order No', 'Status', 'Total GBP'],
@@ -214,108 +1359,158 @@ export function QuotesPage() {
               </Button>
             </div>
           </div>
+
           {loading ? (
             <div className="p-8 text-center text-xs text-[var(--muted)]">Loading quotes...</div>
-          ) : quotes.length === 0 ? (
-            <EmptyState message="No quotes yet" sub="Create a quote to price remedial or project works." />
+          ) : filteredQuotes.length === 0 ? (
+            <EmptyState message="No quotes match" sub="Create a quote to price remedial or project works." />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[var(--soft)] text-[var(--muted)] uppercase text-[11px] border-b border-[var(--line2)]">
+              <table className="ion-table text-xs">
+                <thead>
                   <tr>
-                    <th className="px-3 py-3 w-8">
+                    <th className="w-9">
                       <input
                         type="checkbox"
-                        checked={selected.size === quotes.length && quotes.length > 0}
+                        checked={selected.size === filteredQuotes.length && filteredQuotes.length > 0}
                         onChange={() =>
-                          setSelected(selected.size === quotes.length ? new Set() : new Set(quotes.map((x) => x.id)))
+                          setSelected(
+                            selected.size === filteredQuotes.length ? new Set() : new Set(filteredQuotes.map((x) => x.id)),
+                          )
                         }
                         className="rounded accent-[var(--lime)]"
                       />
                     </th>
-                    <th className="px-4 py-3">Quote #</th>
-                    <th className="px-4 py-3">Title & Client</th>
-                    <th className="px-4 py-3">Order no.</th>
-                    <th className="px-4 py-3">Lines</th>
-                    <th className="px-4 py-3 text-right">Total</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
+                    <th>Type</th>
+                    <th>Quote ↓</th>
+                    <th>Client and site</th>
+                    <th>Order no.</th>
+                    <th className="text-right">Value</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                    <th />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--line2)]">
-                  {quotes.map((qt) => (
-                    <tr key={qt.id} className="hover:bg-[var(--soft)]/60">
-                      <td className="px-3 py-3">
-                        <input
-                          type="checkbox"
-                          checked={selected.has(qt.id)}
-                          onChange={() =>
-                            setSelected((prev) => {
-                              const next = new Set(prev);
-                              if (next.has(qt.id)) next.delete(qt.id);
-                              else next.add(qt.id);
-                              return next;
-                            })
-                          }
-                          className="rounded accent-[var(--lime)]"
-                        />
-                      </td>
-                      <td className="px-4 py-3 font-bold text-[var(--head)]">
-                        <div>{qt.quoteNumber}</div>
-                        <div className="text-[10px] font-normal text-[var(--muted)]">
-                          {formatDateShort(qt.createdAt)}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-semibold text-[var(--head)]">{qt.title}</div>
-                        <div className="text-[11px] text-[var(--muted)]">
-                          {qt.client.name} · {qt.site.name}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-[11px] text-[var(--ink)]">
-                        {qt.orderRef || '—'}
-                      </td>
-                      <td className="px-4 py-3 text-[var(--muted)]">{qt.lines.length} items</td>
-                      <td className="px-4 py-3 text-right font-bold text-[var(--head)] num">
-                        {formatGBP(qt.total)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--soft)] text-[var(--head)]">
-                          {qt.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          {qt.status === 'DRAFT' && (
-                            <Button variant="secondary" onClick={() => setQuoteStatus(qt.id, 'SENT')}>
-                              Mark Sent
-                            </Button>
+                <tbody>
+                  {filteredQuotes.map((qt) => {
+                    const sm = QUOTE_STATUS_META[qt.status] || QUOTE_STATUS_META.DRAFT;
+                    return (
+                      <tr key={qt.id} onClick={() => openDetail(qt)} className="cursor-pointer">
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            checked={selected.has(qt.id)}
+                            onChange={() =>
+                              setSelected((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(qt.id)) next.delete(qt.id);
+                                else next.add(qt.id);
+                                return next;
+                              })
+                            }
+                            className="rounded accent-[var(--lime)]"
+                          />
+                        </td>
+                        <td>
+                          <span className="px-2 py-0.5 rounded-md bg-[#E3EEF8] text-[#24527F] text-[11px] font-bold">
+                            {qt.category}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="flex items-center gap-2">
+                            <b className="num text-[var(--head)]">{qt.quoteNumber}</b>
+                            <span className="font-semibold text-[var(--head)]">{qt.title}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="font-bold text-[var(--head)]">{qt.client.name}</div>
+                          <div className="text-[11.5px] text-[var(--muted)]">{qt.site.name}</div>
+                        </td>
+                        <td className="num font-semibold text-[var(--head)]">{qt.orderRef || '—'}</td>
+                        <td className="text-right font-bold text-[var(--head)] num">{formatGBP(qt.total)}</td>
+                        <td onClick={(e) => e.stopPropagation()} className="relative q-pop-wrap">
+                          <button
+                            type="button"
+                            onClick={() => setRowStatusId(rowStatusId === qt.id ? null : qt.id)}
+                            className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-[12px] font-bold cursor-pointer"
+                            style={{ background: sm.bg, color: sm.ink }}
+                          >
+                            <i className="w-1.5 h-1.5 rounded-full" style={{ background: sm.color }} />
+                            <span>{sm.label}</span>
+                            <ChevronDown className="w-3 h-3 opacity-75" />
+                          </button>
+                          {rowStatusId === qt.id && (
+                            <div className="absolute left-0 top-[calc(100%+4px)] z-50 w-44 p-1.5 rounded-[14px] bg-white border border-[var(--line)] shadow-[0_12px_30px_rgba(0,0,0,0.14)] flex flex-col gap-0.5">
+                              {Object.entries(QUOTE_STATUS_META).map(([sk, meta]) => (
+                                <button
+                                  key={sk}
+                                  type="button"
+                                  onClick={() => {
+                                    setRowStatusId(null);
+                                    setQuoteStatus(qt.id, sk);
+                                  }}
+                                  className="w-full flex items-center justify-between px-2 py-1.5 rounded-[9px] hover:bg-[var(--soft)] cursor-pointer"
+                                >
+                                  <span
+                                    className="inline-flex items-center gap-1.5 h-6 px-2 rounded-full text-[11.5px] font-bold"
+                                    style={{ background: meta.bg, color: meta.ink }}
+                                  >
+                                    <i className="w-1.5 h-1.5 rounded-full" style={{ background: meta.color }} />
+                                    {meta.label}
+                                  </span>
+                                  {qt.status === sk && <Check className="w-3.5 h-3.5" />}
+                                </button>
+                              ))}
+                            </div>
                           )}
-                          {qt.status === 'SENT' && (
-                            <Button variant="secondary" onClick={() => setQuoteStatus(qt.id, 'APPROVED')}>
-                              Approve
-                            </Button>
+                        </td>
+                        <td className="num text-[var(--muted)]">{formatDateShort(qt.createdAt)}</td>
+                        <td onClick={(e) => e.stopPropagation()} className="text-right relative q-pop-wrap">
+                          <button
+                            type="button"
+                            onClick={() => setRowMenuId(rowMenuId === qt.id ? null : qt.id)}
+                            className="w-8 h-8 rounded-full hover:bg-[var(--soft)] inline-flex items-center justify-center cursor-pointer"
+                          >
+                            <MoreHorizontal className="w-4 h-4 text-[var(--muted)]" />
+                          </button>
+                          {rowMenuId === qt.id && (
+                            <div className="absolute right-0 top-[calc(100%+4px)] z-50 w-44 p-1.5 rounded-[14px] bg-white border border-[var(--line)] shadow-[0_12px_30px_rgba(0,0,0,0.14)] flex flex-col gap-0.5 text-left">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRowMenuId(null);
+                                  openDetail(qt);
+                                }}
+                                className="px-3 py-2 rounded-[9px] text-[12.5px] font-semibold text-[var(--head)] hover:bg-[var(--soft)] cursor-pointer"
+                              >
+                                Open quote
+                              </button>
+                              {!qt.convertedJobId && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRowMenuId(null);
+                                    convertQuote(qt.id);
+                                  }}
+                                  className="px-3 py-2 rounded-[9px] text-[12.5px] font-semibold text-[var(--limeInk)] hover:bg-[var(--limeSoft)] cursor-pointer"
+                                >
+                                  Convert to job
+                                </button>
+                              )}
+                            </div>
                           )}
-                          {!qt.convertedJobId && qt.status !== 'DECLINED' && (
-                            <Button onClick={() => convertQuote(qt.id)}>
-                              <ArrowRightCircle className="w-3.5 h-3.5" />
-                              <span>Convert to Job</span>
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
-                <tfoot className="bg-[var(--soft)] border-t border-[var(--line)]">
-                  <tr>
-                    <td colSpan={5} className="px-4 py-2.5 font-bold text-[var(--head)]">
-                      {quotes.length} quotes
+                <tfoot>
+                  <tr className="bg-[var(--soft)]/60 font-bold text-[var(--head)]">
+                    <td colSpan={5}>Total</td>
+                    <td className="text-right num font-extrabold">
+                      {formatGBP(filteredQuotes.reduce((s, qt) => s + Number(qt.total || 0), 0))}
                     </td>
-                    <td className="px-4 py-2.5 text-right font-extrabold text-[var(--head)] num">
-                      {formatGBP(quotes.reduce((s, qt) => s + Number(qt.total || 0), 0))}
-                    </td>
-                    <td colSpan={2} />
+                    <td colSpan={3} />
                   </tr>
                 </tfoot>
               </table>
@@ -323,151 +1518,6 @@ export function QuotesPage() {
           )}
         </div>
       </div>
-
-      <Modal open={open} title="New Quote" onClose={() => setOpen(false)} maxWidth="max-w-xl">
-        <form onSubmit={createQuote} className="space-y-3 text-xs">
-          <div>
-            <label className="block font-semibold text-[var(--head)] mb-1">Quote Title</label>
-            <input
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-[var(--line)]"
-              placeholder="e.g. Fire Alarm Panel Replacement"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold text-[var(--head)] mb-1">Client</label>
-              <Dropdown
-                searchable
-                value={clientId}
-                placeholder="Select client..."
-                options={clients.map((c) => ({ value: String(c.id), label: c.name }))}
-                onChange={(val) => {
-                  setClientId(val);
-                  setSiteId('');
-                }}
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-[var(--head)] mb-1">Site</label>
-              <select
-                required
-                value={siteId}
-                onChange={(e) => setSiteId(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-[var(--line)] bg-white"
-              >
-                <option value="">Select site...</option>
-                {filteredSites.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold text-[var(--head)] mb-1">Category</label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-[var(--line)] bg-white"
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold text-[var(--head)] mb-1">Order no.</label>
-              <input
-                value={orderRef}
-                onChange={(e) => setOrderRef(e.target.value)}
-                placeholder="Client WO / PO ref"
-                className="w-full px-3 py-2 rounded-lg border border-[var(--line)]"
-              />
-            </div>
-          </div>
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="font-semibold text-[var(--head)]">Line Items</label>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setLines([...lines, { description: '', qty: 1, unitPrice: 0 }])}
-              >
-                + Add Line
-              </Button>
-            </div>
-            {lines.map((line, idx) => (
-              <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                <input
-                  required
-                  value={line.description}
-                  onChange={(e) => {
-                    const next = [...lines];
-                    next[idx].description = e.target.value;
-                    setLines(next);
-                  }}
-                  placeholder="Description"
-                  className="col-span-6 px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
-                />
-                <input
-                  type="number"
-                  min={1}
-                  value={line.qty}
-                  onChange={(e) => {
-                    const next = [...lines];
-                    next[idx].qty = Math.max(1, Number(e.target.value) || 1);
-                    setLines(next);
-                  }}
-                  className="col-span-2 px-2 py-1.5 rounded-lg border border-[var(--line)]"
-                />
-                <input
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  value={line.unitPrice}
-                  onChange={(e) => {
-                    const next = [...lines];
-                    next[idx].unitPrice = Number(e.target.value) || 0;
-                    setLines(next);
-                  }}
-                  className="col-span-3 px-2 py-1.5 rounded-lg border border-[var(--line)]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setLines(lines.filter((_, i) => i !== idx))}
-                  className="col-span-1 text-[var(--muted)] hover:text-[var(--redInk)]"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-          </div>
-          <div>
-            <label className="block font-semibold text-[var(--head)] mb-1">Notes</label>
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              rows={2}
-              className="w-full px-3 py-2 rounded-lg border border-[var(--line)]"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy}>
-              {busy ? 'Creating...' : 'Create Quote'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
     </Layout>
   );
 }

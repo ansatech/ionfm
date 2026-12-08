@@ -94,18 +94,37 @@ let keySeq = 0;
 const newKey = () => `n${Date.now()}_${keySeq++}`;
 
 /* ---------- component ---------- */
+export interface ScheduleModalJob {
+  id: number;
+  jobNumber: number | string;
+  name: string;
+  type: JobType;
+  category?: string;
+  priority: number;
+  targetAt?: string | null;
+  noTarget?: boolean;
+  ramsRequired?: boolean;
+  ramsSent?: boolean;
+  client: { name: string };
+  site: { name: string; address?: string | null; postcode?: string | null };
+  assignments?: { engineerId: number }[];
+  visits?: Job['visits'];
+}
+
 export function ScheduleJobModal({
   open,
   job,
   engineers,
   onClose,
   onBooked,
+  onConfirmPending,
 }: {
   open: boolean;
-  job: Job;
+  job: ScheduleModalJob;
   engineers: Engineer[];
   onClose: () => void;
   onBooked: (msg: string) => void;
+  onConfirmPending?: (visits: { engineerId: number; date: string; start: string; end: string }[]) => Promise<void> | void;
 }) {
   const [week, setWeek] = useState<Date>(() => weekStart(new Date()));
   const [engId, setEngId] = useState<number | null>(null);
@@ -378,6 +397,12 @@ export function ScheduleJobModal({
     setBusy(true);
     setErr('');
     try {
+      if (onConfirmPending) {
+        await onConfirmPending(pending.map((p) => ({ engineerId: p.engineerId, date: p.date, start: p.start, end: p.end })));
+        const names = [...new Set(pending.map((p) => engById.get(p.engineerId)?.name).filter(Boolean))];
+        onBooked(names.length ? `Booked ${names.join(' and ')}` : 'Schedule updated');
+        return;
+      }
       if (markRams) {
         await api(`/jobs/${job.id}`, { method: 'PATCH', body: JSON.stringify({ ramsSent: true }) });
       }
@@ -603,12 +628,12 @@ export function ScheduleJobModal({
               <div className="jc1">
                 <span className={`sjm-ttag ${typeCls(job.type)}`}>{TYPE_META[job.type]?.label || job.type}</span>
                 <b className="jcno num">{job.jobNumber}</b>
-                {job.category && <span className="jccat">{job.category}</span>}
+                {job.type !== 'QUOTE' && job.category && <span className="jccat">{job.category}</span>}
               </div>
               {job.type === 'QUOTE' && job.name && <span className="jcname">{job.name}</span>}
               <span className="jccl">{job.client.name}</span>
               {siteLine && <div className="jcaddr">{siteLine}</div>}
-              {job.type !== 'PROJECT' && job.targetAt && !job.noTarget && (
+              {job.type !== 'PROJECT' && job.type !== 'QUOTE' && job.targetAt && !job.noTarget && (
                 <div className="jc2">
                   {job.type !== 'SERVICE' && pri && <span className={`prb p${job.priority}`}>{pri.label}</span>}
                   <span className="jcdue">
@@ -816,7 +841,7 @@ export function ScheduleJobModal({
                                 <span className="cur">This job</span>
                               </div>
                               <span className={`dtty ${typeCls(job.type)}`}>
-                                {TYPE_META[job.type]?.label} · Job {job.jobNumber}
+                                {TYPE_META[job.type]?.label} · {job.type === 'QUOTE' ? job.jobNumber : `Job ${job.jobNumber}`}
                               </span>
                               {job.name && <span className="dtn">{job.name}</span>}
                               <span className="dts">{job.site.name}</span>
@@ -851,7 +876,7 @@ export function ScheduleJobModal({
                                 </span>
                               </div>
                               <span className={`dtty ${typeCls(job.type)}`}>
-                                {TYPE_META[job.type]?.label} · Job {job.jobNumber}
+                                {TYPE_META[job.type]?.label} · {job.type === 'QUOTE' ? job.jobNumber : `Job ${job.jobNumber}`}
                               </span>
                               <span className="dtn">{job.name}</span>
                               <span className="dlock">
