@@ -3,6 +3,7 @@ import { createBrowserRouter, Navigate } from 'react-router';
 import { AppShell } from '../components/layout/AppShell';
 import { LoginPage } from '../features/auth/LoginPage';
 import { RequireAuth } from '../features/auth/RequireAuth';
+import { JobPage } from '../features/jobs/job/JobPage';
 import { JobsPage } from '../features/jobs/JobsPage';
 import { ComingSoonPage } from '../features/placeholder/ComingSoonPage';
 import { DEFAULT_PATH, PAGES, type PageKey } from './navigation';
@@ -28,15 +29,7 @@ const innerRoutes = [
       />
     ),
   },
-  {
-    path: '/jobs/:jobNumber',
-    element: (
-      <ComingSoonPage
-        title="Job"
-        plan={['Job details, visits and schedule', 'Costs, materials and purchase orders', 'Documents, reports and invoicing']}
-      />
-    ),
-  },
+  { path: '/jobs/:jobNumber', element: <JobPage /> },
 ];
 
 export const router = createBrowserRouter([

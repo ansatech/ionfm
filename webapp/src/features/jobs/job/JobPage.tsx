@@ -1,0 +1,205 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { ApiError } from '../../../api/client';
+import { Icon } from '../../../components/ui/Icon';
+import { useToast } from '../../../components/ui/toastContext';
+import { useNow } from '../../../hooks/useNow';
+import { useJob, useUpdateJob } from './jobApi';
+import { draftChanges, draftFromJob, hasChanges, type JobDraft } from './jobDraft';
+import { JobActivityPanel } from './JobActivityPanel';
+import { JobHeader } from './JobHeader';
+import { JobVisitsCard } from './JobVisitsCard';
+import { JobWorksCard } from './JobWorksCard';
+import { openJobsStore, useOpenJobs } from './openJobsStore';
+import { WorkspaceTabs } from './WorkspaceTabs';
+
+type Tab = 'job' | 'costs' | 'po';
+
+export function JobPage() {
+  const { jobNumber: param } = useParams();
+  const jobNumber = Number(param);
+  const navigate = useNavigate();
+  const toast = useToast();
+  const now = useNow(30_000).getTime();
+  const { data: job, isPending, isError, error, refetch } = useJob(jobNumber);
+  const update = useUpdateJob();
+  const open = useOpenJobs().find((j) => j.jobNumber === jobNumber);
+  const [tab, setTab] = useState<Tab>('job');
+
+  // Opening a job adds it to the workspace tabs.
+  useEffect(() => {
+    if (job) openJobsStore.open({ jobNumber: job.jobNumber, type: job.type, name: job.name });
+  }, [job]);
+
+  const draft: JobDraft | undefined = job ? (open?.draft ?? draftFromJob(job)) : undefined;
+  const dirty = Boolean(job && draft && hasChanges(job, draft));
+
+  // Warn before leaving the site with unsaved edits.
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  if (!Number.isInteger(jobNumber) || jobNumber <= 0 || (isError && error instanceof ApiError && error.status === 404)) {
+    return <JobProblem title={`Job ${param} not found`} text="It may have been deleted, or the link is wrong." />;
+  }
+  if (isError) {
+    return (
+      <JobProblem title="Couldn't load the job" text={error.message}>
+        <button type="button" className="btn sm" onClick={() => refetch()}>
+          Try again
+        </button>
+      </JobProblem>
+    );
+  }
+  if (isPending || !job || !draft) {
+    return (
+      <>
+        <WorkspaceTabs activeJob={jobNumber} />
+        <section className="card">
+          <div className="empty" aria-busy="true">
+            <b>Loading job {jobNumber}…</b>
+          </div>
+        </section>
+      </>
+    );
+  }
+
+  const change = (patch: Partial<JobDraft>) => {
+    const next = { ...draft, ...patch };
+    openJobsStore.setDraft(job.jobNumber, hasChanges(job, next) ? next : undefined);
+  };
+
+  const closeTab = () => {
+    const left = openJobsStore.close(job.jobNumber);
+    const next = left.at(-1);
+    navigate(next ? `/jobs/${next.jobNumber}` : '/jobs');
+  };
+
+  const save = (finish: boolean) => {
+    const patch = draftChanges(job, draft);
+    if (!Object.keys(patch).length) {
+      if (finish) closeTab();
+      else toast('No changes to save');
+      return;
+    }
+    update.mutate(
+      { id: job.id, patch },
+      {
+        onSuccess: () => {
+          openJobsStore.setDraft(job.jobNumber, undefined);
+          if (finish) {
+            toast(`Job ${job.jobNumber} saved`);
+            closeTab();
+          } else toast('Changes saved');
+        },
+        onError: (err) => toast(`Couldn't save: ${err.message}`, { warn: true }),
+      },
+    );
+  };
+
+  const cancel = () => {
+    toast(dirty ? `Job ${job.jobNumber} closed without saving` : `Job ${job.jobNumber} closed`);
+    closeTab();
+  };
+
+  const actions = (
+    <>
+      <button type="button" className="btn" onClick={cancel} disabled={update.isPending}>
+        Cancel
+      </button>
+      <button
+        type="button"
+        className={dirty ? 'btn jsave dirty' : 'btn jsave'}
+        onClick={() => save(false)}
+        disabled={update.isPending}
+      >
+        <Icon name="check" />
+        Save
+      </button>
+      <button type="button" className="btn go" onClick={() => save(true)} disabled={update.isPending}>
+        Save and finish
+      </button>
+    </>
+  );
+
+  const tabButton = (key: Tab, icon: 'jobs' | 'inv' | 'po', label: string, extra?: string) => (
+    <button type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'on' : undefined} onClick={() => setTab(key)}>
+      <Icon name={icon} />
+      {label}
+      {extra && <span className="c">{extra}</span>}
+    </button>
+  );
+
+  return (
+    <>
+      <WorkspaceTabs activeJob={job.jobNumber} actions={actions} />
+      <section className="jph card">
+        <JobHeader job={job} draft={draft} change={change} now={now} />
+        <nav className="jtabs jnav" role="tablist">
+          {tabButton('job', 'jobs', 'Job')}
+          {tabButton('costs', 'inv', 'Costs')}
+          {tabButton('po', 'po', 'Purchase orders')}
+        </nav>
+      </section>
+      <div className="jlay">
+        <div className="jmain">
+          {tab === 'job' ? (
+            <>
+              <JobWorksCard draft={draft} change={change} />
+              <JobVisitsCard visits={job.visits} />
+            </>
+          ) : (
+            <NotPortedCard
+              title={tab === 'costs' ? 'Costs' : 'Purchase orders'}
+              text={
+                tab === 'costs'
+                  ? 'Labour, materials and charges, margin, and raising the invoice are being moved over next.'
+                  : 'Raising, sending and receiving purchase orders for this job are being moved over next.'
+              }
+            />
+          )}
+        </div>
+        <aside className="jside2">
+          <JobActivityPanel jobId={job.id} activities={job.activities} />
+        </aside>
+      </div>
+    </>
+  );
+}
+
+function NotPortedCard({ title, text }: { title: string; text: string }) {
+  return (
+    <section className="card">
+      <div className="ph">
+        <span className="stepchip">
+          <Icon name="clock" />
+          Not ported yet
+        </span>
+        <h2>{title}</h2>
+        <p>{text}</p>
+      </div>
+    </section>
+  );
+}
+
+function JobProblem({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
+  return (
+    <>
+      <WorkspaceTabs />
+      <section className="card">
+        <div className="empty" role="alert">
+          <b>{title}</b>
+          <p>{text}</p>
+          {children ?? (
+            <Link className="btn sm" to="/jobs">
+              Back to jobs
+            </Link>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}

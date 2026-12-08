@@ -1,0 +1,90 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '../../../api/client';
+import { jobKeys } from '../jobsApi';
+import type { JobEngineer, JobListItem } from '../types';
+
+/** A visit as returned inside GET /api/jobs/:id. */
+export type JobVisitDetail = {
+  id: number;
+  engineerId: number;
+  engineer: JobEngineer & { isSubcontractor: boolean };
+  /** YYYY-MM-DD */
+  date: string;
+  startTime: string;
+  endTime: string;
+  outcome: string;
+  isReturn: boolean;
+  arrivedAt: string | null;
+  leftAt: string | null;
+  workCarriedOut: string | null;
+};
+
+export type JobActivity = {
+  id: number;
+  actorName: string;
+  kind: string;
+  message: string;
+  createdAt: string;
+};
+
+/** GET /api/jobs/:idOrNumber (JobsRepository.findByIdOrNumber). Fields used so far. */
+export type JobDetail = Omit<JobListItem, 'visits'> & {
+  returnVisitDesc: string | null;
+  extraWorksBy: string | null;
+  officeNotesForEngineer: string | null;
+  engineerNoteImportant: boolean;
+  internalNotes: string | null;
+  visits: JobVisitDetail[];
+  activities: JobActivity[];
+};
+
+/** Fields PATCH /api/jobs/:id accepts that the job page edits. */
+export type JobPatch = Partial<{
+  status: JobDetail['status'];
+  subStatus: string | null;
+  priority: number;
+  targetAt: string | null;
+  noTarget: boolean;
+  orderRef: string | null;
+  description: string | null;
+  ramsRequired: boolean;
+  ramsSent: boolean;
+  returnVisit: boolean;
+  returnVisitDesc: string | null;
+  extraWorks: boolean;
+  extraWorksDesc: string | null;
+  extraWorksBy: string | null;
+  officeNotesForEngineer: string | null;
+  engineerNoteImportant: boolean;
+  internalNotes: string | null;
+}>;
+
+export const jobDetailKey = (jobNumber: number) => [...jobKeys.all, 'detail', jobNumber] as const;
+
+/** Looks a job up by its job number (the API also accepts the internal id). */
+export function useJob(jobNumber: number) {
+  return useQuery({
+    queryKey: jobDetailKey(jobNumber),
+    queryFn: ({ signal }) => api.get<JobDetail>(`/jobs/${jobNumber}`, undefined, signal),
+    enabled: Number.isInteger(jobNumber) && jobNumber > 0,
+  });
+}
+
+export function useUpdateJob() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: number; patch: JobPatch }) => api.patch<JobDetail>(`/jobs/${id}`, patch),
+    // The API returns the updated job; use it straight away so the page doesn't show old values while refetching.
+    onSuccess: (saved) => qc.setQueryData(jobDetailKey(saved.jobNumber), saved),
+    onSettled: () => qc.invalidateQueries({ queryKey: jobKeys.all }),
+  });
+}
+
+export function useAddJobNote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, message }: { id: number; message: string }) =>
+      api.post<JobActivity>(`/jobs/${id}/activities`, { message }),
+    onSettled: () => qc.invalidateQueries({ queryKey: jobKeys.all }),
+  });
+}

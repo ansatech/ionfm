@@ -3,6 +3,7 @@
 /* Sidebar entries are links (so they can open in a new tab), styled like the prototype's buttons. */
 .nav a,
 #navFly a,
+.wst a.wt,
 .top a.btn,
 .ph a.btn {
   text-decoration: none;
@@ -11,4 +12,20 @@
 /* Sign-out link inside the user pill. */
 .me .linkb {
   margin-left: 4px;
+}
+
+/* Native date and time inputs inside the job header's target field (the prototype used custom pickers). */
+.dtone .jpdate,
+.dtone .jptime {
+  height: 32px;
+  border: 0;
+  background: transparent;
+  padding: 0 4px;
+  width: auto;
+  font-weight: 700;
+  color: var(--head);
+}
+.dtone .jpdate:focus,
+.dtone .jptime:focus {
+  box-shadow: none;
 }

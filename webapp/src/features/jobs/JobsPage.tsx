@@ -6,6 +6,7 @@ import { useNow } from '../../hooks/useNow';
 import type { JobStatus } from '../../types/api';
 import { AttentionStrip, BulkBar, FiltersBar, StatusTabs } from './components/JobsControls';
 import { JobsTable, type RowClick } from './components/JobsTable';
+import { WorkspaceTabs } from './job/WorkspaceTabs';
 import { exportJobs } from './jobExport';
 import { STATUS_BY_KEY } from './jobMeta';
 import { ATTENTION, filterJobs, statusCounts, type AttnKey, type SortKey } from './jobList';
@@ -126,6 +127,7 @@ export function JobsPage() {
 
   return (
     <>
+      <WorkspaceTabs />
       <Topbar title="Jobs" />
       <AttentionStrip
         counts={attnCounts}
