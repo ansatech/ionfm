@@ -186,7 +186,9 @@ const PLACE = {
  clients:['Clients & sites','Page 10 in the build order.',['Invoice rules per client: refs, invoice email, CIS','Sites with access notes and hours']]
 };
 
-const S = {page:'jobs',tab:'all',sub:'',lastSel:null,type:'all',client:'',eng:'',q:'',attn:'',sort:'no',dir:-1,sel:new Set()};
+const VALID_SLUGS = new Set(['dashboard','inbox','jobs','jreports','schedule','quotes','assets','forms','pos','suppliers','stock','invoices','reports','engineers','subs','tracker','clients','sites']);
+const initialSlug = (typeof window !== 'undefined' ? window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0] : '');
+const S = {page: VALID_SLUGS.has(initialSlug) ? initialSlug : 'jobs',tab:'all',sub:'',lastSel:null,type:'all',client:'',eng:'',q:'',attn:'',sort:'no',dir:-1,sel:new Set()};
 
 /* time helpers */
 const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -443,7 +445,7 @@ function toast(msg,warn){const t=document.getElementById('toast');t.innerHTML=wa
 document.addEventListener('click',e=>{
   const t=e.target;
   if(menuEl&&!menuEl.contains(t)&&!t.closest('#bAssign,#bStatus,[data-stmenu],[data-tabsub]'))closeMenu();
-  const nav=t.closest('[data-nav]');if(nav){S.page=nav.dataset.nav;S.asset=null;S.rpFrom=null;if(S.rp&&nav.dataset.nav==='jreports')S.rp.sel=null;S.sel.clear();render();window.scrollTo(0,0);return;}
+  const nav=t.closest('[data-nav]');if(nav){const slug=nav.dataset.nav;S.page=slug;S.asset=null;S.rpFrom=null;if(S.rp&&slug==='jreports')S.rp.sel=null;S.sel.clear();if(window.location.pathname!=='/'+slug){window.history.pushState({page:slug},'','/'+slug);}render();window.scrollTo(0,0);return;}
   if(t.closest('#newJob')){openNewJob();return;}
   if(t.closest('#bell')){openNotif();return;}
   if(t.closest('#scrim,#nClose,#mClose,#mCancel')){closeAll();return;}
@@ -8182,6 +8184,27 @@ window.__ionBackendBridge = {
           });
         });
       }
+      if (Array.isArray(payload.purchaseOrders)) {
+        payload.purchaseOrders.forEach(po => {
+          const item = {
+            no: po.poNumber || `PO-${po.id}`,
+            sup: po.supplier || '',
+            type: po.deliveryType || 'Collection',
+            status: po.status || 'Raised',
+            by: po.raisedBy || 'Office',
+            d: po.createdAt ? new Date(po.createdAt) : new Date(),
+            notes: po.notes || '',
+            items: (po.lines || []).map(l => ({ d: l.description, code: l.code || '', qty: l.qty || 1, cost: l.unitCost || 0 })),
+          };
+          const jobMatch = po.jobId && JOBS.find(j => j.id === po.jobId);
+          if (jobMatch) {
+            jx(jobMatch).pos.push(item);
+          } else {
+            item.gen = 'General';
+            GENPO.push(item);
+          }
+        });
+      }
       if (Array.isArray(payload.assets)) {
         Object.keys(ASSETS).forEach(k => delete ASSETS[k]);
         payload.assets.forEach(a => {
@@ -8234,8 +8257,28 @@ window.addEventListener('click', e => {
   if (__backendLogout) __backendLogout();
 }, true);
 
+window.addEventListener('popstate', () => {
+  const slug = window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0];
+  if (VALID_SLUGS.has(slug) && S.page !== slug) {
+    S.page = slug;
+    S.asset = null;
+    S.rec = null;
+    render();
+  }
+});
+
 JOBS.forEach(j=>jx(j));render();
-pstLoad().then(ok=>{if(__backendHydrated)return;try{seedProj3();certRefresh();}catch(e){}if(ok){try{JOBS.forEach(j=>jx(j));render();}catch(e){}}pstReady=true;});
+pstLoad().then(ok=>{if(__backendHydrated)return;try{seedProj3();certRefresh();}catch(e){}if(ok){try{window.addEventListener('popstate', () => {
+  const slug = window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0];
+  if (VALID_SLUGS.has(slug) && S.page !== slug) {
+    S.page = slug;
+    S.asset = null;
+    S.rec = null;
+    render();
+  }
+});
+
+JOBS.forEach(j=>jx(j));render();}catch(e){}}pstReady=true;});
 
 }
 
