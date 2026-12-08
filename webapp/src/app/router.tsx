@@ -6,6 +6,8 @@ import { RequireAuth } from '../features/auth/RequireAuth';
 import { JobPage } from '../features/jobs/job/JobPage';
 import { JobsPage } from '../features/jobs/JobsPage';
 import { NewJobPage } from '../features/jobs/new/NewJobPage';
+import { ClientPage } from '../features/clients/ClientPage';
+import { ClientsPage } from '../features/clients/ClientsPage';
 import { ComingSoonPage } from '../features/placeholder/ComingSoonPage';
 import { SchedulePage } from '../features/schedule/SchedulePage';
 import { DEFAULT_PATH, PAGES, type PageKey } from './navigation';
@@ -14,6 +16,7 @@ import { DEFAULT_PATH, PAGES, type PageKey } from './navigation';
 const PORTED: Partial<Record<PageKey, ReactNode>> = {
   jobs: <JobsPage />,
   schedule: <SchedulePage />,
+  clients: <ClientsPage />,
 };
 
 const pageRoutes = (Object.keys(PAGES) as PageKey[]).map((key) => ({
@@ -25,6 +28,7 @@ const pageRoutes = (Object.keys(PAGES) as PageKey[]).map((key) => ({
 const innerRoutes = [
   { path: '/jobs/new', element: <NewJobPage /> },
   { path: '/jobs/:jobNumber', element: <JobPage /> },
+  { path: '/clients/:clientId', element: <ClientPage /> },
 ];
 
 export const router = createBrowserRouter([

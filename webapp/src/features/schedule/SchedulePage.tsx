@@ -74,7 +74,8 @@ export function SchedulePage() {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(params.get('day') ?? '') ? params.get('day')! : today;
   const subs = params.get('subs') === '1';
   const set = (patch: Record<string, string | null>) => {
-    const next = new URLSearchParams(params);
+    // From the address bar, not `params`: a change made just before may not have re-rendered yet.
+    const next = new URLSearchParams(window.location.search);
     for (const [k, v] of Object.entries(patch)) {
       if (v === null) next.delete(k);
       else next.set(k, v);
