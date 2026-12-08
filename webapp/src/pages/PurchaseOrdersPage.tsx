@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Download, Plus } from 'lucide-react';
+import { Check, Download, Eye, FileText, Plus, Smartphone, X } from 'lucide-react';
 import { Layout } from '../components/Layout';
-import { AlertBanner, Button, Dropdown, EmptyState, Modal, SearchInput } from '../components/ui';
+import { AlertBanner, Avatar, Button, Dropdown, EmptyState, Modal, SearchInput } from '../components/ui';
 import { api } from '../lib/api';
-import { formatDateShort, formatGBP } from '../lib/constants';
+import { formatGBP, JobType, TYPE_META } from '../lib/constants';
 import { exportToCsv } from '../lib/csv';
 
 interface PoLineRow {
@@ -14,6 +14,14 @@ interface PoLineRow {
   qty: number;
   receivedQty: number;
   unitCost: number;
+}
+
+interface SupplierInvSummary {
+  id: number;
+  invoiceNumber: string;
+  totalAmount?: number;
+  total?: number;
+  status: string;
 }
 
 interface PoRow {
@@ -30,7 +38,15 @@ interface PoRow {
   queryReason?: string | null;
   createdAt: string;
   lines?: PoLineRow[];
-  job: { id: number; jobNumber: number; name: string; client: { name: string }; site: { name: string } };
+  supplierInvoices?: SupplierInvSummary[];
+  job?: {
+    id: number;
+    jobNumber: number;
+    name: string;
+    type?: JobType;
+    client?: { name: string };
+    site?: { name: string; postcode?: string | null };
+  } | null;
 }
 
 interface SupplierInvRow {
@@ -40,6 +56,7 @@ interface SupplierInvRow {
   netAmount: number;
   vatAmount: number;
   totalAmount: number;
+  total?: number;
   status: string;
   queryNote?: string | null;
   issuedAt: string;
@@ -47,18 +64,77 @@ interface SupplierInvRow {
   job?: { id: number; jobNumber: number; name: string } | null;
 }
 
-const PO_TABS = ['ALL', 'RAISED', 'APPROVED', 'ORDERED', 'PARTIAL', 'RECEIVED', 'IN_QUERY', 'INVOICED'] as const;
+interface JobOpt {
+  id: number;
+  jobNumber: number;
+  name: string;
+  client: { name: string };
+}
+
+type PoTabKey = 'ALL' | 'APPROVED' | 'PARTIAL' | 'RECEIVED' | 'IN_QUERY' | 'CANCELLED';
+type SortKey = 'no' | 'sup' | 'job' | 'meth' | 'date' | 'net' | 'status';
+
+const PO_TABS: { key: PoTabKey; label: string; dot?: string }[] = [
+  { key: 'ALL', label: 'All' },
+  { key: 'APPROVED', label: 'Approved', dot: '#3D7CC0' },
+  { key: 'PARTIAL', label: 'Partially received', dot: '#7A62C2' },
+  { key: 'RECEIVED', label: 'Received', dot: '#2E9A5B' },
+  { key: 'IN_QUERY', label: 'In query', dot: '#D64545' },
+  { key: 'CANCELLED', label: 'Cancelled', dot: '#9AA19A' },
+];
+
+const PO_STATUS_STYLE: Record<string, { label: string; dot: string; bg: string; ink: string }> = {
+  RAISED: { label: 'Approved', dot: '#3D7CC0', bg: '#E3EEF8', ink: '#24527F' },
+  APPROVED: { label: 'Approved', dot: '#3D7CC0', bg: '#E3EEF8', ink: '#24527F' },
+  ORDERED: { label: 'Sent to supplier', dot: '#3D7CC0', bg: '#E3EEF8', ink: '#24527F' },
+  PARTIAL: { label: 'Partially received', dot: '#7A62C2', bg: '#F0EBFA', ink: '#5A4596' },
+  RECEIVED: { label: 'Received', dot: '#2E9A5B', bg: '#E3F4EA', ink: '#1C6B3D' },
+  IN_QUERY: { label: 'In query', dot: '#D64545', bg: '#FCEBEA', ink: '#A92F2F' },
+  CANCELLED: { label: 'Cancelled', dot: '#9AA19A', bg: '#EFF0EE', ink: '#4C514B' },
+  INVOICED: { label: 'Received', dot: '#2E9A5B', bg: '#E3F4EA', ink: '#1C6B3D' },
+};
+
+function dmyShort(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yy = String(d.getFullYear()).slice(-2);
+  return `${dd}/${mm}/${yy}`;
+}
+
+function normPoTab(status: string): PoTabKey {
+  if (status === 'RAISED' || status === 'APPROVED' || status === 'ORDERED') return 'APPROVED';
+  if (status === 'PARTIAL') return 'PARTIAL';
+  if (status === 'RECEIVED' || status === 'INVOICED') return 'RECEIVED';
+  if (status === 'IN_QUERY') return 'IN_QUERY';
+  if (status === 'CANCELLED') return 'CANCELLED';
+  return 'APPROVED';
+}
 
 export function PurchaseOrdersPage() {
   const [view, setView] = useState<'pos' | 'sinv'>('pos');
   const [pos, setPos] = useState<PoRow[]>([]);
   const [sinvs, setSinvs] = useState<SupplierInvRow[]>([]);
-  const [status, setStatus] = useState('ALL');
+  const [jobsList, setJobsList] = useState<JobOpt[]>([]);
+
+  const [tab, setTab] = useState<PoTabKey>('ALL');
+  const [staffFilter, setStaffFilter] = useState('');
+  const [methFilter, setMethFilter] = useState('');
+  const [supFilter, setSupFilter] = useState('');
   const [q, setQ] = useState('');
+  const [sort, setSort] = useState<SortKey>('date');
+  const [dir, setDir] = useState<1 | -1>(-1);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // Supplier invoice tab
+  const [sinvTab, setSinvTab] = useState<'ALL' | 'TO_CHECK' | 'MATCHED' | 'PAID' | 'QUERY'>('ALL');
+  const [sinvQ, setSinvQ] = useState('');
+
   // Modals
+  const [previewPo, setPreviewPo] = useState<PoRow | null>(null);
   const [recvPo, setRecvPo] = useState<PoRow | null>(null);
   const [recvQtys, setRecvQtys] = useState<Record<number, number>>({});
   const [queryPo, setQueryPo] = useState<PoRow | null>(null);
@@ -70,12 +146,17 @@ export function PurchaseOrdersPage() {
   const [invNum, setInvNum] = useState('');
   const [invNet, setInvNet] = useState('0');
 
+  const [raiseModal, setRaiseModal] = useState(false);
+  const [raiseJobId, setRaiseJobId] = useState('');
+  const [raiseSupplier, setRaiseSupplier] = useState('CEF Liverpool');
+  const [raiseDelivery, setRaiseDelivery] = useState('Delivery');
+  const [raiseDesc, setRaiseDesc] = useState('');
+  const [raiseQty, setRaiseQty] = useState('1');
+  const [raiseUnitCost, setRaiseUnitCost] = useState('');
+
   async function load() {
-    const qs = new URLSearchParams();
-    if (status !== 'ALL') qs.set('status', status);
-    if (q.trim()) qs.set('q', q.trim());
     const [poRes, siRes] = await Promise.all([
-      api<{ items: PoRow[] }>(`/purchase-orders?${qs.toString()}`),
+      api<{ items: PoRow[] }>('/purchase-orders'),
       api<SupplierInvRow[]>('/purchase-orders/supplier-invoices').catch(() => []),
     ]);
     setPos(poRes.items || []);
@@ -84,7 +165,120 @@ export function PurchaseOrdersPage() {
 
   useEffect(() => {
     load();
-  }, [status]);
+    api<{ items: JobOpt[] }>('/jobs?limit=100')
+      .then((r) => setJobsList(r.items || []))
+      .catch(() => {});
+  }, []);
+
+  const staffOptions = useMemo(() => {
+    const set = new Set<string>();
+    pos.forEach((p) => {
+      if (p.raisedBy) set.add(p.raisedBy);
+    });
+    return [
+      { value: '', label: 'All staff' },
+      ...Array.from(set)
+        .sort()
+        .map((s) => ({ value: s, label: s })),
+    ];
+  }, [pos]);
+
+  const supplierOptions = useMemo(() => {
+    const set = new Set<string>();
+    pos.forEach((p) => {
+      if (p.supplier) set.add(p.supplier);
+    });
+    return [
+      { value: '', label: 'All suppliers' },
+      ...Array.from(set)
+        .sort()
+        .map((s) => ({ value: s, label: s })),
+    ];
+  }, [pos]);
+
+  const base = useMemo(() => {
+    const query = q.trim().toLowerCase();
+    return pos.filter((p) => {
+      if (staffFilter && p.raisedBy !== staffFilter) return false;
+      if (methFilter && (p.deliveryType || 'Delivery') !== methFilter) return false;
+      if (supFilter && p.supplier !== supFilter) return false;
+      if (query) {
+        const hay = `${p.poNumber} ${p.supplier} ${p.description} ${p.raisedBy} ${p.job?.jobNumber || ''} ${p.job?.name || ''} ${p.job?.client?.name || ''} ${p.job?.site?.name || ''}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+  }, [pos, staffFilter, methFilter, supFilter, q]);
+
+  const list = useMemo(() => {
+    const filtered = tab === 'ALL' ? base : base.filter((p) => normPoTab(p.status) === tab);
+    return [...filtered].sort((a, b) => {
+      let va: string | number = 0;
+      let vb: string | number = 0;
+      switch (sort) {
+        case 'no':
+          va = Number(a.poNumber.replace(/\D/g, '')) || 0;
+          vb = Number(b.poNumber.replace(/\D/g, '')) || 0;
+          break;
+        case 'sup':
+          va = a.supplier;
+          vb = b.supplier;
+          break;
+        case 'job':
+          va = a.job?.jobNumber || 0;
+          vb = b.job?.jobNumber || 0;
+          break;
+        case 'meth':
+          va = a.deliveryType || 'Delivery';
+          vb = b.deliveryType || 'Delivery';
+          break;
+        case 'net':
+          va = a.total;
+          vb = b.total;
+          break;
+        case 'status':
+          va = a.status;
+          vb = b.status;
+          break;
+        case 'date':
+        default:
+          va = new Date(a.createdAt).getTime();
+          vb = new Date(b.createdAt).getTime();
+          break;
+      }
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+      return String(va).localeCompare(String(vb)) * dir;
+    });
+  }, [base, tab, sort, dir]);
+
+  const kpi = useMemo(() => {
+    const awaitingDelivery = pos.filter((p) =>
+      ['RAISED', 'APPROVED', 'ORDERED', 'PARTIAL'].includes(p.status),
+    );
+    const noInvoiceYet = pos.filter(
+      (p) =>
+        ['RECEIVED', 'PARTIAL'].includes(p.status) &&
+        (!p.supplierInvoices || p.supplierInvoices.length === 0),
+    );
+    const invToAction = sinvs.filter((s) =>
+      ['TO_CHECK', 'QUERY', 'To check', 'Query'].includes(s.status),
+    );
+    const onOrderNet = awaitingDelivery.reduce((s, p) => s + Number(p.total || 0), 0);
+    return {
+      awaitingCount: awaitingDelivery.length,
+      noInvCount: noInvoiceYet.length,
+      actionCount: invToAction.length + noInvoiceYet.length,
+      onOrderNet,
+    };
+  }, [pos, sinvs]);
+
+  function toggleSort(next: SortKey) {
+    if (sort === next) setDir((d) => (d === 1 ? -1 : 1));
+    else {
+      setSort(next);
+      setDir(1);
+    }
+  }
 
   async function submitReceive(e: React.FormEvent) {
     e.preventDefault();
@@ -133,288 +327,781 @@ export function PurchaseOrdersPage() {
     load();
   }
 
+  async function submitRaisePo(e: React.FormEvent) {
+    e.preventDefault();
+    if (!raiseJobId) return;
+    const qty = Number(raiseQty) || 1;
+    const unitCost = Number(raiseUnitCost) || 0;
+    await api(`/jobs/${raiseJobId}/purchase-orders`, {
+      method: 'POST',
+      body: JSON.stringify({
+        supplier: raiseSupplier.trim(),
+        deliveryType: raiseDelivery,
+        description: raiseDesc.trim(),
+        qty,
+        unitPrice: unitCost,
+        lines: [{ description: raiseDesc.trim(), qty, unitCost }],
+      }),
+    });
+    setRaiseModal(false);
+    setRaiseDesc('');
+    setRaiseUnitCost('');
+    setBanner({ type: 'ok', text: 'Purchase order raised' });
+    load();
+  }
+
+  function exportCsv() {
+    const rows = selected.size > 0 ? list.filter((p) => selected.has(p.id)) : list;
+    exportToCsv(
+      `ionfm-pos-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['PO #', 'Supplier', 'Job #', 'Description', 'Method', 'Raised By', 'Date', 'Net GBP', 'Status'],
+      rows.map((p) => [
+        p.poNumber,
+        p.supplier,
+        p.job ? `#${p.job.jobNumber}` : '',
+        p.description,
+        p.deliveryType || 'Delivery',
+        p.raisedBy,
+        dmyShort(p.createdAt),
+        p.total.toFixed(2),
+        p.status,
+      ]),
+    );
+  }
+
+  const filteredSinvs = useMemo(() => {
+    const query = sinvQ.trim().toLowerCase();
+    return sinvs.filter((si) => {
+      if (sinvTab === 'TO_CHECK' && !['TO_CHECK', 'To check'].includes(si.status)) return false;
+      if (sinvTab === 'MATCHED' && !['MATCHED', 'Approved'].includes(si.status)) return false;
+      if (sinvTab === 'PAID' && !['PAID', 'Paid'].includes(si.status)) return false;
+      if (sinvTab === 'QUERY' && !['QUERY', 'Query'].includes(si.status)) return false;
+      if (query) {
+        const hay = `${si.invoiceNumber} ${si.supplierName} ${si.po?.poNumber || ''} ${si.job?.jobNumber || ''}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+  }, [sinvs, sinvTab, sinvQ]);
+
+  const activeNetTotal = list
+    .filter((p) => p.status !== 'CANCELLED')
+    .reduce((s, p) => s + Number(p.total || 0), 0);
+
   return (
-    <Layout title="Purchase Orders">
+    <Layout title="Purchase orders">
       <div className="space-y-4">
         {banner && <AlertBanner type={banner.type} text={banner.text} />}
 
-        <section className="attn">
-          <div className="att cursor-default">
-            <span className="bar" />
-            <span className="n num">{pos.filter((p) => ['RAISED', 'ORDERED', 'PARTIAL'].includes(p.status)).length}</span>
+        {/* Top KPI Strip */}
+        <section className="attn" aria-label="Purchase orders to check">
+          <button
+            type="button"
+            onClick={() => {
+              setView('pos');
+              setTab(tab === 'APPROVED' ? 'ALL' : 'APPROVED');
+            }}
+            className={`att amber ${view === 'pos' && tab === 'APPROVED' ? 'on' : ''}`}
+          >
+            <span className="n num">{kpi.awaitingCount}</span>
             <span className="l">
-              Open POs
-              <small>Awaiting delivery</small>
+              Awaiting delivery
+              <small>Not all received</small>
             </span>
-          </div>
-          <div className="att amber cursor-default">
-            <span className="bar" />
-            <span className="n num">{pos.filter((p) => p.status === 'IN_QUERY').length}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setView('pos');
+              setTab(tab === 'RECEIVED' ? 'ALL' : 'RECEIVED');
+            }}
+            className={`att ${view === 'pos' && tab === 'RECEIVED' ? 'on' : ''}`}
+          >
+            <span className="n num">{kpi.noInvCount}</span>
             <span className="l">
-              In query
-              <small>Waiting on supplier</small>
+              No invoice yet
+              <small>Received, chase it</small>
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setView('sinv')}
+            className={`att ${view === 'sinv' ? 'on' : ''}`}
+          >
+            <span className="n num">{kpi.actionCount}</span>
+            <span className="l">
+              Invoices to action
+              <small>To check or in query</small>
+            </span>
+          </button>
+
+          <div className="lpstat">
+            <small>On order</small>
+            <b className="num">{formatGBP(kpi.onOrderNet)}</b>
           </div>
+
           <div className="ml-auto flex items-center gap-2">
-            <Button onClick={() => setInvModal(true)} className="h-12 px-[22px]">
-              <Plus className="w-4 h-4" /> Log supplier invoice
+            <Button variant="secondary" onClick={() => setInvModal(true)} className="h-11 px-4">
+              <FileText className="w-4 h-4" /> Log supplier invoice
+            </Button>
+            <Button onClick={() => setRaiseModal(true)} className="h-11 px-5">
+              <Plus className="w-4 h-4" /> Raise PO
             </Button>
           </div>
         </section>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="seg">
-            <button
-              type="button"
-              onClick={() => setView('pos')}
-              className={view === 'pos' ? 'on' : ''}
-            >
-              Purchase orders ({pos.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setView('sinv')}
-              className={view === 'sinv' ? 'on' : ''}
-            >
-              Supplier invoices ({sinvs.length})
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <SearchInput value={q} onChange={setQ} placeholder="Search PO#, supplier, job..." />
-            <Button variant="secondary" onClick={load}>
-              Search
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                const list = selected.size > 0 ? pos.filter((p) => selected.has(p.id)) : pos;
-                exportToCsv(
-                  `ionfm-pos-${new Date().toISOString().slice(0, 10)}.csv`,
-                  ['PO #', 'Job #', 'Supplier', 'Description', 'Status', 'Total GBP'],
-                  list.map((p) => [p.poNumber, `#${p.job.jobNumber}`, p.supplier, p.description, p.status, p.total.toFixed(2)]),
-                );
-              }}
-            >
-              <Download className="w-3.5 h-3.5" /> Export
-            </Button>
-          </div>
-        </div>
-
+        {/* Main Card */}
         {view === 'pos' ? (
-          <section className="ion-card overflow-hidden">
+          <section className="ion-card overflow-visible">
+            {/* Status Tabs */}
             <div className="ion-tabs">
-              {PO_TABS.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setStatus(s)}
-                  className={`ion-tab ${status === s ? 'on' : ''}`}
-                >
-                  {s.replace('_', ' ')}
-                </button>
-              ))}
+              {PO_TABS.map((t) => {
+                const count =
+                  t.key === 'ALL' ? base.length : base.filter((p) => normPoTab(p.status) === t.key).length;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setTab(t.key)}
+                    className={`ion-tab ${tab === t.key ? 'on' : ''}`}
+                  >
+                    {t.dot && (
+                      <span
+                        className="inline-block w-1.5 h-1.5 rounded-full mr-1.5"
+                        style={{ backgroundColor: t.dot }}
+                      />
+                    )}
+                    {t.label} <span className="num text-[11px] font-bold opacity-75 ml-1">{count}</span>
+                  </button>
+                );
+              })}
             </div>
 
-            <div className="overflow-x-auto">
-              {pos.length === 0 ? (
-                <EmptyState message="No purchase orders match filter" />
-              ) : (
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[var(--soft)] text-[var(--muted)] border-b border-[var(--line2)]">
-                    <tr>
-                      <th className="px-3 py-2.5 w-8">
-                        <input
-                          type="checkbox"
-                          checked={selected.size === pos.length && pos.length > 0}
-                          onChange={() =>
-                            setSelected(selected.size === pos.length ? new Set() : new Set(pos.map((p) => p.id)))
-                          }
-                          className="accent-[var(--lime)]"
-                        />
-                      </th>
-                      <th className="px-3 py-2.5">PO #</th>
-                      <th className="px-3 py-2.5">Job & Site</th>
-                      <th className="px-3 py-2.5">Supplier & Items</th>
-                      <th className="px-3 py-2.5">Status</th>
-                      <th className="px-3 py-2.5 text-right">Total</th>
-                      <th className="px-3 py-2.5 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--line2)]">
-                    {pos.map((po) => (
-                      <tr key={po.id} className="hover:bg-[var(--soft)]/60">
-                        <td className="px-3 py-2.5">
+            {/* Filter Row */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-[var(--line2)]">
+              <div className="flex items-center gap-2.5">
+                <div className="seg" role="group" aria-label="What to list">
+                  <button type="button" className="on" onClick={() => setView('pos')}>
+                    Orders <span className="segc num">{pos.length}</span>
+                  </button>
+                  <button type="button" onClick={() => setView('sinv')}>
+                    Supplier invoices <span className="segc num">{sinvs.length}</span>
+                  </button>
+                </div>
+
+                {(staffFilter || methFilter || supFilter || q) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStaffFilter('');
+                      setMethFilter('');
+                      setSupFilter('');
+                      setQ('');
+                    }}
+                    className="text-xs font-semibold text-[var(--limeInk)] hover:underline cursor-pointer"
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Dropdown
+                  value={staffFilter}
+                  options={staffOptions}
+                  onChange={setStaffFilter}
+                  className="w-[140px]"
+                />
+                <Dropdown
+                  value={methFilter}
+                  options={[
+                    { value: '', label: 'All methods' },
+                    { value: 'Delivery', label: 'Delivery' },
+                    { value: 'Collection', label: 'Collection' },
+                  ]}
+                  onChange={setMethFilter}
+                  className="w-[140px]"
+                />
+                <Dropdown
+                  value={supFilter}
+                  options={supplierOptions}
+                  onChange={setSupFilter}
+                  searchable
+                  className="w-[155px]"
+                />
+                <SearchInput value={q} onChange={setQ} placeholder="Search purchase orders" className="w-[210px]" />
+                <Button variant="secondary" onClick={exportCsv}>
+                  <Download className="w-3.5 h-3.5" /> Export
+                </Button>
+              </div>
+            </div>
+
+            {list.length === 0 ? (
+              <div className="p-8">
+                <EmptyState
+                  message={
+                    pos.length
+                      ? 'No purchase orders match these filters'
+                      : 'No purchase orders yet — raise one here or from the Purchase orders tab inside a job.'
+                  }
+                />
+              </div>
+            ) : (
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-[12.5px] border-collapse">
+                    <thead className="bg-[var(--card)] text-[var(--muted)] border-b border-[var(--line2)] text-[11px] font-semibold">
+                      <tr>
+                        <th className="pl-4 pr-2 py-2.5 w-9">
                           <input
                             type="checkbox"
-                            checked={selected.has(po.id)}
+                            checked={selected.size === list.length && list.length > 0}
                             onChange={() =>
-                              setSelected((prev) => {
-                                const n = new Set(prev);
-                                if (n.has(po.id)) n.delete(po.id);
-                                else n.add(po.id);
-                                return n;
-                              })
+                              setSelected(selected.size === list.length ? new Set() : new Set(list.map((p) => p.id)))
                             }
-                            className="accent-[var(--lime)]"
+                            className="accent-[var(--lime)] rounded cursor-pointer"
                           />
-                        </td>
-                        <td className="px-3 py-2.5 font-bold text-[var(--head)]">
-                          <div>{po.poNumber}</div>
-                          <div className="text-[10px] font-normal text-[var(--muted)]">{formatDateShort(po.createdAt)}</div>
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <Link to={`/jobs/${po.job.jobNumber}`} className="font-bold text-[var(--head)] hover:underline">
-                            #{po.job.jobNumber} · {po.job.name}
-                          </Link>
-                          <div className="text-[11px] text-[var(--muted)]">{po.job.client.name}</div>
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <div className="font-semibold text-[var(--head)]">{po.supplier}</div>
-                          <div className="text-[11px] text-[var(--muted)]">{po.description}</div>
-                          {po.queryReason && (
-                            <div className="text-[11px] text-[var(--redInk)] font-semibold">Query: {po.queryReason}</div>
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5 font-semibold">
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-bold bg-[var(--soft)] text-[var(--head)]">
-                            {po.status === 'APPROVED' ? 'Approved' : po.status}
-                          </span>
-                          {po.status === 'APPROVED' && (
-                            <small className="block text-[11px] text-[var(--muted)] mt-0.5">Not sent yet</small>
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-bold num">{formatGBP(po.total)}</td>
-                        <td className="px-3 py-2.5 text-right">
-                          <div className="inline-flex gap-1.5">
-                            {po.lines && po.lines.length > 0 && po.status !== 'RECEIVED' && (
-                              <Button
-                                variant="secondary"
-                                onClick={() => {
-                                  const init: Record<number, number> = {};
-                                  po.lines!.forEach((l) => (init[l.id] = l.qty));
-                                  setRecvQtys(init);
-                                  setRecvPo(po);
-                                }}
-                              >
-                                Receive
-                              </Button>
-                            )}
-                            {po.status !== 'IN_QUERY' && (
-                              <Button variant="secondary" onClick={() => setQueryPo(po)}>
-                                Query
-                              </Button>
-                            )}
-                          </div>
-                        </td>
+                        </th>
+                        <th className="px-3 py-2.5 cursor-pointer select-none whitespace-nowrap" onClick={() => toggleSort('no')}>
+                          PO {sort === 'no' ? (dir === 1 ? '↑' : '↓') : '↕'}
+                        </th>
+                        <th className="px-3 py-2.5 cursor-pointer select-none whitespace-nowrap" onClick={() => toggleSort('sup')}>
+                          Supplier {sort === 'sup' ? (dir === 1 ? '↑' : '↓') : '↕'}
+                        </th>
+                        <th className="px-3 py-2.5 cursor-pointer select-none whitespace-nowrap" onClick={() => toggleSort('job')}>
+                          Charged to {sort === 'job' ? (dir === 1 ? '↑' : '↓') : '↕'}
+                        </th>
+                        <th className="px-3 py-2.5 whitespace-nowrap">Items</th>
+                        <th className="px-3 py-2.5 cursor-pointer select-none whitespace-nowrap" onClick={() => toggleSort('meth')}>
+                          Delivery method {sort === 'meth' ? (dir === 1 ? '↑' : '↓') : '↕'}
+                        </th>
+                        <th className="px-3 py-2.5 cursor-pointer select-none whitespace-nowrap" onClick={() => toggleSort('date')}>
+                          Raised {sort === 'date' ? (dir === 1 ? '↑' : '↓') : '↕'}
+                        </th>
+                        <th className="px-3 py-2.5 cursor-pointer select-none whitespace-nowrap" onClick={() => toggleSort('net')}>
+                          Net {sort === 'net' ? (dir === 1 ? '↑' : '↓') : '↕'}
+                        </th>
+                        <th className="px-3 py-2.5 cursor-pointer select-none whitespace-nowrap" onClick={() => toggleSort('status')}>
+                          Status {sort === 'status' ? (dir === 1 ? '↑' : '↓') : '↕'}
+                        </th>
+                        <th className="px-3 py-2.5 whitespace-nowrap">Supplier invoice</th>
+                        <th className="pr-4 pl-2 py-2.5 w-[170px]" />
                       </tr>
-                    ))}
-                  </tbody>
-                  <tfoot className="bg-[var(--soft)] border-t border-[var(--line)]">
-                    <tr>
-                      <td colSpan={5} className="px-3 py-2.5 font-bold text-[var(--head)]">
-                        {pos.length} purchase orders
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-extrabold num">
-                        {formatGBP(pos.reduce((s, p) => s + Number(p.total || 0), 0))}
-                      </td>
-                      <td />
-                    </tr>
-                  </tfoot>
-                </table>
-              )}
-            </div>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--line2)]">
+                      {list.map((po) => {
+                        const isCancelled = po.status === 'CANCELLED';
+                        const isReceived = po.status === 'RECEIVED' || po.status === 'INVOICED';
+                        const isCollection = (po.deliveryType || '').toLowerCase() === 'collection';
+                        const st =
+                          po.status === 'RAISED' && isCollection
+                            ? { label: 'Ready to collect', dot: '#2A9D8F', bg: '#E1F5F2', ink: '#17665D' }
+                            : PO_STATUS_STYLE[po.status] || PO_STATUS_STYLE.APPROVED;
+                        const itemCount = po.lines && po.lines.length > 0 ? po.lines.length : 1;
+                        const firstItem =
+                          po.lines && po.lines.length > 0
+                            ? `${po.lines[0].qty} × ${po.lines[0].description}`
+                            : `${po.qty} × ${po.description}`;
+                        const linkedInv = po.supplierInvoices?.[0];
+                        const jobTypeMeta = po.job?.type ? TYPE_META[po.job.type] : null;
+                        const siteText = [po.job?.client?.name, po.job?.site?.name, po.job?.site?.postcode]
+                          .filter(Boolean)
+                          .join(', ');
+
+                        return (
+                          <tr
+                            key={po.id}
+                            className={`hover:bg-[var(--soft)]/60 transition-colors ${isCancelled ? 'opacity-55' : ''}`}
+                          >
+                            <td className="pl-4 pr-2 py-3 align-middle">
+                              <input
+                                type="checkbox"
+                                checked={selected.has(po.id)}
+                                onChange={() =>
+                                  setSelected((prev) => {
+                                    const n = new Set(prev);
+                                    if (n.has(po.id)) n.delete(po.id);
+                                    else n.add(po.id);
+                                    return n;
+                                  })
+                                }
+                                className="accent-[var(--lime)] rounded cursor-pointer"
+                              />
+                            </td>
+
+                            <td className="px-3 py-3 align-middle whitespace-nowrap">
+                              <div className="font-bold text-[var(--head)] num">{po.poNumber}</div>
+                              {po.raisedBy && !po.raisedBy.toLowerCase().includes('lorren') && (
+                                <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-[var(--soft)] border border-[var(--line)] text-[10px] font-medium text-[var(--muted)]">
+                                  <Smartphone className="w-2.5 h-2.5" /> Engineer app
+                                </span>
+                              )}
+                            </td>
+
+                            <td className="px-3 py-3 align-middle font-semibold text-[var(--head)]">
+                              {po.supplier}
+                            </td>
+
+                            <td className="px-3 py-3 align-middle max-w-[240px]">
+                              {po.job ? (
+                                <div>
+                                  {jobTypeMeta && (
+                                    <span
+                                      className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-bold mb-0.5 ${jobTypeMeta.badgeClass}`}
+                                    >
+                                      {jobTypeMeta.label}
+                                    </span>
+                                  )}
+                                  <div className="truncate">
+                                    <Link
+                                      to={`/jobs/${po.job.jobNumber}`}
+                                      className="font-semibold text-[var(--head)] hover:text-[var(--limeInk)] hover:underline"
+                                    >
+                                      <span className="num mr-1">{po.job.jobNumber}</span>
+                                      {po.job.name}
+                                    </Link>
+                                  </div>
+                                  {siteText && <div className="text-[11px] text-[var(--muted)] truncate">{siteText}</div>}
+                                </div>
+                              ) : (
+                                <span className="text-[var(--muted)]">Not for a job</span>
+                              )}
+                            </td>
+
+                            <td className="px-3 py-3 align-middle max-w-[160px]">
+                              <div className="font-bold text-[var(--head)] num">
+                                {itemCount} item{itemCount === 1 ? '' : 's'}
+                              </div>
+                              <div className="text-[11px] text-[var(--muted)] truncate">
+                                {firstItem}
+                                {itemCount > 1 ? `, +${itemCount - 1} more` : ''}
+                              </div>
+                            </td>
+
+                            <td className="px-3 py-3 align-middle whitespace-nowrap">
+                              <button
+                                type="button"
+                                disabled={isReceived || isCancelled}
+                                onClick={async () => {
+                                  const next = isCollection ? 'Delivery' : 'Collection';
+                                  await api(`/purchase-orders/${po.id}`, {
+                                    method: 'PATCH',
+                                    body: JSON.stringify({ deliveryType: next }),
+                                  });
+                                  load();
+                                }}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                  isCollection
+                                    ? 'bg-[#FFF2DD] text-[#8A5208]'
+                                    : 'bg-[#E3EEF8] text-[#24527F]'
+                                } ${isReceived || isCancelled ? 'cursor-default' : 'cursor-pointer hover:brightness-95'}`}
+                              >
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full"
+                                  style={{ backgroundColor: isCollection ? '#E39B2D' : '#3D7CC0' }}
+                                />
+                                {isCollection ? 'Collection' : 'Delivery'}
+                              </button>
+                            </td>
+
+                            <td className="px-3 py-3 align-middle whitespace-nowrap">
+                              <div className="inline-flex items-center gap-2">
+                                <Avatar
+                                  initials={(po.raisedBy || 'OM')
+                                    .split(/\s+/)
+                                    .map((w) => w[0] || '')
+                                    .join('')
+                                    .slice(0, 2)
+                                    .toUpperCase()}
+                                  color="#5B645B"
+                                  size="sm"
+                                  title={po.raisedBy}
+                                />
+                                <span className="font-semibold text-[var(--head)] num">
+                                  {dmyShort(po.createdAt)}
+                                </span>
+                              </div>
+                            </td>
+
+                            <td className="px-3 py-3 align-middle font-bold text-[var(--head)] num whitespace-nowrap">
+                              {formatGBP(po.total)}
+                            </td>
+
+                            <td className="px-3 py-3 align-middle whitespace-nowrap">
+                              <span
+                                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold"
+                                style={{ backgroundColor: st.bg, color: st.ink }}
+                              >
+                                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: st.dot }} />
+                                {st.label}
+                              </span>
+                              {(po.status === 'APPROVED' || po.status === 'RAISED') && !isCollection && (
+                                <div className="text-[11px] text-[var(--muted)] mt-0.5">Not sent yet</div>
+                              )}
+                              {po.queryReason && (
+                                <div className="text-[11px] text-[var(--redInk)] mt-0.5">{po.queryReason}</div>
+                              )}
+                            </td>
+
+                            <td className="px-3 py-3 align-middle whitespace-nowrap">
+                              {linkedInv ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setView('sinv')}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--limeSoft)] text-[var(--limeInk)] text-[11px] font-bold cursor-pointer"
+                                >
+                                  {linkedInv.invoiceNumber}
+                                </button>
+                              ) : isReceived || po.status === 'PARTIAL' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setInvPoId(String(po.id));
+                                    setInvSupplier(po.supplier);
+                                    setInvNet(String(po.total));
+                                    setInvModal(true);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFF2DD] text-[#8A5208] text-[11px] font-bold cursor-pointer hover:brightness-95"
+                                >
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[#E39B2D]" />
+                                  Awaiting invoice
+                                </button>
+                              ) : (
+                                <span className="text-[var(--muted)]">Not due yet</span>
+                              )}
+                            </td>
+
+                            <td className="pr-4 pl-2 py-3 align-middle text-right whitespace-nowrap">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewPo(po)}
+                                  title="View purchase order"
+                                  className="w-7 h-7 rounded-full border border-[var(--line)] bg-[var(--card)] hover:bg-[var(--soft)] inline-flex items-center justify-center text-[var(--head)] cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+
+                                {isReceived && !linkedInv ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setInvPoId(String(po.id));
+                                      setInvSupplier(po.supplier);
+                                      setInvNet(String(po.total));
+                                      setInvModal(true);
+                                    }}
+                                    className="h-7 px-3 rounded-full border border-[var(--line)] bg-[var(--card)] hover:bg-[var(--soft)] text-[11.5px] font-semibold text-[var(--head)] cursor-pointer"
+                                  >
+                                    Log invoice
+                                  </button>
+                                ) : !isReceived && !isCancelled ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const init: Record<number, number> = {};
+                                      (po.lines || []).forEach((l) => {
+                                        init[l.id] = l.qty;
+                                      });
+                                      setRecvQtys(init);
+                                      setRecvPo(po);
+                                    }}
+                                    className="h-7 px-3 rounded-full border border-[var(--line)] bg-[var(--card)] hover:bg-[var(--soft)] text-[11.5px] font-semibold text-[var(--head)] cursor-pointer"
+                                  >
+                                    Receive
+                                  </button>
+                                ) : null}
+
+                                {!isReceived && !isCancelled && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setQueryPo(po)}
+                                    title="Flag query"
+                                    className="w-7 h-7 rounded-full border border-[var(--line)] bg-[var(--card)] hover:bg-[#FCEBEA] hover:text-[#A92F2F] inline-flex items-center justify-center text-[var(--muted)] cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Footer */}
+                <div className="lpfoot">
+                  <span>
+                    {list.length} purchase order{list.length === 1 ? '' : 's'}
+                  </span>
+                  <span className="flex-1" />
+                  <span>
+                    Net <b className="num text-[var(--head)] ml-1">{formatGBP(activeNetTotal)}</b>
+                  </span>
+                </div>
+              </>
+            )}
           </section>
         ) : (
-          <div className="bg-white rounded-xl border border-[var(--line)] overflow-x-auto">
-            {sinvs.length === 0 ? (
-              <EmptyState message="No supplier invoices logged yet" />
+          /* Supplier Invoices View */
+          <section className="ion-card overflow-hidden">
+            <div className="ion-tabs">
+              {(
+                [
+                  { key: 'ALL', label: 'All invoices' },
+                  { key: 'TO_CHECK', label: 'To check', dot: '#E39B2D' },
+                  { key: 'MATCHED', label: 'Approved to pay', dot: '#3D7CC0' },
+                  { key: 'PAID', label: 'Paid', dot: '#2E9A5B' },
+                  { key: 'QUERY', label: 'In query', dot: '#D64545' },
+                ] as const
+              ).map((t) => {
+                const count =
+                  t.key === 'ALL'
+                    ? sinvs.length
+                    : sinvs.filter((s) =>
+                        t.key === 'TO_CHECK'
+                          ? ['TO_CHECK', 'To check'].includes(s.status)
+                          : t.key === 'MATCHED'
+                            ? ['MATCHED', 'Approved'].includes(s.status)
+                            : t.key === 'PAID'
+                              ? ['PAID', 'Paid'].includes(s.status)
+                              : ['QUERY', 'Query'].includes(s.status),
+                      ).length;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setSinvTab(t.key)}
+                    className={`ion-tab ${sinvTab === t.key ? 'on' : ''}`}
+                  >
+                    {'dot' in t && t.dot && (
+                      <span
+                        className="inline-block w-1.5 h-1.5 rounded-full mr-1.5"
+                        style={{ backgroundColor: t.dot }}
+                      />
+                    )}
+                    {t.label} <span className="num text-[11px] font-bold opacity-75 ml-1">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-[var(--line2)]">
+              <div className="seg" role="group" aria-label="What to list">
+                <button type="button" onClick={() => setView('pos')}>
+                  Orders <span className="segc num">{pos.length}</span>
+                </button>
+                <button type="button" className="on" onClick={() => setView('sinv')}>
+                  Supplier invoices <span className="segc num">{sinvs.length}</span>
+                </button>
+              </div>
+              <SearchInput
+                value={sinvQ}
+                onChange={setSinvQ}
+                placeholder="Search supplier invoices"
+                className="w-[230px]"
+              />
+            </div>
+
+            {filteredSinvs.length === 0 ? (
+              <div className="p-8">
+                <EmptyState message="No supplier invoices logged yet" />
+              </div>
             ) : (
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[var(--soft)] text-[var(--muted)] border-b border-[var(--line2)]">
-                  <tr>
-                    <th className="px-4 py-2.5">Invoice #</th>
-                    <th className="px-4 py-2.5">Supplier</th>
-                    <th className="px-4 py-2.5">Linked PO</th>
-                    <th className="px-4 py-2.5 text-right">Net</th>
-                    <th className="px-4 py-2.5 text-right">Total</th>
-                    <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--line2)]">
-                  {sinvs.map((si) => (
-                    <tr key={si.id}>
-                      <td className="px-4 py-2.5 font-bold text-[var(--head)]">{si.invoiceNumber}</td>
-                      <td className="px-4 py-2.5">{si.supplierName}</td>
-                      <td className="px-4 py-2.5">
-                        {si.po ? `${si.po.poNumber} (${formatGBP(si.po.total)})` : '—'}
-                      </td>
-                      <td className="px-4 py-2.5 text-right num">{formatGBP(si.netAmount)}</td>
-                      <td className="px-4 py-2.5 text-right font-bold num">{formatGBP(si.totalAmount)}</td>
-                      <td className="px-4 py-2.5">
-                        <span className="font-semibold">{si.status}</span>
-                        {si.queryNote && <div className="text-[10px] text-[var(--redInk)]">{si.queryNote}</div>}
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        <div className="inline-flex gap-1.5">
-                          {si.status !== 'Approved' && si.status !== 'Paid' && (
-                            <Button
-                              variant="secondary"
-                              onClick={async () => {
-                                await api(`/purchase-orders/supplier-invoices/${si.id}`, {
-                                  method: 'PATCH',
-                                  body: JSON.stringify({ status: 'Approved' }),
-                                });
-                                load();
-                              }}
-                            >
-                              Approve
-                            </Button>
-                          )}
-                          {si.status !== 'Paid' && (
-                            <Button
-                              onClick={async () => {
-                                await api(`/purchase-orders/supplier-invoices/${si.id}`, {
-                                  method: 'PATCH',
-                                  body: JSON.stringify({ status: 'Paid' }),
-                                });
-                                load();
-                              }}
-                            >
-                              Mark Paid
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-[12.5px] border-collapse">
+                    <thead className="bg-[var(--card)] text-[var(--muted)] border-b border-[var(--line2)] text-[11px] font-semibold">
+                      <tr>
+                        <th className="px-4 py-2.5">Invoice</th>
+                        <th className="px-3 py-2.5">Supplier</th>
+                        <th className="px-3 py-2.5">Purchase order</th>
+                        <th className="px-3 py-2.5">Job</th>
+                        <th className="px-3 py-2.5">Invoice date</th>
+                        <th className="px-3 py-2.5 text-right">PO total</th>
+                        <th className="px-3 py-2.5 text-right">Invoice total</th>
+                        <th className="px-3 py-2.5">Stage</th>
+                        <th className="px-4 py-2.5 text-right" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--line2)]">
+                      {filteredSinvs.map((si) => {
+                        const invTotal = si.totalAmount ?? si.total ?? 0;
+                        const poTotal = si.po?.total || 0;
+                        const diff = Number((invTotal - poTotal).toFixed(2));
+                        return (
+                          <tr key={si.id} className="hover:bg-[var(--soft)]/60">
+                            <td className="px-4 py-3 font-bold text-[var(--head)] num">{si.invoiceNumber}</td>
+                            <td className="px-3 py-3 font-semibold text-[var(--head)]">{si.supplierName}</td>
+                            <td className="px-3 py-3 num">{si.po?.poNumber || '—'}</td>
+                            <td className="px-3 py-3">
+                              {si.job ? (
+                                <Link
+                                  to={`/jobs/${si.job.jobNumber}`}
+                                  className="text-[var(--head)] hover:text-[var(--limeInk)] hover:underline"
+                                >
+                                  <span className="num font-semibold mr-1">{si.job.jobNumber}</span>
+                                  {si.job.name}
+                                </Link>
+                              ) : (
+                                '—'
+                              )}
+                            </td>
+                            <td className="px-3 py-3 num">{dmyShort(si.issuedAt)}</td>
+                            <td className="px-3 py-3 text-right num">{formatGBP(poTotal)}</td>
+                            <td className="px-3 py-3 text-right num">
+                              <b>{formatGBP(invTotal)}</b>
+                              {si.po && Math.abs(diff) >= 0.01 && (
+                                <div className="text-[11px] text-[var(--redInk)]">
+                                  {diff > 0 ? '+' : '−'}
+                                  {formatGBP(Math.abs(diff))} vs PO
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-3 py-3 font-semibold">{si.status.replace('_', ' ')}</td>
+                            <td className="px-4 py-3 text-right">
+                              <div className="inline-flex gap-1.5">
+                                {!['Approved', 'MATCHED', 'Paid', 'PAID'].includes(si.status) && (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await api(`/purchase-orders/supplier-invoices/${si.id}`, {
+                                        method: 'PATCH',
+                                        body: JSON.stringify({ status: 'Approved' }),
+                                      });
+                                      load();
+                                    }}
+                                    className="h-7 px-3 rounded-full bg-[var(--lime)] text-[11.5px] font-bold text-[var(--head)] cursor-pointer inline-flex items-center gap-1"
+                                  >
+                                    <Check className="w-3 h-3" /> Approve
+                                  </button>
+                                )}
+                                {!['Paid', 'PAID'].includes(si.status) && (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await api(`/purchase-orders/supplier-invoices/${si.id}`, {
+                                        method: 'PATCH',
+                                        body: JSON.stringify({ status: 'Paid' }),
+                                      });
+                                      load();
+                                    }}
+                                    className="h-7 px-3 rounded-full border border-[var(--line)] bg-white text-[11.5px] font-semibold text-[var(--head)] cursor-pointer"
+                                  >
+                                    Mark paid
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="lpfoot">
+                  <span>
+                    {filteredSinvs.length} supplier invoice{filteredSinvs.length === 1 ? '' : 's'}
+                  </span>
+                  <span className="flex-1" />
+                  <span>
+                    Still to pay{' '}
+                    <b className="num text-[var(--head)] ml-1">
+                      {formatGBP(
+                        filteredSinvs
+                          .filter((s) => !['Paid', 'PAID'].includes(s.status))
+                          .reduce((sum, s) => sum + Number(s.totalAmount ?? s.total ?? 0), 0),
+                      )}
+                    </b>
+                  </span>
+                </div>
+              </>
             )}
-          </div>
+          </section>
         )}
       </div>
+
+      {/* Preview PO Modal */}
+      <Modal
+        open={Boolean(previewPo)}
+        title={`${previewPo?.poNumber || ''}, ${previewPo?.supplier || ''}`}
+        onClose={() => setPreviewPo(null)}
+      >
+        {previewPo && (
+          <div className="space-y-4 text-xs">
+            <div className="text-[var(--muted)]">
+              {previewPo.job
+                ? `Job #${previewPo.job.jobNumber} · ${previewPo.job.client?.name || ''}`
+                : 'Not for a job'}{' '}
+              · raised {dmyShort(previewPo.createdAt)} by {previewPo.raisedBy}
+            </div>
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[var(--line2)] text-[var(--muted)]">
+                  <th className="py-1.5">Item</th>
+                  <th className="py-1.5 text-center">Ordered</th>
+                  <th className="py-1.5 text-center">Received</th>
+                  <th className="py-1.5 text-right">Cost</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--line2)]">
+                {(previewPo.lines && previewPo.lines.length > 0
+                  ? previewPo.lines
+                  : [
+                      {
+                        id: 0,
+                        description: previewPo.description,
+                        qty: previewPo.qty,
+                        receivedQty: 0,
+                        unitCost: previewPo.unitPrice,
+                      },
+                    ]
+                ).map((l) => (
+                  <tr key={l.id}>
+                    <td className="py-2 font-medium text-[var(--head)]">{l.description}</td>
+                    <td className="py-2 text-center num">{l.qty}</td>
+                    <td className="py-2 text-center num">{l.receivedQty}</td>
+                    <td className="py-2 text-right font-bold num">{formatGBP(l.unitCost * l.qty)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--line2)]">
+              <Button variant="secondary" onClick={() => setPreviewPo(null)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Multi-line Receipt Modal */}
       <Modal open={Boolean(recvPo)} title={`Receive Goods · ${recvPo?.poNumber || ''}`} onClose={() => setRecvPo(null)}>
         <form onSubmit={submitReceive} className="space-y-3 text-xs">
-          {(recvPo?.lines || []).map((l) => (
-            <div key={l.id} className="flex items-center justify-between gap-3">
-              <div>
-                <div className="font-bold text-[var(--head)]">{l.description}</div>
-                <div className="text-[var(--muted)]">Ordered: {l.qty}</div>
+          {(recvPo?.lines || []).length === 0 ? (
+            <p className="text-[var(--muted)]">Mark {recvPo?.poNumber} as received in full?</p>
+          ) : (
+            (recvPo?.lines || []).map((l) => (
+              <div key={l.id} className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-bold text-[var(--head)]">{l.description}</div>
+                  <div className="text-[var(--muted)]">Ordered: {l.qty}</div>
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  max={l.qty}
+                  value={recvQtys[l.id] ?? l.qty}
+                  onChange={(e) => setRecvQtys((p) => ({ ...p, [l.id]: Number(e.target.value) || 0 }))}
+                  className="w-20 h-9 px-2.5 rounded-[10px] border border-[var(--line)]"
+                />
               </div>
-              <input
-                type="number"
-                min={0}
-                max={l.qty}
-                value={recvQtys[l.id] ?? l.qty}
-                onChange={(e) => setRecvQtys((p) => ({ ...p, [l.id]: Number(e.target.value) || 0 }))}
-                className="w-20 px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
-              />
-            </div>
-          ))}
+            ))
+          )}
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={() => setRecvPo(null)}>
               Cancel
@@ -433,7 +1120,7 @@ export function PurchaseOrdersPage() {
             value={queryReason}
             onChange={(e) => setQueryReason(e.target.value)}
             placeholder="Reason for query (missing items, price mismatch)..."
-            className="w-full px-3 py-2 rounded-lg border border-[var(--line)]"
+            className="w-full px-3 py-2 rounded-[12px] border border-[var(--line)]"
           />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setQueryPo(null)}>
@@ -459,7 +1146,7 @@ export function PurchaseOrdersPage() {
                   setInvNet(String(p.total));
                 }
               }}
-              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-white"
+              className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white"
             >
               <option value="">Unlinked / direct invoice</option>
               {pos.map((p) => (
@@ -475,7 +1162,7 @@ export function PurchaseOrdersPage() {
               required
               value={invSupplier}
               onChange={(e) => setInvSupplier(e.target.value)}
-              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
+              className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
             />
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -485,7 +1172,7 @@ export function PurchaseOrdersPage() {
                 required
                 value={invNum}
                 onChange={(e) => setInvNum(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
+                className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
               />
             </div>
             <div>
@@ -496,7 +1183,7 @@ export function PurchaseOrdersPage() {
                 required
                 value={invNet}
                 onChange={(e) => setInvNet(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
+                className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
               />
             </div>
           </div>
@@ -505,6 +1192,90 @@ export function PurchaseOrdersPage() {
               Cancel
             </Button>
             <Button type="submit">Log & Match</Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Raise PO Modal */}
+      <Modal open={raiseModal} title="Raise Purchase Order" onClose={() => setRaiseModal(false)}>
+        <form onSubmit={submitRaisePo} className="space-y-3 text-xs">
+          <div>
+            <label className="block font-semibold mb-1">Job *</label>
+            <select
+              required
+              value={raiseJobId}
+              onChange={(e) => setRaiseJobId(e.target.value)}
+              className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white"
+            >
+              <option value="">Select a job...</option>
+              {jobsList.map((j) => (
+                <option key={j.id} value={j.id}>
+                  #{j.jobNumber} · {j.name} ({j.client?.name})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block font-semibold mb-1">Supplier *</label>
+              <input
+                required
+                value={raiseSupplier}
+                onChange={(e) => setRaiseSupplier(e.target.value)}
+                className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Delivery method</label>
+              <Dropdown
+                value={raiseDelivery}
+                options={[
+                  { value: 'Delivery', label: 'Delivery' },
+                  { value: 'Collection', label: 'Collection' },
+                ]}
+                onChange={setRaiseDelivery}
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Item description *</label>
+            <input
+              required
+              value={raiseDesc}
+              onChange={(e) => setRaiseDesc(e.target.value)}
+              placeholder="e.g. Apollo XP95 optical smoke detector"
+              className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block font-semibold mb-1">Quantity</label>
+              <input
+                type="number"
+                min={1}
+                required
+                value={raiseQty}
+                onChange={(e) => setRaiseQty(e.target.value)}
+                className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] num"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Unit cost (£)</label>
+              <input
+                type="number"
+                step="0.01"
+                required
+                value={raiseUnitCost}
+                onChange={(e) => setRaiseUnitCost(e.target.value)}
+                className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] num"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setRaiseModal(false)}>
+              Cancel
+            </Button>
+            <Button type="submit">Raise PO</Button>
           </div>
         </form>
       </Modal>
