@@ -256,13 +256,13 @@ export function Layout({
         {/* Floating 76px Pill-Rounded Icon-Only Left Rail (Desktop) */}
         <aside
           aria-label="Main navigation"
-          className="hidden lg:flex w-[76px] shrink-0 sticky top-5 bg-white rounded-[38px] pt-6 pb-4 px-2.5 flex-col items-center gap-3 h-[calc(100vh-40px)] z-30"
+          className="hidden lg:flex w-[76px] shrink-0 sticky top-5 bg-white rounded-[38px] pt-4 pb-3 px-2.5 flex-col items-center gap-2 h-[calc(100vh-40px)] z-30"
         >
-          <Link to="/" className="block pb-1" title="ION Group Dashboard">
+          <Link to="/" className="block pb-0.5 shrink-0" title="ION Group Dashboard">
             <img src={ION_LOGO_DATA_URI} alt="ION Group" className="w-[54px] h-auto block" />
           </Link>
 
-          <nav className="flex flex-col gap-1 items-center flex-1 overflow-y-auto overflow-x-visible w-full py-0.5">
+          <nav className="flex flex-col gap-0.5 items-center flex-1 overflow-y-auto overflow-x-visible w-full py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {RAIL_ITEMS.map((item) => {
               const active = isItemActive(item, location.pathname);
               const badgeCount = railCounts[item.key] || 0;
@@ -278,7 +278,7 @@ export function Layout({
                     onMouseLeave={scheduleCloseFlyout}
                     onClick={() => (flyOpen ? setFlyOpen(false) : openFlyout())}
                     data-tip={flyOpen ? '' : item.label}
-                    className={`nav-rail-btn w-12 h-12 rounded-[16px] flex items-center justify-center shrink-0 border-0 transition-colors cursor-pointer ${
+                    className={`nav-rail-btn w-11 h-10 rounded-[14px] flex items-center justify-center shrink-0 border-0 transition-colors cursor-pointer ${
                       active
                         ? 'bg-[#EEF6E2] text-[#3F6614]'
                         : 'bg-transparent text-[var(--muted)] hover:bg-[var(--soft)] hover:text-[var(--head)]'
@@ -295,7 +295,7 @@ export function Layout({
                   onClick={() => item.path && navigate(item.path)}
                   aria-label={item.label}
                   data-tip={badgeCount > 0 ? `${item.label} (${badgeCount})` : item.label}
-                  className={`nav-rail-btn relative w-12 h-12 rounded-[16px] flex items-center justify-center shrink-0 border-0 transition-colors cursor-pointer ${
+                  className={`nav-rail-btn relative w-11 h-10 rounded-[14px] flex items-center justify-center shrink-0 border-0 transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#EEF6E2] text-[#3F6614]'
                       : 'bg-transparent text-[var(--muted)] hover:bg-[var(--soft)] hover:text-[var(--head)]'
@@ -304,7 +304,7 @@ export function Layout({
                   {item.icon}
                   {badgeCount > 0 && (
                     <span
-                      className="absolute top-0.5 right-0.5 min-w-[20px] h-[18px] px-1.5 rounded-full bg-[#F5F6F3] text-[#545454] text-[10.5px] font-extrabold flex items-center justify-center num ring-2 ring-white"
+                      className="absolute top-0 right-0 min-w-[19px] h-[17px] px-1 rounded-full bg-[#F5F6F3] text-[#545454] text-[10px] font-extrabold flex items-center justify-center num ring-2 ring-white"
                       aria-hidden="true"
                     >
                       {badgeCount}
@@ -312,7 +312,7 @@ export function Layout({
                   )}
                   {item.draft && (
                     <span
-                      className="absolute top-[7px] right-[9px] w-[7px] h-[7px] rounded-full bg-[#E9A93A] ring-2 ring-white"
+                      className="absolute top-[6px] right-[7px] w-[7px] h-[7px] rounded-full bg-[#E9A93A] ring-2 ring-white"
                       aria-hidden="true"
                     />
                   )}
@@ -326,13 +326,13 @@ export function Layout({
             onClick={() => setPhoneOpen((v) => !v)}
             title="Engineer app"
             aria-label="Open the engineer app"
-            className={`w-[52px] py-2.5 rounded-[14px] border border-[var(--lime)] text-[11px] font-extrabold flex flex-col items-center gap-1 cursor-pointer transition-colors shrink-0 mt-auto ${
+            className={`w-[52px] py-2 rounded-[14px] border border-[var(--lime)] text-[11px] font-extrabold flex flex-col items-center gap-0.5 cursor-pointer transition-colors shrink-0 mt-auto ${
               phoneOpen
                 ? 'bg-[#7DB03A] text-white'
                 : 'bg-[var(--lime)] text-white hover:bg-[#82B53A]'
             }`}
           >
-            <Smartphone className="w-[18px] h-[18px]" />
+            <Smartphone className="w-[17px] h-[17px]" />
             <span>App</span>
           </button>
         </aside>

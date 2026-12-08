@@ -150,7 +150,7 @@ export function DashboardPage() {
                 <ProtoBarChart buckets={r15.jobsChart.buckets} />
               </div>
 
-              <div className="flex flex-col gap-2.5 justify-center">
+              <div className="flex flex-col gap-2.5 justify-start">
                 <QueueTile
                   to="/jobs?attn=overdue"
                   n={q.jobsOverdue}
@@ -621,14 +621,29 @@ function QueueTile({
   sub: string;
   tone: 'red' | 'amber' | 'neutral';
 }) {
-  const cls = n === 0 ? 'opacity-65' : tone === 'red' ? 'red' : tone === 'amber' ? 'amber' : '';
+  const boxCls =
+    n === 0
+      ? 'bg-[var(--soft)] text-[var(--muted)]'
+      : tone === 'red'
+        ? 'bg-[var(--redSoft)] text-[var(--redInk)]'
+        : tone === 'amber'
+          ? 'bg-[var(--amberSoft)] text-[var(--amberInk)]'
+          : 'bg-[var(--limeSoft)] text-[var(--limeInk)]';
   return (
-    <Link to={to} className={`att border border-[var(--line2)] w-full ${cls}`}>
-      <span className="bar" />
-      <span className="n num">{n}</span>
-      <span className="l flex-1 min-w-0">
+    <Link
+      to={to}
+      className={`border border-[var(--line2)] hover:border-[var(--line)] bg-white rounded-[14px] px-3.5 py-3 flex items-center gap-3 w-full transition-colors ${
+        n === 0 ? 'opacity-70' : ''
+      }`}
+    >
+      <span
+        className={`min-w-[40px] h-9 px-2 rounded-[10px] text-[15px] font-extrabold flex items-center justify-center shrink-0 num ${boxCls}`}
+      >
+        {n}
+      </span>
+      <span className="flex-1 min-w-0 leading-tight">
         <strong className="block text-[13.5px] font-bold text-[var(--head)] truncate">{title}</strong>
-        <small className="block truncate">{sub}</small>
+        <small className="block text-[12px] text-[var(--muted)] truncate mt-0.5">{sub}</small>
       </span>
       <ChevronRight className="w-4 h-4 text-[var(--muted)] shrink-0" />
     </Link>
