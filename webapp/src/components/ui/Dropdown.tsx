@@ -15,7 +15,7 @@ export function Dropdown({
   searchable,
   searchPlaceholder = 'Search',
   size = 'md',
-  className = '',
+  className = 'w-full',
   disabled = false,
   ariaLabel,
 }: {
