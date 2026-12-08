@@ -1,9 +1,9 @@
 import { fetchBootstrapData, type AuthUser } from '../api/client';
 import {
   hydrateFromBackend,
-  initPrototypeApp,
+  initWorkspaceApp,
   setBackendSession,
-} from '../prototype/engine';
+} from '../engine/workspaceEngine';
 
 /** Initializes the UI engine, binds the session, and hydrates from the IonFM API. */
 export function startAndHydrateApp(
@@ -11,7 +11,7 @@ export function startAndHydrateApp(
   onLogout: () => void,
 ): () => void {
   let cancelled = false;
-  initPrototypeApp();
+  initWorkspaceApp();
   setBackendSession(user, onLogout);
 
   fetchBootstrapData().then((payload) => {

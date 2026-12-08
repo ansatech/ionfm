@@ -1,6 +1,6 @@
 // Extracted from ion-group-jobs.html prototype
 let __initialized = false;
-export function initPrototypeApp() {
+export function initWorkspaceApp() {
   if (__initialized) return;
   __initialized = true;
 const NOW = new Date('2026-11-02T09:15:00');
