@@ -956,8 +956,21 @@ export function PoDetailView({
               </section>
 
               <section className="ion-card p-5 space-y-3">
-                <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">Documents</h3>
-                <p className="m-0 text-[var(--muted)]">Upload the invoice to attach it to this PO.</p>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">Documents</h3>
+                    <p className="m-0 mt-0.5 text-[var(--muted)]">Upload the invoice to read it in.</p>
+                  </div>
+                  <label className="h-9 px-3.5 rounded-full border border-[var(--line)] bg-white hover:border-[#C9CDC4] text-[12.5px] font-bold text-[var(--head)] inline-flex items-center gap-1.5 cursor-pointer shrink-0">
+                    <Plus className="w-3.5 h-3.5" /> Upload
+                    <input
+                      type="file"
+                      hidden
+                      accept="application/pdf,image/*"
+                      onChange={(e) => setSiFileName(e.target.files?.[0]?.name || null)}
+                    />
+                  </label>
+                </div>
                 <div className="space-y-2">
                   <div className="flex items-center gap-2.5 p-3 rounded-[14px] border border-[var(--line)] bg-[var(--soft)]/45">
                     <FileText className="w-4 h-4 text-[var(--muted)] shrink-0" />
@@ -974,13 +987,27 @@ export function PoDetailView({
                       <div className="font-bold text-[var(--head)] truncate num">{po.poNumber}.pdf</div>
                       <div className="text-[11px] text-[var(--muted)]">Purchase order</div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onPreviewDocClick(po)}
-                      className="w-8 h-8 rounded-full hover:bg-white inline-flex items-center justify-center text-[var(--muted)] hover:text-[var(--head)] cursor-pointer"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onPreviewDocClick(po)}
+                        title={`Preview ${po.poNumber}.pdf`}
+                        className="w-8 h-8 rounded-full bg-white border border-[var(--line)] hover:bg-[var(--soft)] inline-flex items-center justify-center text-[var(--head)] cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onPreviewDocClick(po);
+                          setTimeout(() => window.print(), 150);
+                        }}
+                        title={`Download ${po.poNumber}.pdf`}
+                        className="w-8 h-8 rounded-full bg-white border border-[var(--line)] hover:bg-[var(--soft)] inline-flex items-center justify-center text-[var(--head)] cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               </section>
