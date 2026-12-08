@@ -20,9 +20,13 @@ export interface BackendBootstrapPayload {
   engineers: any[];
   assets: any[];
   jobs: any[];
+  visits: any[];
   quotes: any[];
   invoices: any[];
   purchaseOrders: any[];
   stock: any[];
   suppliers: any[];
+  forms: any[];
+  pings: any[];
+  inbox: any[];
 }

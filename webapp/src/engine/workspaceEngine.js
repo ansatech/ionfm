@@ -8225,6 +8225,85 @@ window.__ionBackendBridge = {
           });
         });
       }
+      if (Array.isArray(payload.quotes)) {
+        payload.quotes.forEach(q => {
+          const siteLabel = q.site ? (q.site.postcode ? `${q.site.name}, ${q.site.postcode}` : q.site.name) : (siteById[q.siteId]?.label || 'Main site');
+          JOBS.push({
+            id: q.id,
+            no: q.quoteNumber || q.id,
+            cl: q.client?.name || 'Unknown',
+            site: siteLabel,
+            ref: q.reference || '',
+            type: 'quote',
+            name: q.title || q.description || 'Quote',
+            cat: q.category || 'Fire alarm',
+            d: q.description || q.title || '',
+            pri: 4,
+            c: q.createdAt ? new Date(q.createdAt) : new Date(),
+            t: q.validUntil ? new Date(q.validUntil) : new Date(Date.now() + 14 * 86400000),
+            st: (q.status || 'draft').toLowerCase(),
+            qst: (q.status || 'draft').toLowerCase(),
+            val: Number(q.total || q.subtotal) || 0,
+            eng: null,
+            engs: [],
+          });
+        });
+      }
+      if (Array.isArray(payload.visits)) {
+        const engIdToCode = {};
+        Object.entries(ENG).forEach(([code, info]) => {
+          if (info.id) engIdToCode[info.id] = code;
+        });
+        payload.visits.forEach(v => {
+          const jobMatch = JOBS.find(j => j.id === v.jobId);
+          if (!jobMatch) return;
+          const x = jx(jobMatch);
+          x.visits.push({
+            id: String(v.id),
+            eng: engIdToCode[v.engineerId] || '',
+            date: v.date ? new Date(v.date + 'T12:00:00') : new Date(),
+            start: v.startTime || '09:00',
+            end: v.endTime || '11:00',
+            outcome: v.outcome || 'Booked',
+            ret: !!v.isReturn,
+            trav: v.travelStartedAt || null,
+            arr: v.arrivedAt || null,
+            left: v.leftAt || null,
+            note: v.workCarriedOut || '',
+            enote: v.officeOnlyNote || '',
+          });
+        });
+      }
+      if (Array.isArray(payload.invoices)) {
+        payload.invoices.forEach(iv => {
+          const jobMatch = iv.jobId && JOBS.find(j => j.id === iv.jobId);
+          if (jobMatch) {
+            const x = jx(jobMatch);
+            x.inv = {
+              no: iv.invoiceNumber || `ION-${iv.id}`,
+              status: iv.status || 'Draft',
+              sent: iv.issuedAt ? new Date(iv.issuedAt) : null,
+              due: iv.dueAt ? new Date(iv.dueAt) : null,
+              po: iv.poNumber || '',
+              total: Number(iv.totalAmount) || 0,
+            };
+          }
+        });
+      }
+      if (Array.isArray(payload.inbox) && Array.isArray(INBOX)) {
+        payload.inbox.forEach(m => {
+          INBOX.push({
+            id: m.id,
+            from: m.fromEmail || m.fromName || 'Inbox',
+            sub: m.subject || '(No subject)',
+            body: m.snippet || m.bodyText || '',
+            d: m.receivedAt ? new Date(m.receivedAt) : new Date(),
+            done: m.status === 'PROCESSED' || m.status === 'ARCHIVED',
+          });
+        });
+      }
+      window.__backendForms = Array.isArray(payload.forms) ? payload.forms : [];
+      window.__backendPings = Array.isArray(payload.pings) ? payload.pings : [];
       JOBS.forEach(j => jx(j));
       render();
       toast(`Synced ${JOBS.length} jobs from IonFM API`);
