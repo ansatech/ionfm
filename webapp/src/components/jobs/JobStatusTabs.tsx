@@ -19,21 +19,16 @@ export function JobStatusTabs({
 
   return (
     <>
-      <div className="flex items-center gap-1 overflow-x-auto px-3 pt-2.5 border-b border-[var(--line2)]">
+      <div className="ion-tabs" role="tablist">
         <button
           type="button"
           onClick={() => onSelectStatus('ALL')}
-          className={`px-3 py-2 text-xs font-semibold border-b-2 whitespace-nowrap ${
-            !attn && status === 'ALL'
-              ? 'border-[var(--lime)] text-[var(--head)]'
-              : 'border-transparent text-[var(--muted)] hover:text-[var(--head)]'
-          }`}
+          className={`ion-tab ${!attn && status === 'ALL' ? 'on' : ''}`}
         >
-          All{' '}
-          <span className="ml-1 px-1.5 py-0.5 rounded bg-[var(--soft)] num">
-            {counts?.ALL ?? 0}
-          </span>
+          <span>All</span>
+          <span className="c num">{counts?.ALL ?? 0}</span>
         </button>
+
         {STATUS_ORDER.map((st) => {
           const meta = STATUS_META[st];
           const on = !attn && status === st;
@@ -42,29 +37,25 @@ export function JobStatusTabs({
               key={st}
               type="button"
               onClick={() => onSelectStatus(st)}
-              className={`px-3 py-2 text-xs font-semibold border-b-2 whitespace-nowrap flex items-center gap-1.5 ${
-                on
-                  ? 'border-[var(--lime)] text-[var(--head)]'
-                  : 'border-transparent text-[var(--muted)] hover:text-[var(--head)]'
-              }`}
+              className={`ion-tab ${on ? 'on' : ''}`}
             >
-              <span className="w-2 h-2 rounded-full" style={{ background: meta.color }} />
+              <span className="sd" style={{ background: meta.color }} />
               <span>{meta.short}</span>
-              <span className="px-1.5 py-0.5 rounded bg-[var(--soft)] num text-[11px]">
-                {counts?.[st] ?? 0}
-              </span>
+              <span className="c num">{counts?.[st] ?? 0}</span>
             </button>
           );
         })}
       </div>
 
       {activeMeta?.subs && (
-        <div className="flex flex-wrap items-center gap-1.5 px-4 py-2 bg-[var(--soft)] border-b border-[var(--line2)]">
+        <div className="flex flex-wrap items-center gap-1.5 px-5 py-2.5 bg-[var(--soft)] border-b border-[var(--line2)]">
           <button
             type="button"
             onClick={() => onSelectSubStatus('')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium ${
-              !subStatus ? 'bg-white border border-[var(--line)] text-[var(--head)]' : 'text-[var(--muted)]'
+            className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
+              !subStatus
+                ? 'bg-white border border-[var(--line)] text-[var(--head)]'
+                : 'text-[var(--muted)] hover:text-[var(--head)]'
             }`}
           >
             All {activeMeta.label}
@@ -74,9 +65,9 @@ export function JobStatusTabs({
               key={s}
               type="button"
               onClick={() => onSelectSubStatus(s)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium ${
+              className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
                 subStatus === s
-                  ? 'bg-white border border-[var(--line)] text-[var(--head)] font-semibold'
+                  ? 'bg-white border border-[var(--line)] text-[var(--head)]'
                   : 'text-[var(--muted)] hover:text-[var(--head)]'
               }`}
             >

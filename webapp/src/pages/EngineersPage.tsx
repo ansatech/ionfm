@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { AlphaJumpBar } from '../components/records/AlphaJumpBar';
 import { DocumentsTab } from '../components/records/DocumentsTab';
@@ -48,16 +48,7 @@ interface StaffRow {
   stockItems?: StockItemRow[];
 }
 
-type StaffTab =
-  | 'details'
-  | 'leave'
-  | 'rates'
-  | 'vehicle'
-  | 'quals'
-  | 'kit'
-  | 'stock'
-  | 'perms'
-  | 'docs';
+type StaffTab = 'details' | 'quals' | 'vehicle' | 'stock' | 'leave' | 'perms' | 'docs';
 
 export function EngineersPage() {
   const [staff, setStaff] = useState<StaffRow[]>([]);
@@ -73,12 +64,10 @@ export function EngineersPage() {
   const [newTrade, setNewTrade] = useState('');
   const [newVan, setNewVan] = useState('');
 
-  // Absence form
   const [absDate, setAbsDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [absType, setAbsType] = useState<'LEAVE' | 'SICK' | 'TRAINING'>('LEAVE');
   const [absNote, setAbsNote] = useState('');
 
-  // Qual / Kit / Stock quick add
   const [qualName, setQualName] = useState('');
   const [qualExp, setQualExp] = useState('');
   const [kitName, setKitName] = useState('');
@@ -92,7 +81,6 @@ export function EngineersPage() {
   async function loadList() {
     const rows = await api<StaffRow[]>('/engineers?subcontractors=false');
     setStaff(rows);
-    if (!selectedId && rows[0]) setSelectedId(rows[0].id);
   }
 
   async function loadDetail(id: number) {
@@ -105,7 +93,11 @@ export function EngineersPage() {
   }, []);
 
   useEffect(() => {
-    if (selectedId) loadDetail(selectedId);
+    if (!selectedId) {
+      setDetail(null);
+      return;
+    }
+    loadDetail(selectedId);
   }, [selectedId]);
 
   const filtered = useMemo(() => {
@@ -136,6 +128,7 @@ export function EngineersPage() {
     setNewVan('');
     await loadList();
     setSelectedId(created.id);
+    setTab('details');
   }
 
   async function saveDetail(patch: Record<string, unknown>) {
@@ -187,515 +180,601 @@ export function EngineersPage() {
 
   return (
     <Layout title="Staff">
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SearchInput value={q} onChange={setQ} placeholder="Search staff, code, trade, van..." />
-          <Button onClick={() => setAddOpen(true)}>
-            <Plus className="w-3.5 h-3.5" /> Add Staff
-          </Button>
-        </div>
-
-        <AlphaJumpBar
-          active={letter}
-          onSelect={setLetter}
-          total={filtered.length}
-          onExportCsv={() =>
-            exportToCsv(
-              `ionfm-staff-${new Date().toISOString().slice(0, 10)}.csv`,
-              ['Code', 'Name', 'Trade', 'Van Reg', 'Cost Rate', 'Charge Rate', 'PO Limit'],
-              filtered.map((s) => [s.code, s.name, s.trade || '', s.vanReg || '', s.costRate, s.chargeRate, s.poLimit]),
-            )
-          }
-        />
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-4 bg-white rounded-xl border border-[var(--line)] overflow-hidden h-fit">
-            {filtered.length === 0 ? (
-              <EmptyState message="No staff match filter" />
-            ) : (
-              <div className="divide-y divide-[var(--line2)] max-h-[680px] overflow-y-auto">
-                {filtered.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setSelectedId(s.id)}
-                    className={`w-full text-left px-4 py-3 flex items-center gap-3 text-xs ${
-                      selectedId === s.id ? 'bg-[var(--limeSoft)]' : 'hover:bg-[var(--soft)]'
-                    }`}
-                  >
-                    <Avatar initials={s.code} color={s.avatarColor} />
-                    <div className="min-w-0">
-                      <div className="font-bold text-[var(--head)] truncate">{s.name}</div>
-                      <div className="text-[11px] text-[var(--muted)] truncate">
-                        {s.trade || 'Engineer'} {s.vanReg ? `· ${s.vanReg}` : ''}
-                      </div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
+      {!detail ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SearchInput value={q} onChange={setQ} placeholder="Search staff, code, trade, van..." className="w-72" />
+            <Button size="md" onClick={() => setAddOpen(true)}>
+              <Plus className="w-4 h-4" /> New staff member
+            </Button>
           </div>
 
-          <div className="lg:col-span-8 bg-white rounded-xl border border-[var(--line)] p-5">
-            {!detail ? (
-              <EmptyState message="Select a staff member" />
+          <section className="ion-card overflow-hidden">
+            <AlphaJumpBar
+              active={letter}
+              onSelect={setLetter}
+              total={filtered.length}
+              onExportCsv={() =>
+                exportToCsv(
+                  `ionfm-staff-${new Date().toISOString().slice(0, 10)}.csv`,
+                  ['Code', 'Name', 'Trade', 'Van Reg', 'Cost Rate', 'Charge Rate', 'PO Limit'],
+                  filtered.map((s) => [s.code, s.name, s.trade || '', s.vanReg || '', s.costRate, s.chargeRate, s.poLimit]),
+                )
+              }
+            />
+
+            {filtered.length === 0 ? (
+              <EmptyState message="No staff match" />
             ) : (
-              <div className="space-y-4 text-xs">
-                <div className="flex items-center justify-between pb-3 border-b border-[var(--line2)]">
-                  <div className="flex items-center gap-3">
-                    <Avatar initials={detail.code} color={detail.avatarColor} />
-                    <div>
-                      <h2 className="text-lg font-bold text-[var(--head)]">{detail.name}</h2>
-                      <div className="text-[var(--muted)]">
-                        {detail.code} · {detail.position || detail.trade || 'Field Engineer'}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-1 border-b border-[var(--line2)]">
-                  {(
-                    [
-                      ['details', 'Details'],
-                      ['leave', `Leave (${detail.absences.length})`],
-                      ['rates', 'Pay & charge rates'],
-                      ['vehicle', 'Vehicle'],
-                      ['quals', `Licences (${detail.qualsJson?.length || 0})`],
-                      ['kit', `Van equipment (${detail.kitJson?.length || 0})`],
-                      ['stock', `Van stock (${detail.stockItems?.length || 0})`],
-                      ['perms', 'Permissions'],
-                      ['docs', 'Documents'],
-                    ] as [StaffTab, string][]
-                  ).map(([k, lbl]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setTab(k)}
-                      className={`px-3 py-1.5 font-semibold border-b-2 ${
-                        tab === k
-                          ? 'border-[var(--lime)] text-[var(--head)]'
-                          : 'border-transparent text-[var(--muted)] hover:text-[var(--head)]'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-
-                {tab === 'details' && (
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <Field label="Name" val={detail.name} onChange={(v) => setDetail({ ...detail, name: v })} />
-                      <Field label="Position" val={detail.position || ''} onChange={(v) => setDetail({ ...detail, position: v })} />
-                      <Field label="Trade" val={detail.trade || ''} onChange={(v) => setDetail({ ...detail, trade: v })} />
-                      <Field label="Email" val={detail.email || ''} onChange={(v) => setDetail({ ...detail, email: v })} />
-                      <Field label="Phone" val={detail.phone || ''} onChange={(v) => setDetail({ ...detail, phone: v })} />
-                    </div>
-                    <Button
-                      onClick={() =>
-                        saveDetail({
-                          name: detail.name,
-                          position: detail.position || undefined,
-                          trade: detail.trade || undefined,
-                          email: detail.email || undefined,
-                          phone: detail.phone || undefined,
-                        })
-                      }
-                    >
-                      Save Details
-                    </Button>
-                  </div>
-                )}
-
-                {tab === 'leave' && (
-                  <div className="space-y-3">
-                    <div className="text-[var(--muted)]">
-                      Annual allowance: <strong>{detail.annualLeaveAllowance} days</strong>
-                    </div>
-                    <form onSubmit={addAbsence} className="flex flex-wrap gap-2">
-                      <input
-                        type="date"
-                        required
-                        value={absDate}
-                        onChange={(e) => setAbsDate(e.target.value)}
-                        className="px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
-                      />
-                      <select
-                        value={absType}
-                        onChange={(e) => setAbsType(e.target.value as 'LEAVE' | 'SICK' | 'TRAINING')}
-                        className="px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-white"
-                      >
-                        <option value="LEAVE">Leave</option>
-                        <option value="SICK">Sick</option>
-                        <option value="TRAINING">Training</option>
-                      </select>
-                      <input
-                        value={absNote}
-                        onChange={(e) => setAbsNote(e.target.value)}
-                        placeholder="Note"
-                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
-                      />
-                      <Button type="submit">Book Absence</Button>
-                    </form>
-                    <div className="divide-y divide-[var(--line2)] border border-[var(--line2)] rounded-xl">
-                      {detail.absences.map((a) => (
-                        <div key={a.id} className="p-2.5 flex items-center justify-between">
-                          <span>
-                            <strong>{a.date}</strong> · {a.type} {a.note ? `— ${a.note}` : ''}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await api(`/engineers/${detail.id}/absences/${a.id}`, { method: 'DELETE' });
-                              loadDetail(detail.id);
-                            }}
-                            className="text-[var(--muted)] hover:text-[var(--redInk)]"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {tab === 'rates' && (
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <Field
-                        label="Cost Rate (£/hr)"
-                        type="number"
-                        val={String(detail.costRate)}
-                        onChange={(v) => setDetail({ ...detail, costRate: Number(v) || 0 })}
-                      />
-                      <Field
-                        label="Charge Rate (£/hr)"
-                        type="number"
-                        val={String(detail.chargeRate)}
-                        onChange={(v) => setDetail({ ...detail, chargeRate: Number(v) || 0 })}
-                      />
-                      <Field
-                        label="Overtime Multiplier"
-                        type="number"
-                        val={String(detail.overtimeMultiplier)}
-                        onChange={(v) => setDetail({ ...detail, overtimeMultiplier: Number(v) || 1.5 })}
-                      />
-                    </div>
-                    <Button
-                      onClick={() =>
-                        saveDetail({
-                          costRate: detail.costRate,
-                          chargeRate: detail.chargeRate,
-                          hourlyRate: detail.chargeRate,
-                          overtimeMultiplier: detail.overtimeMultiplier,
-                        })
-                      }
-                    >
-                      Save Rates
-                    </Button>
-                  </div>
-                )}
-
-                {tab === 'vehicle' && (
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <Field label="Van Reg" val={detail.vanReg || ''} onChange={(v) => setDetail({ ...detail, vanReg: v })} />
-                      <Field label="Vehicle Model" val={detail.vehicleModel || ''} onChange={(v) => setDetail({ ...detail, vehicleModel: v })} />
-                      <Field label="MOT Due" type="date" val={detail.motDue || ''} onChange={(v) => setDetail({ ...detail, motDue: v })} />
-                      <Field label="Service Due" type="date" val={detail.serviceDue || ''} onChange={(v) => setDetail({ ...detail, serviceDue: v })} />
-                      <Field label="Road Tax Due" type="date" val={detail.taxDue || ''} onChange={(v) => setDetail({ ...detail, taxDue: v })} />
-                      <Field label="Insurance Due" type="date" val={detail.insuranceDue || ''} onChange={(v) => setDetail({ ...detail, insuranceDue: v })} />
-                      <Field label="Fuel Card" val={detail.fuelCard || ''} onChange={(v) => setDetail({ ...detail, fuelCard: v })} />
-                      <Field label="Tracker Ref" val={detail.trackerRef || ''} onChange={(v) => setDetail({ ...detail, trackerRef: v })} />
-                    </div>
-                    <Button
-                      onClick={() =>
-                        saveDetail({
-                          vanReg: detail.vanReg || undefined,
-                          vehicleModel: detail.vehicleModel || undefined,
-                          motDue: detail.motDue || undefined,
-                          serviceDue: detail.serviceDue || undefined,
-                          taxDue: detail.taxDue || undefined,
-                          insuranceDue: detail.insuranceDue || undefined,
-                          fuelCard: detail.fuelCard || undefined,
-                          trackerRef: detail.trackerRef || undefined,
-                        })
-                      }
-                    >
-                      Save Vehicle
-                    </Button>
-                  </div>
-                )}
-
-                {tab === 'quals' && (
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap gap-2">
-                      <input
-                        value={qualName}
-                        onChange={(e) => setQualName(e.target.value)}
-                        placeholder="Qualification / Licence (e.g. FIA BS 5839)"
-                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
-                      />
-                      <input
-                        type="date"
-                        value={qualExp}
-                        onChange={(e) => setQualExp(e.target.value)}
-                        className="px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
-                      />
-                      <Button
-                        onClick={async () => {
-                          if (!qualName.trim()) return;
-                          const next = [...(detail.qualsJson || []), { name: qualName.trim(), expires: qualExp || undefined }];
-                          setQualName('');
-                          setQualExp('');
-                          await saveDetail({ qualsJson: next });
+              <div className="overflow-x-auto">
+                <table className="ion-table text-[13px]">
+                  <thead>
+                    <tr>
+                      <th>Staff member</th>
+                      <th>Trade / role</th>
+                      <th>Van reg</th>
+                      <th>Cost / Charge</th>
+                      <th>PO limit</th>
+                      <th>Absences</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((s) => (
+                      <tr
+                        key={s.id}
+                        onClick={() => {
+                          setSelectedId(s.id);
+                          setTab('details');
                         }}
+                        className="cursor-pointer"
                       >
-                        Add
-                      </Button>
-                    </div>
-                    <div className="divide-y divide-[var(--line2)] border border-[var(--line2)] rounded-xl">
-                      {(detail.qualsJson || []).map((ql, idx) => (
-                        <div key={idx} className="p-2.5 flex items-center justify-between">
-                          <span>
-                            <strong>{ql.name}</strong> {ql.expires ? `· Expires ${ql.expires}` : ''}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => saveDetail({ qualsJson: (detail.qualsJson || []).filter((_, i) => i !== idx) })}
-                            className="text-[var(--muted)] hover:text-[var(--redInk)]"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                        <td>
+                          <div className="flex items-center gap-2.5">
+                            <Avatar initials={s.code} color={s.avatarColor} size="sm" />
+                            <div>
+                              <b className="text-[var(--head)]">{s.name}</b>
+                              <div className="text-[11.5px] text-[var(--muted)]">{s.email || s.code}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td>{s.trade || s.position || 'Engineer'}</td>
+                        <td className="num font-semibold">{s.vanReg || '—'}</td>
+                        <td className="num">
+                          £{s.costRate}/hr · <b>£{s.chargeRate}/hr</b>
+                        </td>
+                        <td className="num">£{s.poLimit}</td>
+                        <td className="num">{s.absences?.length || 0}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <section className="ion-card p-6 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <Button variant="secondary" size="sm" onClick={() => setSelectedId(null)}>
+                <ArrowLeft className="w-3.5 h-3.5" /> Back to staff
+              </Button>
+              <Avatar initials={detail.code} color={detail.avatarColor} />
+              <div>
+                <h2 className="m-0 text-[20px] font-extrabold text-[var(--head)]">{detail.name}</h2>
+                <p className="m-0 text-xs text-[var(--muted)]">
+                  {detail.trade || detail.position || 'Engineer'} · Van {detail.vanReg || 'unassigned'}
+                </p>
+              </div>
+            </div>
+          </section>
 
-                {tab === 'kit' && (
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap gap-2">
+          <section className="ion-card overflow-hidden">
+            <div className="ion-tabs">
+              {(
+                [
+                  ['details', 'Details & rates'],
+                  ['quals', `Licences & quals (${(detail.qualsJson || []).length})`],
+                  ['vehicle', 'Van & equipment'],
+                  ['stock', `Van stock (${(detail.stockItems || []).length})`],
+                  ['leave', `Absences (${detail.absences.length})`],
+                  ['perms', 'App permissions'],
+                  ['docs', 'Documents'],
+                ] as [StaffTab, string][]
+              ).map(([k, l]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setTab(k)}
+                  className={`ion-tab ${tab === k ? 'on' : ''}`}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+
+            <div className="p-6">
+              {tab === 'details' && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    saveDetail({
+                      name: detail.name,
+                      trade: detail.trade || undefined,
+                      position: detail.position || undefined,
+                      email: detail.email || undefined,
+                      phone: detail.phone || undefined,
+                      costRate: Number(detail.costRate) || 22,
+                      chargeRate: Number(detail.chargeRate) || 50,
+                      poLimit: Number(detail.poLimit) || 150,
+                      annualLeaveAllowance: Number(detail.annualLeaveAllowance) || 28,
+                    });
+                  }}
+                  className="grid sm:grid-cols-2 gap-4 text-xs"
+                >
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Full name</label>
+                    <input
+                      value={detail.name}
+                      onChange={(e) => setDetail({ ...detail, name: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Trade / role</label>
+                    <input
+                      value={detail.trade || ''}
+                      onChange={(e) => setDetail({ ...detail, trade: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Email</label>
+                    <input
+                      value={detail.email || ''}
+                      onChange={(e) => setDetail({ ...detail, email: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Phone</label>
+                    <input
+                      value={detail.phone || ''}
+                      onChange={(e) => setDetail({ ...detail, phone: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Cost rate (£/hr)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={detail.costRate}
+                      onChange={(e) => setDetail({ ...detail, costRate: Number(e.target.value) })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] num"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Charge rate (£/hr)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={detail.chargeRate}
+                      onChange={(e) => setDetail({ ...detail, chargeRate: Number(e.target.value) })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] num"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">PO approval limit (£)</label>
+                    <input
+                      type="number"
+                      value={detail.poLimit}
+                      onChange={(e) => setDetail({ ...detail, poLimit: Number(e.target.value) })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] num"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Annual leave allowance (days)</label>
+                    <input
+                      type="number"
+                      value={detail.annualLeaveAllowance}
+                      onChange={(e) => setDetail({ ...detail, annualLeaveAllowance: Number(e.target.value) })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] num"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 flex justify-end">
+                    <Button type="submit">Save staff details</Button>
+                  </div>
+                </form>
+              )}
+
+              {tab === 'quals' && (
+                <div className="space-y-4 text-xs">
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!qualName.trim()) return;
+                      const next = [...(detail.qualsJson || []), { name: qualName.trim(), expires: qualExp || undefined }];
+                      await saveDetail({ qualsJson: next });
+                      setQualName('');
+                      setQualExp('');
+                    }}
+                    className="flex flex-wrap gap-2"
+                  >
+                    <input
+                      required
+                      value={qualName}
+                      onChange={(e) => setQualName(e.target.value)}
+                      placeholder="Qualification (e.g. IPAF 3a/3b, ECS Gold Card)"
+                      className="flex-1 h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                    <input
+                      type="date"
+                      value={qualExp}
+                      onChange={(e) => setQualExp(e.target.value)}
+                      className="h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                    <Button type="submit" size="sm" className="h-10">
+                      Add licence
+                    </Button>
+                  </form>
+
+                  <table className="ion-table text-xs">
+                    <thead>
+                      <tr>
+                        <th>Qualification / Certificate</th>
+                        <th>Expiry</th>
+                        <th className="text-right">Remove</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(detail.qualsJson || []).map((ql, idx) => (
+                        <tr key={idx}>
+                          <td className="font-bold text-[var(--head)]">{ql.name}</td>
+                          <td className="num">{ql.expires || 'No expiry'}</td>
+                          <td className="text-right">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                saveDetail({ qualsJson: (detail.qualsJson || []).filter((_, i) => i !== idx) })
+                              }
+                              className="p-1 text-[var(--redInk)] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {tab === 'vehicle' && (
+                <div className="space-y-6 text-xs">
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      saveDetail({
+                        vanReg: detail.vanReg || undefined,
+                        vehicleModel: detail.vehicleModel || undefined,
+                        motDue: detail.motDue || undefined,
+                        serviceDue: detail.serviceDue || undefined,
+                        trackerRef: detail.trackerRef || undefined,
+                      });
+                    }}
+                    className="grid sm:grid-cols-3 gap-3"
+                  >
+                    <div>
+                      <label className="block font-bold mb-1">Van registration</label>
                       <input
+                        value={detail.vanReg || ''}
+                        onChange={(e) => setDetail({ ...detail, vanReg: e.target.value })}
+                        className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">Vehicle model</label>
+                      <input
+                        value={detail.vehicleModel || ''}
+                        onChange={(e) => setDetail({ ...detail, vehicleModel: e.target.value })}
+                        className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">MOT due</label>
+                      <input
+                        type="date"
+                        value={detail.motDue || ''}
+                        onChange={(e) => setDetail({ ...detail, motDue: e.target.value })}
+                        className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                      />
+                    </div>
+                    <div className="sm:col-span-3 flex justify-end">
+                      <Button type="submit">Save vehicle</Button>
+                    </div>
+                  </form>
+
+                  <div className="pt-4 border-t border-[var(--line2)] space-y-3">
+                    <h3 className="text-sm font-bold text-[var(--head)]">Test equipment &amp; kit</h3>
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!kitName.trim()) return;
+                        const next = [
+                          ...(detail.kitJson || []),
+                          { name: kitName.trim(), serial: kitSerial.trim() || undefined, calDue: kitDue || undefined },
+                        ];
+                        await saveDetail({ kitJson: next });
+                        setKitName('');
+                        setKitSerial('');
+                        setKitDue('');
+                      }}
+                      className="flex flex-wrap gap-2"
+                    >
+                      <input
+                        required
                         value={kitName}
                         onChange={(e) => setKitName(e.target.value)}
-                        placeholder="Equipment (e.g. Megger MFT1741)"
-                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
+                        placeholder="Equipment item"
+                        className="flex-1 h-10 px-3 rounded-[12px] border border-[var(--line)]"
                       />
                       <input
                         value={kitSerial}
                         onChange={(e) => setKitSerial(e.target.value)}
-                        placeholder="Serial"
-                        className="w-28 px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
+                        placeholder="Serial no."
+                        className="w-36 h-10 px-3 rounded-[12px] border border-[var(--line)]"
                       />
                       <input
                         type="date"
                         value={kitDue}
                         onChange={(e) => setKitDue(e.target.value)}
-                        className="px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
+                        className="h-10 px-3 rounded-[12px] border border-[var(--line)]"
                       />
-                      <Button
-                        onClick={async () => {
-                          if (!kitName.trim()) return;
-                          const next = [
-                            ...(detail.kitJson || []),
-                            { name: kitName.trim(), serial: kitSerial.trim() || undefined, calDue: kitDue || undefined },
-                          ];
-                          setKitName('');
-                          setKitSerial('');
-                          setKitDue('');
-                          await saveDetail({ kitJson: next });
-                        }}
-                      >
-                        Add
+                      <Button type="submit" size="sm" className="h-10">
+                        Add kit
                       </Button>
-                    </div>
-                    <div className="divide-y divide-[var(--line2)] border border-[var(--line2)] rounded-xl">
-                      {(detail.kitJson || []).map((kt, idx) => (
-                        <div key={idx} className="p-2.5 flex items-center justify-between">
-                          <span>
-                            <strong>{kt.name}</strong> {kt.serial ? `(${kt.serial})` : ''}{' '}
-                            {kt.calDue ? `· Cal due ${kt.calDue}` : ''}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => saveDetail({ kitJson: (detail.kitJson || []).filter((_, i) => i !== idx) })}
-                            className="text-[var(--muted)] hover:text-[var(--redInk)]"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                    </form>
 
-                {tab === 'stock' && (
-                  <div className="space-y-3">
-                    <form onSubmit={addVanStock} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                      <input
-                        required
-                        value={vanSku}
-                        onChange={(e) => setVanSku(e.target.value)}
-                        placeholder="SKU"
-                        className="sm:col-span-3 px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
-                      />
-                      <input
-                        required
-                        value={vanItemName}
-                        onChange={(e) => setVanItemName(e.target.value)}
-                        placeholder="Item name"
-                        className="sm:col-span-4 px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
-                      />
-                      <input
-                        type="number"
-                        value={vanQty}
-                        onChange={(e) => setVanQty(e.target.value)}
-                        placeholder="Qty"
-                        className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
-                      />
+                    <table className="ion-table text-xs">
+                      <thead>
+                        <tr>
+                          <th>Equipment</th>
+                          <th>Serial</th>
+                          <th>Calibration due</th>
+                          <th className="text-right">Remove</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(detail.kitJson || []).map((k, idx) => (
+                          <tr key={idx}>
+                            <td className="font-bold">{k.name}</td>
+                            <td className="num">{k.serial || '—'}</td>
+                            <td className="num">{k.calDue || '—'}</td>
+                            <td className="text-right">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  saveDetail({ kitJson: (detail.kitJson || []).filter((_, i) => i !== idx) })
+                                }
+                                className="p-1 text-[var(--redInk)] cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {tab === 'stock' && (
+                <div className="space-y-4 text-xs">
+                  <form onSubmit={addVanStock} className="grid sm:grid-cols-5 gap-2">
+                    <input
+                      required
+                      value={vanSku}
+                      onChange={(e) => setVanSku(e.target.value)}
+                      placeholder="SKU"
+                      className="h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                    <input
+                      required
+                      value={vanItemName}
+                      onChange={(e) => setVanItemName(e.target.value)}
+                      placeholder="Part name"
+                      className="sm:col-span-2 h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                    <input
+                      type="number"
+                      value={vanQty}
+                      onChange={(e) => setVanQty(e.target.value)}
+                      placeholder="Qty"
+                      className="h-10 px-3 rounded-[12px] border border-[var(--line)] num"
+                    />
+                    <div className="flex gap-2">
                       <input
                         type="number"
                         step="0.01"
                         value={vanCost}
                         onChange={(e) => setVanCost(e.target.value)}
-                        placeholder="Cost £"
-                        className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
+                        placeholder="£"
+                        className="flex-1 h-10 px-3 rounded-[12px] border border-[var(--line)] num"
                       />
-                      <Button type="submit" className="sm:col-span-1">
+                      <Button type="submit" size="sm" className="h-10">
                         Add
                       </Button>
-                    </form>
-                    <div className="divide-y divide-[var(--line2)] border border-[var(--line2)] rounded-xl">
-                      {(detail.stockItems || []).map((st) => (
-                        <div key={st.id} className="p-2.5 flex items-center justify-between">
-                          <div>
-                            <div className="font-bold text-[var(--head)]">
-                              {st.name} <span className="font-mono text-[var(--muted)]">({st.sku})</span>
-                            </div>
-                            <div className="text-[11px] text-[var(--muted)]">{formatGBP(st.unitCost)}</div>
-                          </div>
-                          <div className="flex items-center gap-2">
+                    </div>
+                  </form>
+
+                  <table className="ion-table text-xs">
+                    <thead>
+                      <tr>
+                        <th>SKU</th>
+                        <th>Item</th>
+                        <th>Unit cost</th>
+                        <th className="text-right">Qty on van</th>
+                        <th className="text-right">Adjust</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(detail.stockItems || []).map((item) => (
+                        <tr key={item.id}>
+                          <td className="num text-[var(--muted)]">{item.sku}</td>
+                          <td className="font-bold text-[var(--head)]">{item.name}</td>
+                          <td className="num">{formatGBP(item.unitCost)}</td>
+                          <td className="text-right num font-extrabold">{item.qty}</td>
+                          <td className="text-right space-x-1">
                             <button
                               type="button"
-                              onClick={() => adjustVanStock(st.id, -1)}
-                              className="w-6 h-6 rounded border border-[var(--line)] font-bold"
+                              onClick={() => adjustVanStock(item.id, -1)}
+                              className="px-2.5 py-1 rounded-full border border-[var(--line)] font-bold cursor-pointer"
                             >
-                              -
+                              -1
                             </button>
-                            <span className="font-bold num w-6 text-center">{st.qty}</span>
                             <button
                               type="button"
-                              onClick={() => adjustVanStock(st.id, 1)}
-                              className="w-6 h-6 rounded border border-[var(--line)] font-bold"
+                              onClick={() => adjustVanStock(item.id, 1)}
+                              className="px-2.5 py-1 rounded-full border border-[var(--line)] font-bold cursor-pointer"
                             >
-                              +
+                              +1
                             </button>
-                          </div>
-                        </div>
+                          </td>
+                        </tr>
                       ))}
-                    </div>
-                  </div>
-                )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
 
-                {tab === 'perms' && (
-                  <div className="space-y-3">
-                    <Field
-                      label="Mobile PO Limit (£)"
-                      type="number"
-                      val={String(detail.poLimit)}
-                      onChange={(v) => setDetail({ ...detail, poLimit: Number(v) || 0 })}
+              {tab === 'leave' && (
+                <div className="space-y-4 text-xs">
+                  <form onSubmit={addAbsence} className="flex flex-wrap gap-2">
+                    <input
+                      type="date"
+                      value={absDate}
+                      onChange={(e) => setAbsDate(e.target.value)}
+                      className="h-10 px-3 rounded-[12px] border border-[var(--line)]"
                     />
-                    <div className="space-y-1.5">
-                      {(['canRaisePo', 'canEditCompleted', 'seeAllJobs'] as const).map((pk) => {
-                        const checked = Boolean(detail.permissionsJson?.[pk]);
-                        return (
-                          <label key={pk} className="flex items-center gap-2 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) =>
-                                setDetail({
-                                  ...detail,
-                                  permissionsJson: { ...(detail.permissionsJson || {}), [pk]: e.target.checked },
-                                })
-                              }
-                              className="accent-[var(--lime)]"
-                            />
-                            <span>
-                              {pk === 'canRaisePo'
-                                ? 'Can raise POs on mobile app'
-                                : pk === 'canEditCompleted'
-                                  ? 'Can reopen completed visits'
-                                  : 'Can view all team jobs'}
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                    <Button
-                      onClick={() =>
-                        saveDetail({
-                          poLimit: detail.poLimit,
-                          permissionsJson: detail.permissionsJson || {},
-                        })
-                      }
+                    <select
+                      value={absType}
+                      onChange={(e) => setAbsType(e.target.value as 'LEAVE' | 'SICK' | 'TRAINING')}
+                      className="h-10 px-3 rounded-[12px] border border-[var(--line)]"
                     >
-                      Save Permissions
+                      <option value="LEAVE">Annual leave</option>
+                      <option value="SICK">Sick</option>
+                      <option value="TRAINING">Training</option>
+                    </select>
+                    <input
+                      value={absNote}
+                      onChange={(e) => setAbsNote(e.target.value)}
+                      placeholder="Note..."
+                      className="flex-1 h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                    <Button type="submit" size="sm" className="h-10">
+                      Record absence
                     </Button>
-                  </div>
-                )}
+                  </form>
 
-                {tab === 'docs' && <DocumentsTab entityType="engineer" entityId={detail.id} />}
-              </div>
-            )}
-          </div>
+                  <table className="ion-table text-xs">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Type</th>
+                        <th>Note</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {detail.absences.map((a) => (
+                        <tr key={a.id}>
+                          <td className="num font-bold">{a.date}</td>
+                          <td>{a.type}</td>
+                          <td>{a.note || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {tab === 'perms' && (
+                <div className="grid sm:grid-cols-2 gap-3 text-xs">
+                  {(
+                    [
+                      ['po', 'Raise purchase orders'],
+                      ['values', 'View job sell values'],
+                      ['assets', 'Add / edit site assets in app'],
+                      ['stock', 'Issue materials from van stock'],
+                      ['diaries', 'View other engineers diaries'],
+                    ] as const
+                  ).map(([k, label]) => {
+                    const checked = Boolean((detail.permissionsJson || {})[k]);
+                    return (
+                      <label
+                        key={k}
+                        className="flex items-center justify-between p-4 rounded-[14px] border border-[var(--line)] bg-[var(--soft)] font-bold text-[var(--head)] cursor-pointer"
+                      >
+                        <span>{label}</span>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            saveDetail({
+                              permissionsJson: { ...(detail.permissionsJson || {}), [k]: e.target.checked },
+                            })
+                          }
+                          className="accent-[var(--limeDeep)]"
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+
+              {tab === 'docs' && <DocumentsTab entityType="engineer" entityId={detail.id} />}
+            </div>
+          </section>
         </div>
-      </div>
+      )}
 
-      <Modal open={addOpen} title="Add Staff Member" onClose={() => setAddOpen(false)}>
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add staff member">
         <form onSubmit={createStaff} className="space-y-3 text-xs">
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="Initials / Code *" val={newCode} onChange={setNewCode} required />
-            <Field label="Full Name *" val={newName} onChange={setNewName} required />
-            <Field label="Trade" val={newTrade} onChange={setNewTrade} />
-            <Field label="Van Reg" val={newVan} onChange={setNewVan} />
-          </div>
+          <input
+            required
+            value={newCode}
+            onChange={(e) => setNewCode(e.target.value)}
+            placeholder="Initials / Code (e.g. JM)"
+            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+          />
+          <input
+            required
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="Full name"
+            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+          />
+          <input
+            value={newTrade}
+            onChange={(e) => setNewTrade(e.target.value)}
+            placeholder="Trade / specialty"
+            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+          />
+          <input
+            value={newVan}
+            onChange={(e) => setNewVan(e.target.value)}
+            placeholder="Van reg (optional)"
+            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+          />
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setAddOpen(false)}>
+            <Button variant="secondary" type="button" onClick={() => setAddOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit">Add Staff</Button>
+            <Button type="submit">Create staff member</Button>
           </div>
         </form>
       </Modal>
     </Layout>
-  );
-}
-
-function Field({
-  label,
-  val,
-  onChange,
-  type = 'text',
-  required = false,
-}: {
-  label: string;
-  val: string;
-  onChange: (v: string) => void;
-  type?: string;
-  required?: boolean;
-}) {
-  return (
-    <div>
-      <label className="block font-semibold text-[var(--head)] mb-1">{label}</label>
-      <input
-        type={type}
-        required={required}
-        value={val}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
-      />
-    </div>
   );
 }

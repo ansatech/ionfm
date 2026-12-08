@@ -1,12 +1,13 @@
+import { Download } from 'lucide-react';
 import type { Client, Engineer } from '../../lib/api';
 import { SearchInput } from '../ui';
 
 const TYPE_OPTIONS = [
-  ['ALL', 'All types'],
-  ['CALL', 'Call-outs'],
+  ['ALL', 'All'],
+  ['CALL', 'Call-out'],
   ['SERVICE', 'PPM'],
-  ['PROJECT', 'Projects'],
-  ['INSTALL', 'Installations'],
+  ['PROJECT', 'Project'],
+  ['INSTALL', 'Install'],
 ];
 
 export function JobFiltersBar({
@@ -16,6 +17,10 @@ export function JobFiltersBar({
   q,
   clients,
   engineers,
+  hasActiveFilters,
+  onClear,
+  onExportCsv,
+  selectedCount,
   onChange,
 }: {
   type: string;
@@ -24,30 +29,42 @@ export function JobFiltersBar({
   q: string;
   clients: Client[];
   engineers: Engineer[];
+  hasActiveFilters?: boolean;
+  onClear?: () => void;
+  onExportCsv?: () => void;
+  selectedCount?: number;
   onChange: (patch: Record<string, string>) => void;
 }) {
   return (
-    <div className="p-3 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line2)]">
-      <div className="flex flex-wrap items-center gap-1 bg-[var(--soft)] p-1 rounded-lg">
+    <div className="flex flex-wrap items-center gap-2.5 px-5 py-3.5 border-b border-[var(--line2)]">
+      <div className="seg" role="group" aria-label="Job type">
         {TYPE_OPTIONS.map(([k, l]) => (
           <button
             key={k}
             type="button"
             onClick={() => onChange({ type: k })}
-            className={`px-2.5 py-1 rounded-md text-xs font-medium ${
-              type === k ? 'bg-white shadow-xs text-[var(--head)] font-semibold' : 'text-[var(--muted)]'
-            }`}
+            className={type === k ? 'on' : ''}
           >
             {l}
           </button>
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      {hasActiveFilters && onClear && (
+        <button
+          type="button"
+          onClick={onClear}
+          className="text-[13px] font-bold text-[var(--limeInk)] underline underline-offset-4 px-1 cursor-pointer"
+        >
+          Clear filters
+        </button>
+      )}
+
+      <div className="ml-auto flex flex-wrap items-center gap-2.5">
         <select
           value={clientId}
           onChange={(e) => onChange({ clientId: e.target.value })}
-          className="px-2.5 py-1.5 text-xs rounded-lg border border-[var(--line)] bg-white"
+          className="h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-[13px] font-semibold text-[var(--head)] max-w-[200px]"
         >
           <option value="">All clients</option>
           {clients.map((c) => (
@@ -60,7 +77,7 @@ export function JobFiltersBar({
         <select
           value={engineerId}
           onChange={(e) => onChange({ engineerId: e.target.value })}
-          className="px-2.5 py-1.5 text-xs rounded-lg border border-[var(--line)] bg-white"
+          className="h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-[13px] font-semibold text-[var(--head)] max-w-[180px]"
         >
           <option value="">All engineers</option>
           <option value="none">Unassigned</option>
@@ -74,9 +91,16 @@ export function JobFiltersBar({
         <SearchInput
           value={q}
           onChange={(val) => onChange({ q: val })}
-          placeholder="Filter jobs..."
-          className="w-48"
+          placeholder="Search jobs..."
+          className="w-56"
         />
+
+        {onExportCsv && (
+          <button type="button" onClick={onExportCsv} className="ion-btn ion-btn-sm">
+            <Download className="w-3.5 h-3.5" />
+            <span>Export{selectedCount ? ` (${selectedCount})` : ''}</span>
+          </button>
+        )}
       </div>
     </div>
   );

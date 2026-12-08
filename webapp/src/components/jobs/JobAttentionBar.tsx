@@ -1,3 +1,6 @@
+import { Link } from 'react-router-dom';
+import { Plus } from 'lucide-react';
+
 export function JobAttentionBar({
   attn,
   attention,
@@ -8,14 +11,31 @@ export function JobAttentionBar({
   onToggle: (key: string) => void;
 }) {
   const items = [
-    { k: 'overdue', label: 'Jobs overdue', n: attention?.overdue ?? 0, tone: 'red' },
-    { k: 'rams', label: 'RAMS needed', n: attention?.rams ?? 0, tone: 'amber' },
-    { k: 'po', label: 'Awaiting PO', n: attention?.awaitingPo ?? 0, tone: 'amber' },
-    { k: 'unassigned', label: 'Unassigned', n: attention?.unassigned ?? 0, tone: 'slate' },
+    {
+      k: 'overdue',
+      label: 'Overdue',
+      sub: 'Past priority deadline',
+      n: attention?.overdue ?? 0,
+      tone: 'red',
+    },
+    {
+      k: 'rams',
+      label: 'RAMS outstanding',
+      sub: 'Needed before attend',
+      n: attention?.rams ?? 0,
+      tone: 'amber',
+    },
+    {
+      k: 'po',
+      label: 'Awaiting PO',
+      sub: 'Order ref needed',
+      n: attention?.awaitingPo ?? 0,
+      tone: 'amber',
+    },
   ];
 
   return (
-    <div className="flex flex-wrap gap-2">
+    <section className="attn">
       {items.map((a) => {
         const on = attn === a.k;
         return (
@@ -23,27 +43,22 @@ export function JobAttentionBar({
             key={a.k}
             type="button"
             onClick={() => onToggle(on ? '' : a.k)}
-            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-colors ${
-              on
-                ? 'bg-[var(--head)] text-white border-[var(--head)]'
-                : 'bg-white border-[var(--line)] text-[var(--head)] hover:bg-[var(--soft)]'
-            }`}
+            className={`att ${a.tone} ${on ? 'on' : ''}`}
           >
-            <span
-              className={`px-1.5 py-0.5 rounded-md text-[11px] num ${
-                a.tone === 'red'
-                  ? 'bg-[var(--redSoft)] text-[var(--redInk)]'
-                  : a.tone === 'amber'
-                    ? 'bg-[var(--amberSoft)] text-[var(--amberInk)]'
-                    : 'bg-[var(--soft)] text-[var(--ink)]'
-              }`}
-            >
-              {a.n}
+            <span className="bar" />
+            <span className="n num">{a.n}</span>
+            <span className="l">
+              {a.label}
+              <small>{a.sub}</small>
             </span>
-            <span>{a.label}</span>
           </button>
         );
       })}
-    </div>
+
+      <Link to="/jobs/new" className="ion-btn ion-btn-go ml-auto h-12 px-[22px] text-[14px]">
+        <Plus className="w-4 h-4" />
+        <span>New job</span>
+      </Link>
+    </section>
   );
 }

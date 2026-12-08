@@ -19,9 +19,11 @@
   --amber: #E39B2D;
   --amberSoft: #FFF2DD;
   --amberInk: #8A5208;
+  --amberLine: #F3D3A0;
   --red: #D64545;
   --redSoft: #FCEBEA;
   --redInk: #A92F2F;
+  --redLine: #F2C4C1;
   --slate: #4F7CA3;
   --violet: #7A62C2;
 }
@@ -31,9 +33,462 @@ body {
   background: var(--ground);
   color: var(--ink);
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
 
 .num {
   font-variant-numeric: tabular-nums;
+}
+
+/* REV15 Prototype Design System Primitives */
+.ion-card {
+  background: var(--card);
+  border-radius: 24px;
+}
+
+.ion-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 13.5px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--head);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+.ion-btn:hover {
+  border-color: #C9CDC4;
+}
+.ion-btn-go {
+  background: var(--lime);
+  border-color: var(--lime);
+  color: #1F340A;
+}
+.ion-btn-go:hover {
+  background: #82B53A;
+  border-color: #82B53A;
+}
+.ion-btn-dark {
+  background: #E7EAE4;
+  border-color: #D6DAD2;
+  color: var(--head);
+}
+.ion-btn-dark:hover {
+  background: #DEE2DA;
+}
+.ion-btn-sm {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+/* Attention KPI Strip */
+.attn {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.att {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--card);
+  border: 1px solid transparent;
+  border-radius: 18px;
+  padding: 12px 16px 12px 14px;
+  text-align: left;
+  min-width: 0;
+  cursor: pointer;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.att:hover {
+  border-color: var(--line);
+}
+.att .n {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  color: var(--head);
+  line-height: 1;
+}
+.att .l {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.25;
+}
+.att .l small {
+  display: block;
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 12px;
+}
+.att .bar {
+  width: 4px;
+  align-self: stretch;
+  border-radius: 4px;
+  background: var(--line);
+}
+.att.red .bar {
+  background: var(--red);
+}
+.att.red .n {
+  color: var(--redInk);
+}
+.att.amber .bar {
+  background: var(--amber);
+}
+.att.amber .n {
+  color: var(--amberInk);
+}
+.att.lime .bar {
+  background: var(--lime);
+}
+.att.on {
+  border-color: var(--head);
+  box-shadow: inset 0 0 0 1px var(--head);
+}
+
+/* Pill Tabs inside Cards */
+.ion-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid var(--line2);
+}
+.ion-tab {
+  flex: 1 1 auto;
+  justify-content: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  letter-spacing: -0.1px;
+  border-radius: 999px;
+  font-weight: 700;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--head);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ion-tab:hover {
+  background: var(--soft);
+}
+.ion-tab .sd {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.ion-tab .c {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  background: var(--soft);
+  color: var(--muted);
+  text-align: center;
+}
+.ion-tab.on {
+  background: #E7EAE4;
+  border-color: #D6DAD2;
+  color: var(--head);
+}
+.ion-tab.on .c {
+  background: var(--card);
+  color: var(--head);
+}
+
+/* Segmented Control */
+.seg {
+  display: inline-flex;
+  gap: 3px;
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 3px;
+}
+.seg button {
+  border: 0;
+  background: transparent;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.seg button.on {
+  background: var(--card);
+  color: var(--head);
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(47, 49, 51, 0.12);
+}
+
+/* Job Type Tags */
+.ttag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1px;
+  white-space: nowrap;
+}
+.ttag.call {
+  background: #FDE9E4;
+  color: #A8442E;
+}
+.ttag.service {
+  background: var(--limeSoft);
+  color: var(--limeInk);
+}
+.ttag.project {
+  background: #DFF1EF;
+  color: #1F6B66;
+}
+.ttag.install {
+  background: #F0EBFA;
+  color: #5A4596;
+}
+.ttag.quote {
+  background: #FFF2DD;
+  color: #8A5208;
+}
+
+/* SLA Clock Track */
+.sla {
+  width: 152px;
+}
+.sla .t {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--head);
+  white-space: nowrap;
+}
+.sla .t small {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.sla .track {
+  position: relative;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--line2);
+  margin-top: 5px;
+  overflow: hidden;
+}
+.sla .track i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 99px;
+  background: var(--lime);
+}
+.sla.amber .t {
+  color: var(--amberInk);
+}
+.sla.amber .track i {
+  background: var(--amber);
+}
+.sla.red .t {
+  color: var(--redInk);
+}
+.sla.red .track i {
+  background: var(--red);
+}
+.sla.over .track {
+  background: repeating-linear-gradient(-45deg, var(--redSoft) 0 5px, #F7D5D2 5px 10px);
+}
+.sla.over .track i {
+  background: var(--red);
+}
+.sla .due {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sla .due .left {
+  font-weight: 700;
+  color: var(--head);
+}
+.sla.amber .due .left {
+  color: var(--amberInk);
+}
+.sla.red .due .left,
+.sla.over .due .left {
+  color: var(--redInk);
+}
+
+/* Draft & PPM Banners */
+.draftb {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #FFF6E3;
+  border: 1px solid #F1DDB0;
+  color: #6B4A0C;
+  border-radius: 14px;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+.draftb b {
+  background: #F4C76B;
+  color: #4A3306;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  flex: none;
+}
+
+.ppmb {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #FFF6DC;
+  border: 1px solid #F0DCA4;
+  border-radius: 14px;
+  padding: 11px 12px 11px 14px;
+  color: #5E4708;
+}
+.ppmb.od {
+  background: #FBE9E7;
+  border-color: #F1C7C1;
+  color: #7A211A;
+}
+
+/* Tooltip for Rail Icons */
+.nav-rail-btn {
+  position: relative;
+}
+.nav-rail-btn::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: calc(100% + 12px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px);
+  background: var(--head);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s, transform 0.12s;
+  z-index: 60;
+  box-shadow: 0 6px 16px rgba(32, 34, 30, 0.2);
+}
+.nav-rail-btn:hover::after {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+.nav-rail-btn[data-tip=""]::after {
+  display: none;
+}
+
+/* Dashboard Chart Helpers */
+.dch {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: 150px auto;
+  column-gap: 10px;
+  row-gap: 6px;
+}
+.dchy {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.dchp {
+  position: relative;
+}
+.dgl {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed #E3E7DF;
+}
+.dgl.b0 {
+  border-top: 1px solid #D5DACF;
+}
+
+/* Prototype Table styling */
+table.ion-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+table.ion-table th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 11px 10px;
+  background: var(--soft);
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line2);
+}
+table.ion-table th:first-child,
+table.ion-table td:first-child {
+  padding-left: 20px;
+}
+table.ion-table th:last-child,
+table.ion-table td:last-child {
+  padding-right: 20px;
+}
+table.ion-table td {
+  padding: 13px 10px;
+  border-bottom: 1px solid var(--line2);
+  vertical-align: middle;
+}
+table.ion-table tbody tr:hover td {
+  background: #FAFBF8;
+}
+table.ion-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* A4 Document Preview (.wodoc) */
+.wodoc {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 28px;
+  box-shadow: 0 8px 24px rgba(47, 49, 51, 0.06);
 }

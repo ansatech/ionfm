@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { AlphaJumpBar } from '../components/records/AlphaJumpBar';
 import { ContactsTab } from '../components/records/ContactsTab';
@@ -45,7 +45,6 @@ export function SuppliersPage() {
   const [newCode, setNewCode] = useState('');
   const [newCat, setNewCat] = useState('');
 
-  // Catalogue item add
   const [catSku, setCatSku] = useState('');
   const [catName, setCatName] = useState('');
   const [catCost, setCatCost] = useState('0');
@@ -53,7 +52,6 @@ export function SuppliersPage() {
   async function load() {
     const rows = await api<SupplierRow[]>('/suppliers');
     setSuppliers(rows);
-    if (!selectedId && rows[0]) setSelectedId(rows[0].id);
   }
 
   useEffect(() => {
@@ -90,253 +88,311 @@ export function SuppliersPage() {
     setNewCat('');
     await load();
     setSelectedId(created.id);
+    setTab('details');
   }
 
-  async function saveDetail(patch: Record<string, unknown>) {
+  async function saveDetail(e: React.FormEvent) {
+    e.preventDefault();
     if (!detail) return;
-    await api(`/suppliers/${detail.id}`, { method: 'PATCH', body: JSON.stringify(patch) });
-    await load();
+    await api(`/suppliers/${detail.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        name: detail.name,
+        accountCode: detail.accountCode || undefined,
+        category: detail.category || undefined,
+        email: detail.email || undefined,
+        phone: detail.phone || undefined,
+        website: detail.website || undefined,
+        vatNumber: detail.vatNumber || undefined,
+        paymentTerms: detail.paymentTerms || '30 days',
+        creditLimit: Number(detail.creditLimit) || 0,
+        notes: detail.notes || undefined,
+        catalogueJson: detail.catalogueJson || [],
+      }),
+    });
+    load();
+  }
+
+  async function addCatItem(e: React.FormEvent) {
+    e.preventDefault();
+    if (!detail || !catName.trim()) return;
+    const next = [
+      ...(detail.catalogueJson || []),
+      { code: catSku.trim() || undefined, name: catName.trim(), unitCost: Number(catCost) || 0 },
+    ];
+    await api(`/suppliers/${detail.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ catalogueJson: next }),
+    });
+    setCatSku('');
+    setCatName('');
+    setCatCost('0');
+    load();
   }
 
   return (
     <Layout title="Suppliers">
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SearchInput value={q} onChange={setQ} placeholder="Search suppliers..." />
-          <Button onClick={() => setAddOpen(true)}>
-            <Plus className="w-3.5 h-3.5" /> Add Supplier
-          </Button>
-        </div>
-
-        <AlphaJumpBar
-          active={letter}
-          onSelect={setLetter}
-          total={filtered.length}
-          onExportCsv={() =>
-            exportToCsv(
-              `ionfm-suppliers-${new Date().toISOString().slice(0, 10)}.csv`,
-              ['Name', 'Account Code', 'Category', 'Email', 'Phone', 'Payment Terms'],
-              filtered.map((s) => [
-                s.name,
-                s.accountCode || '',
-                s.category || '',
-                s.email || '',
-                s.phone || '',
-                s.paymentTerms || '30 days',
-              ]),
-            )
-          }
-        />
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-4 bg-white rounded-xl border border-[var(--line)] overflow-hidden h-fit">
-            {filtered.length === 0 ? (
-              <EmptyState message="No suppliers found" />
-            ) : (
-              <div className="divide-y divide-[var(--line2)] max-h-[680px] overflow-y-auto">
-                {filtered.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setSelectedId(s.id)}
-                    className={`w-full text-left px-4 py-3 text-xs ${
-                      selectedId === s.id ? 'bg-[var(--limeSoft)]' : 'hover:bg-[var(--soft)]'
-                    }`}
-                  >
-                    <div className="font-bold text-[var(--head)]">{s.name}</div>
-                    <div className="text-[11px] text-[var(--muted)]">
-                      {s.category || 'General'} {s.accountCode ? `· ${s.accountCode}` : ''}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
+      {!detail ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SearchInput value={q} onChange={setQ} placeholder="Search suppliers..." className="w-72" />
+            <Button size="md" onClick={() => setAddOpen(true)}>
+              <Plus className="w-4 h-4" /> New supplier
+            </Button>
           </div>
 
-          <div className="lg:col-span-8 bg-white rounded-xl border border-[var(--line)] p-5 text-xs">
-            {!detail ? (
-              <EmptyState message="Select a supplier" />
+          <section className="ion-card overflow-hidden">
+            <AlphaJumpBar
+              active={letter}
+              onSelect={setLetter}
+              total={filtered.length}
+              onExportCsv={() =>
+                exportToCsv(
+                  `ionfm-suppliers-${new Date().toISOString().slice(0, 10)}.csv`,
+                  ['Supplier', 'Account Ref', 'Category', 'Email', 'Phone', 'Terms'],
+                  filtered.map((s) => [
+                    s.name,
+                    s.accountCode || '',
+                    s.category || '',
+                    s.email || '',
+                    s.phone || '',
+                    s.paymentTerms || '',
+                  ]),
+                )
+              }
+            />
+
+            {filtered.length === 0 ? (
+              <EmptyState message="No suppliers match" />
             ) : (
-              <div className="space-y-4">
-                <div className="pb-3 border-b border-[var(--line2)]">
-                  <h2 className="text-lg font-bold text-[var(--head)]">{detail.name}</h2>
-                  <div className="text-[var(--muted)]">
-                    {detail.accountCode || 'No account code'} · {detail.paymentTerms || '30 days'}
+              <div className="overflow-x-auto">
+                <table className="ion-table text-[13px]">
+                  <thead>
+                    <tr>
+                      <th>Supplier</th>
+                      <th>Account no.</th>
+                      <th>Orders email</th>
+                      <th>Phone</th>
+                      <th>Terms</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((s) => (
+                      <tr
+                        key={s.id}
+                        onClick={() => {
+                          setSelectedId(s.id);
+                          setTab('details');
+                        }}
+                        className="cursor-pointer"
+                      >
+                        <td className="font-bold text-[var(--head)]">{s.name}</td>
+                        <td className="num text-[var(--muted)]">{s.accountCode || '—'}</td>
+                        <td>{s.email || '—'}</td>
+                        <td className="num">{s.phone || '—'}</td>
+                        <td>{s.paymentTerms || '30 days'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <section className="ion-card p-6 flex items-center gap-3">
+            <Button variant="secondary" size="sm" onClick={() => setSelectedId(null)}>
+              <ArrowLeft className="w-3.5 h-3.5" /> Back to suppliers
+            </Button>
+            <div>
+              <h2 className="m-0 text-[20px] font-extrabold text-[var(--head)]">{detail.name}</h2>
+              <p className="m-0 text-xs text-[var(--muted)]">
+                Account {detail.accountCode || 'not set'} · {detail.paymentTerms || '30 days'}
+              </p>
+            </div>
+          </section>
+
+          <section className="ion-card overflow-hidden">
+            <div className="ion-tabs">
+              {(
+                [
+                  ['details', 'Details'],
+                  ['contacts', 'Contacts'],
+                  ['catalogue', `Catalogue (${(detail.catalogueJson || []).length})`],
+                  ['docs', 'Documents'],
+                ] as const
+              ).map(([k, l]) => (
+                <button key={k} type="button" onClick={() => setTab(k)} className={`ion-tab ${tab === k ? 'on' : ''}`}>
+                  {l}
+                </button>
+              ))}
+            </div>
+
+            <div className="p-6">
+              {tab === 'details' && (
+                <form onSubmit={saveDetail} className="grid sm:grid-cols-2 gap-4 text-xs">
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Supplier name</label>
+                    <input
+                      value={detail.name}
+                      onChange={(e) => setDetail({ ...detail, name: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
                   </div>
-                </div>
-
-                <div className="flex flex-wrap gap-1 border-b border-[var(--line2)]">
-                  {(
-                    [
-                      ['details', 'Details & terms'],
-                      ['contacts', 'Contacts'],
-                      ['catalogue', `Catalogue (${detail.catalogueJson?.length || 0})`],
-                      ['docs', 'Documents'],
-                    ] as const
-                  ).map(([k, lbl]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setTab(k)}
-                      className={`px-3 py-1.5 font-semibold border-b-2 ${
-                        tab === k ? 'border-[var(--lime)] text-[var(--head)]' : 'border-transparent text-[var(--muted)]'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-
-                {tab === 'details' && (
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <SField label="Account Code" val={detail.accountCode || ''} onChange={(v) => setDetail({ ...detail, accountCode: v })} />
-                      <SField label="Category" val={detail.category || ''} onChange={(v) => setDetail({ ...detail, category: v })} />
-                      <SField label="Phone" val={detail.phone || ''} onChange={(v) => setDetail({ ...detail, phone: v })} />
-                      <SField label="Email" val={detail.email || ''} onChange={(v) => setDetail({ ...detail, email: v })} />
-                      <SField label="VAT Number" val={detail.vatNumber || ''} onChange={(v) => setDetail({ ...detail, vatNumber: v })} />
-                      <SField label="Payment Terms" val={detail.paymentTerms || '30 days'} onChange={(v) => setDetail({ ...detail, paymentTerms: v })} />
-                      <SField
-                        label="Credit Limit (£)"
-                        type="number"
-                        val={String(detail.creditLimit ?? 5000)}
-                        onChange={(v) => setDetail({ ...detail, creditLimit: Number(v) || 0 })}
-                      />
-                    </div>
-                    <Button
-                      onClick={() =>
-                        saveDetail({
-                          accountCode: detail.accountCode || undefined,
-                          category: detail.category || undefined,
-                          phone: detail.phone || undefined,
-                          email: detail.email || undefined,
-                          vatNumber: detail.vatNumber || undefined,
-                          paymentTerms: detail.paymentTerms || '30 days',
-                          creditLimit: detail.creditLimit ?? 5000,
-                        })
-                      }
-                    >
-                      Save Supplier
-                    </Button>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Account ref</label>
+                    <input
+                      value={detail.accountCode || ''}
+                      onChange={(e) => setDetail({ ...detail, accountCode: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
                   </div>
-                )}
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Orders email</label>
+                    <input
+                      value={detail.email || ''}
+                      onChange={(e) => setDetail({ ...detail, email: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Phone</label>
+                    <input
+                      value={detail.phone || ''}
+                      onChange={(e) => setDetail({ ...detail, phone: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Payment terms</label>
+                    <input
+                      value={detail.paymentTerms || '30 days'}
+                      onChange={(e) => setDetail({ ...detail, paymentTerms: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Credit limit (£)</label>
+                    <input
+                      type="number"
+                      value={detail.creditLimit ?? 0}
+                      onChange={(e) => setDetail({ ...detail, creditLimit: Number(e.target.value) })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] num"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 flex justify-end">
+                    <Button type="submit">Save supplier</Button>
+                  </div>
+                </form>
+              )}
 
-                {tab === 'contacts' && <ContactsTab entityType="supplier" entityId={detail.id} />}
+              {tab === 'contacts' && <ContactsTab entityType="supplier" entityId={detail.id} />}
 
-                {tab === 'catalogue' && (
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                      <input
-                        value={catSku}
-                        onChange={(e) => setCatSku(e.target.value)}
-                        placeholder="Part code"
-                        className="sm:col-span-3 px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
-                      />
-                      <input
-                        value={catName}
-                        onChange={(e) => setCatName(e.target.value)}
-                        placeholder="Part description"
-                        className="sm:col-span-6 px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
-                      />
+              {tab === 'catalogue' && (
+                <div className="space-y-4">
+                  <form onSubmit={addCatItem} className="grid sm:grid-cols-4 gap-2 text-xs">
+                    <input
+                      value={catSku}
+                      onChange={(e) => setCatSku(e.target.value)}
+                      placeholder="SKU / Part no."
+                      className="h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                    <input
+                      required
+                      value={catName}
+                      onChange={(e) => setCatName(e.target.value)}
+                      placeholder="Item name"
+                      className="sm:col-span-2 h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                    <div className="flex gap-2">
                       <input
                         type="number"
                         step="0.01"
                         value={catCost}
                         onChange={(e) => setCatCost(e.target.value)}
-                        placeholder="Cost £"
-                        className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
+                        placeholder="£"
+                        className="flex-1 h-10 px-3 rounded-[12px] border border-[var(--line)] num"
                       />
-                      <Button
-                        className="sm:col-span-1"
-                        onClick={async () => {
-                          if (!catName.trim()) return;
-                          const next = [
-                            ...(detail.catalogueJson || []),
-                            { code: catSku.trim() || undefined, name: catName.trim(), unitCost: Number(catCost) || 0 },
-                          ];
-                          setCatSku('');
-                          setCatName('');
-                          setCatCost('0');
-                          await saveDetail({ catalogueJson: next });
-                        }}
-                      >
+                      <Button type="submit" size="sm" className="h-10">
                         Add
                       </Button>
                     </div>
-                    <div className="divide-y divide-[var(--line2)] border border-[var(--line2)] rounded-xl">
+                  </form>
+
+                  <table className="ion-table text-xs">
+                    <thead>
+                      <tr>
+                        <th>Code</th>
+                        <th>Description</th>
+                        <th className="text-right">Unit cost</th>
+                        <th className="text-right">Remove</th>
+                      </tr>
+                    </thead>
+                    <tbody>
                       {(detail.catalogueJson || []).map((c, idx) => (
-                        <div key={idx} className="p-2.5 flex items-center justify-between">
-                          <div>
-                            <span className="font-bold text-[var(--head)]">{c.name}</span>
-                            {c.code && <span className="ml-2 font-mono text-[var(--muted)]">{c.code}</span>}
-                          </div>
-                          <div className="flex items-center gap-3">
-                            <span className="font-bold num">{formatGBP(c.unitCost)}</span>
+                        <tr key={idx}>
+                          <td className="num text-[var(--muted)]">{c.code || '—'}</td>
+                          <td className="font-bold">{c.name}</td>
+                          <td className="text-right num font-bold">{formatGBP(c.unitCost)}</td>
+                          <td className="text-right">
                             <button
                               type="button"
-                              onClick={() =>
-                                saveDetail({
-                                  catalogueJson: (detail.catalogueJson || []).filter((_, i) => i !== idx),
-                                })
-                              }
-                              className="text-[var(--muted)] hover:text-[var(--redInk)]"
+                              onClick={async () => {
+                                const next = (detail.catalogueJson || []).filter((_, i) => i !== idx);
+                                await api(`/suppliers/${detail.id}`, {
+                                  method: 'PATCH',
+                                  body: JSON.stringify({ catalogueJson: next }),
+                                });
+                                load();
+                              }}
+                              className="p-1 text-[var(--redInk)] cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
-                          </div>
-                        </div>
+                          </td>
+                        </tr>
                       ))}
-                    </div>
-                  </div>
-                )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
 
-                {tab === 'docs' && <DocumentsTab entityType="supplier" entityId={detail.id} />}
-              </div>
-            )}
-          </div>
+              {tab === 'docs' && <DocumentsTab entityType="supplier" entityId={detail.id} />}
+            </div>
+          </section>
         </div>
-      </div>
+      )}
 
-      <Modal open={addOpen} title="Add Supplier" onClose={() => setAddOpen(false)}>
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add supplier">
         <form onSubmit={createSupplier} className="space-y-3 text-xs">
-          <SField label="Supplier Name *" val={newName} onChange={setNewName} required />
-          <SField label="Account Code" val={newCode} onChange={setNewCode} />
-          <SField label="Category" val={newCat} onChange={setNewCat} />
+          <input
+            required
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="Supplier name"
+            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+          />
+          <input
+            value={newCode}
+            onChange={(e) => setNewCode(e.target.value)}
+            placeholder="Account code"
+            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+          />
+          <input
+            value={newCat}
+            onChange={(e) => setNewCat(e.target.value)}
+            placeholder="Category (Electrical, Fire, Security)"
+            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+          />
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setAddOpen(false)}>
+            <Button variant="secondary" type="button" onClick={() => setAddOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit">Save Supplier</Button>
+            <Button type="submit">Create supplier</Button>
           </div>
         </form>
       </Modal>
     </Layout>
-  );
-}
-
-function SField({
-  label,
-  val,
-  onChange,
-  type = 'text',
-  required = false,
-}: {
-  label: string;
-  val: string;
-  onChange: (v: string) => void;
-  type?: string;
-  required?: boolean;
-}) {
-  return (
-    <div>
-      <label className="block font-semibold text-[var(--head)] mb-1">{label}</label>
-      <input
-        type={type}
-        required={required}
-        value={val}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)]"
-      />
-    </div>
   );
 }

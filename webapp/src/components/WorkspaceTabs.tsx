@@ -1,28 +1,57 @@
+import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { X } from 'lucide-react';
+import { Briefcase, FileSpreadsheet, X } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
+import { TypeBadge } from './ui/Badges';
 
-export function WorkspaceTabs() {
+export function WorkspaceTabs({ actions }: { actions?: React.ReactNode }) {
   const { tabs, closeTab } = useWorkspace();
   const location = useLocation();
 
-  if (tabs.length === 0) return null;
+  if (tabs.length === 0 && !actions) return null;
+
+  const isQuoteContext = location.pathname === '/quotes';
 
   return (
-    <div className="bg-[var(--soft)] border-b border-[var(--line)] px-4 lg:px-6 flex items-center gap-1.5 overflow-x-auto h-9 shrink-0">
+    <div className="flex items-end gap-1.5 px-1 -mt-1 -mb-1 flex-wrap" role="tablist">
+      {tabs.length > 0 && (
+        <Link
+          to={isQuoteContext ? '/quotes' : '/jobs'}
+          className={`inline-flex items-center gap-2 h-10 px-3.5 rounded-[14px] border text-[13px] font-bold whitespace-nowrap transition-colors ${
+            location.pathname === '/jobs' || location.pathname === '/quotes'
+              ? 'bg-[var(--head)] border-[var(--head)] text-white'
+              : 'bg-white border-[var(--line)] text-[var(--muted)] hover:text-[var(--head)]'
+          }`}
+        >
+          {isQuoteContext ? (
+            <FileSpreadsheet className="w-4 h-4" />
+          ) : (
+            <Briefcase className="w-4 h-4" />
+          )}
+          <span>{isQuoteContext ? 'Quotes' : 'Jobs'}</span>
+        </Link>
+      )}
+
       {tabs.map((t) => {
         const active = location.pathname === t.path;
+        const isNewJob = t.key === 'new-job';
         return (
           <div
             key={t.key}
-            className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors shrink-0 ${
+            role="tab"
+            className={`inline-flex items-center gap-2 h-10 pl-3.5 pr-2 rounded-[14px] border text-[13px] font-bold whitespace-nowrap transition-colors ${
               active
-                ? 'bg-white text-[var(--head)] border-[var(--line)] font-semibold shadow-2xs'
-                : 'bg-transparent text-[var(--muted)] border-transparent hover:bg-white/60 hover:text-[var(--head)]'
+                ? 'bg-[var(--head)] border-[var(--head)] text-white'
+                : 'bg-white border-[var(--line)] text-[var(--muted)] hover:text-[var(--head)]'
             }`}
           >
-            <Link to={t.path} className="max-w-[190px] truncate">
-              {t.label}
+            <Link to={t.path} className="inline-flex items-center gap-2 max-w-[230px] truncate">
+              {isNewJob && <span className="w-2 h-2 rounded-full bg-[var(--lime)] shrink-0" />}
+              {t.jobType && <TypeBadge type={t.jobType} />}
+              {t.jobNumber !== undefined && (
+                <span className="num font-extrabold">#{t.jobNumber}</span>
+              )}
+              <span className="truncate">{t.label}</span>
             </Link>
             <button
               type="button"
@@ -31,14 +60,23 @@ export function WorkspaceTabs() {
                 e.stopPropagation();
                 closeTab(t.key);
               }}
-              className="p-0.5 rounded hover:bg-[var(--soft)] text-[var(--faint)] hover:text-[var(--head)]"
+              className={`w-6 h-6 rounded-[7px] inline-flex items-center justify-center cursor-pointer transition-colors ${
+                active
+                  ? 'text-white/70 hover:text-white hover:bg-white/15'
+                  : 'text-[var(--faint)] hover:text-[var(--head)] hover:bg-[var(--soft)]'
+              }`}
               title="Close tab"
+              aria-label={`Close ${t.label}`}
             >
-              <X className="w-3 h-3" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         );
       })}
+
+      {actions && (
+        <div className="ml-auto flex items-center gap-2 flex-wrap">{actions}</div>
+      )}
     </div>
   );
 }

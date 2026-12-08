@@ -118,60 +118,78 @@ export function InvoicesPage() {
       <div className="space-y-4">
         {banner && <AlertBanner type={banner.type} text={banner.text} />}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-1.5">
+        <section className="attn">
+          <div className="att cursor-default">
+            <span className="bar" />
+            <span className="n num">{formatGBP(totals.tot)}</span>
+            <span className="l">
+              Total shown
+              <small>{invoices.length} invoices</small>
+            </span>
+          </div>
+          <div className="att amber cursor-default">
+            <span className="bar" />
+            <span className="n num">{formatGBP(totals.bal)}</span>
+            <span className="l">
+              Outstanding
+              <small>Unpaid balance</small>
+            </span>
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            {selected.size > 0 && (
+              <Button onClick={chaseSelected} className="h-12 px-[22px]">
+                <Mail className="w-4 h-4" /> Chase selected ({selected.size})
+              </Button>
+            )}
+          </div>
+        </section>
+
+        <section className="ion-card overflow-hidden">
+          <div className="ion-tabs">
             {INV_TABS.map((s) => (
               <button
                 key={s}
                 type="button"
                 onClick={() => setStatus(s)}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${
-                  status === s
-                    ? 'bg-[var(--limeSoft)] border-[var(--lime)] text-[var(--limeInk)]'
-                    : 'bg-white border-[var(--line)] text-[var(--ink)]'
-                }`}
+                className={`ion-tab ${status === s ? 'on' : ''}`}
               >
                 {s === 'CREDIT_NOTES' ? `Credit notes (${creditNotes.length})` : s}
               </button>
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <SearchInput value={q} onChange={setQ} placeholder="Search invoice#, client..." />
-            <Button variant="secondary" onClick={load}>
-              Search
-            </Button>
-            {selected.size > 0 && (
-              <Button onClick={chaseSelected}>
-                <Mail className="w-3.5 h-3.5" /> Chase selected ({selected.size})
+          <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5 border-b border-[var(--line2)]">
+            <SearchInput value={q} onChange={setQ} placeholder="Search invoice#, client..." className="w-64" />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="secondary" onClick={load}>
+                Search
               </Button>
-            )}
-            <Button
-              variant="secondary"
-              onClick={() => {
-                const list = selected.size > 0 ? invoices.filter((i) => selected.has(i.id)) : invoices;
-                exportToCsv(
-                  `ionfm-invoices-${new Date().toISOString().slice(0, 10)}.csv`,
-                  ['Invoice #', 'Client', 'Status', 'Subtotal', 'VAT', 'Total', 'Paid'],
-                  list.map((i) => [
-                    i.invoiceNumber,
-                    i.client.name,
-                    i.status,
-                    i.subtotal.toFixed(2),
-                    i.vatAmount.toFixed(2),
-                    i.total.toFixed(2),
-                    (i.paidAmount || 0).toFixed(2),
-                  ]),
-                );
-              }}
-            >
-              <Download className="w-3.5 h-3.5" /> Export CSV
-            </Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const list = selected.size > 0 ? invoices.filter((i) => selected.has(i.id)) : invoices;
+                  exportToCsv(
+                    `ionfm-invoices-${new Date().toISOString().slice(0, 10)}.csv`,
+                    ['Invoice #', 'Client', 'Status', 'Subtotal', 'VAT', 'Total', 'Paid'],
+                    list.map((i) => [
+                      i.invoiceNumber,
+                      i.client.name,
+                      i.status,
+                      i.subtotal.toFixed(2),
+                      i.vatAmount.toFixed(2),
+                      i.total.toFixed(2),
+                      (i.paidAmount || 0).toFixed(2),
+                    ]),
+                  );
+                }}
+              >
+                <Download className="w-3.5 h-3.5" /> Export
+              </Button>
+            </div>
           </div>
-        </div>
 
         {status === 'CREDIT_NOTES' ? (
-          <div className="bg-white rounded-xl border border-[var(--line)] overflow-x-auto">
+          <div className="overflow-x-auto">
             {creditNotes.length === 0 ? (
               <EmptyState message="No credit notes issued yet" />
             ) : (
@@ -202,7 +220,7 @@ export function InvoicesPage() {
             )}
           </div>
         ) : (
-          <div className="bg-white rounded-xl border border-[var(--line)] overflow-x-auto">
+          <div className="overflow-x-auto">
             {invoices.length === 0 ? (
               <EmptyState message="No invoices found" />
             ) : (
@@ -330,6 +348,7 @@ export function InvoicesPage() {
             )}
           </div>
         )}
+        </section>
       </div>
 
       {/* Record Payment Modal */}

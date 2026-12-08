@@ -13,13 +13,13 @@ export function SearchInput({
 }) {
   return (
     <div className={`relative ${className}`}>
-      <Search className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+      <Search className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
       <input
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-[var(--line)] bg-white focus:outline-none focus:border-[var(--limeDeep)]"
+        className="w-full h-10 pl-9 pr-3 text-[13.5px] rounded-[12px] border border-[var(--line)] bg-white text-[var(--head)] placeholder:text-[var(--faint)] focus:outline-none focus:border-[var(--limeDeep)] focus:ring-3 focus:ring-[var(--limeSoft)]"
       />
     </div>
   );

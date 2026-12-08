@@ -290,7 +290,7 @@ const styles = StyleSheet.create({
   scopeText: { fontSize: 11, fontWeight: '600', color: COLORS.muted },
   scopeTextActive: { color: COLORS.limeInk, fontWeight: '700' },
   sectionTitle: { fontSize: 12, fontWeight: '700', color: COLORS.muted, textTransform: 'uppercase' },
-  visitCard: { gap: 4 },
+  visitCard: { gap: 4, borderRadius: 18 },
   visitCardActive: { borderColor: COLORS.lime, borderWidth: 1.5 },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   timeBadge: { fontSize: 12, fontWeight: '800', color: COLORS.head },

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { ArrowLeft, Plus } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { AlphaJumpBar } from '../components/records/AlphaJumpBar';
 import { ContactsTab } from '../components/records/ContactsTab';
@@ -38,7 +38,6 @@ export function SubcontractorsPage() {
   async function load() {
     const rows = await api<SubRow[]>('/engineers?subcontractors=true');
     setSubs(rows);
-    if (!selectedId && rows[0]) setSelectedId(rows[0].id);
   }
 
   useEffect(() => {
@@ -75,143 +74,165 @@ export function SubcontractorsPage() {
     setEmail('');
     await load();
     setSelectedId(created.id);
+    setTab('details');
   }
 
   return (
     <Layout title="Subcontractors">
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SearchInput value={q} onChange={setQ} placeholder="Search subcontractors..." />
-          <Button onClick={() => setAddOpen(true)}>
-            <Plus className="w-3.5 h-3.5" /> Add Subcontractor
-          </Button>
-        </div>
+      {!active ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SearchInput value={q} onChange={setQ} placeholder="Search subcontractors..." className="w-72" />
+            <Button size="md" onClick={() => setAddOpen(true)}>
+              <Plus className="w-4 h-4" /> New subcontractor
+            </Button>
+          </div>
 
-        <AlphaJumpBar
-          active={letter}
-          onSelect={setLetter}
-          total={filtered.length}
-          onExportCsv={() =>
-            exportToCsv(
-              `ionfm-subcontractors-${new Date().toISOString().slice(0, 10)}.csv`,
-              ['Code', 'Company', 'Trade', 'Email', 'Phone', 'Rate'],
-              filtered.map((s) => [s.code, s.name, s.trade || '', s.email || '', s.phone || '', s.hourlyRate]),
-            )
-          }
-        />
+          <section className="ion-card overflow-hidden">
+            <AlphaJumpBar
+              active={letter}
+              onSelect={setLetter}
+              total={filtered.length}
+              onExportCsv={() =>
+                exportToCsv(
+                  `ionfm-subcontractors-${new Date().toISOString().slice(0, 10)}.csv`,
+                  ['Code', 'Name', 'Trade', 'Email', 'Phone', 'Cost Rate'],
+                  filtered.map((s) => [s.code, s.name, s.trade || '', s.email || '', s.phone || '', s.costRate]),
+                )
+              }
+            />
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-4 bg-white rounded-xl border border-[var(--line)] overflow-hidden h-fit">
             {filtered.length === 0 ? (
-              <EmptyState message="No subcontractors found" />
+              <EmptyState message="No subcontractors match" />
             ) : (
-              <div className="divide-y divide-[var(--line2)]">
-                {filtered.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setSelectedId(s.id)}
-                    className={`w-full text-left px-4 py-3 flex items-center gap-3 text-xs ${
-                      selectedId === s.id ? 'bg-[var(--limeSoft)]' : 'hover:bg-[var(--soft)]'
-                    }`}
-                  >
-                    <Avatar initials={s.code} color={s.avatarColor} />
-                    <div>
-                      <div className="font-bold text-[var(--head)]">{s.name}</div>
-                      <div className="text-[11px] text-[var(--muted)]">{s.trade || 'Specialist'}</div>
-                    </div>
-                  </button>
-                ))}
+              <div className="overflow-x-auto">
+                <table className="ion-table text-[13px]">
+                  <thead>
+                    <tr>
+                      <th>Subcontractor</th>
+                      <th>Trade</th>
+                      <th>Email</th>
+                      <th>Phone</th>
+                      <th className="text-right">Cost / hr</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((s) => (
+                      <tr
+                        key={s.id}
+                        onClick={() => {
+                          setSelectedId(s.id);
+                          setTab('details');
+                        }}
+                        className="cursor-pointer"
+                      >
+                        <td>
+                          <div className="flex items-center gap-2.5">
+                            <Avatar initials={s.code} color={s.avatarColor} size="sm" />
+                            <b className="text-[var(--head)]">{s.name}</b>
+                          </div>
+                        </td>
+                        <td>{s.trade || '—'}</td>
+                        <td className="text-[var(--muted)]">{s.email || '—'}</td>
+                        <td className="num">{s.phone || '—'}</td>
+                        <td className="text-right num font-bold">£{s.costRate}/hr</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
-          </div>
-
-          <div className="lg:col-span-8 bg-white rounded-xl border border-[var(--line)] p-5 text-xs">
-            {!active ? (
-              <EmptyState message="Select a subcontractor" />
-            ) : (
-              <div className="space-y-4">
-                <div className="flex items-center gap-3 pb-3 border-b border-[var(--line2)]">
-                  <Avatar initials={active.code} color={active.avatarColor} />
-                  <div>
-                    <h2 className="text-lg font-bold text-[var(--head)]">{active.name}</h2>
-                    <div className="text-[var(--muted)]">{active.trade || 'Subcontractor'}</div>
-                  </div>
-                </div>
-
-                <div className="flex gap-1 border-b border-[var(--line2)]">
-                  {(
-                    [
-                      ['details', 'Company & rates'],
-                      ['contacts', 'Contacts'],
-                      ['docs', 'Compliance docs'],
-                    ] as const
-                  ).map(([k, lbl]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setTab(k)}
-                      className={`px-3 py-1.5 font-semibold border-b-2 ${
-                        tab === k ? 'border-[var(--lime)] text-[var(--head)]' : 'border-transparent text-[var(--muted)]'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-
-                {tab === 'details' && (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <div className="text-[var(--muted)]">Contact</div>
-                      <div className="font-bold text-[var(--head)]">{active.contactName || '—'}</div>
-                    </div>
-                    <div>
-                      <div className="text-[var(--muted)]">Email / Phone</div>
-                      <div className="font-bold text-[var(--head)]">
-                        {active.email || '—'} {active.phone ? `· ${active.phone}` : ''}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[var(--muted)]">Hourly Rate</div>
-                      <div className="font-bold text-[var(--head)]">£{active.hourlyRate}</div>
-                    </div>
-                  </div>
-                )}
-
-                {tab === 'contacts' && <ContactsTab entityType="subcontractor" entityId={active.id} />}
-                {tab === 'docs' && <DocumentsTab entityType="subcontractor" entityId={active.id} />}
-              </div>
-            )}
-          </div>
+          </section>
         </div>
-      </div>
+      ) : (
+        <div className="space-y-4">
+          <section className="ion-card p-6 flex items-center gap-3">
+            <Button variant="secondary" size="sm" onClick={() => setSelectedId(null)}>
+              <ArrowLeft className="w-3.5 h-3.5" /> Back to subcontractors
+            </Button>
+            <Avatar initials={active.code} color={active.avatarColor} />
+            <div>
+              <h2 className="m-0 text-[20px] font-extrabold text-[var(--head)]">{active.name}</h2>
+              <p className="m-0 text-xs text-[var(--muted)]">{active.trade || 'Specialist trade'}</p>
+            </div>
+          </section>
 
-      <Modal open={addOpen} title="Add Subcontractor" onClose={() => setAddOpen(false)}>
+          <section className="ion-card overflow-hidden">
+            <div className="ion-tabs">
+              {(
+                [
+                  ['details', 'Details'],
+                  ['contacts', 'Contacts'],
+                  ['docs', 'Documents'],
+                ] as const
+              ).map(([k, l]) => (
+                <button key={k} type="button" onClick={() => setTab(k)} className={`ion-tab ${tab === k ? 'on' : ''}`}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            <div className="p-6">
+              {tab === 'details' && (
+                <div className="grid sm:grid-cols-2 gap-4 text-xs">
+                  <div className="p-4 rounded-[14px] bg-[var(--soft)]">
+                    <span className="text-[var(--muted)]">Code</span>
+                    <div className="text-sm font-bold text-[var(--head)] mt-0.5">{active.code}</div>
+                  </div>
+                  <div className="p-4 rounded-[14px] bg-[var(--soft)]">
+                    <span className="text-[var(--muted)]">Trade</span>
+                    <div className="text-sm font-bold text-[var(--head)] mt-0.5">{active.trade || '—'}</div>
+                  </div>
+                  <div className="p-4 rounded-[14px] bg-[var(--soft)]">
+                    <span className="text-[var(--muted)]">Email</span>
+                    <div className="text-sm font-bold text-[var(--head)] mt-0.5">{active.email || '—'}</div>
+                  </div>
+                  <div className="p-4 rounded-[14px] bg-[var(--soft)]">
+                    <span className="text-[var(--muted)]">Hourly cost rate</span>
+                    <div className="text-sm font-bold text-[var(--head)] mt-0.5 num">£{active.costRate}/hr</div>
+                  </div>
+                </div>
+              )}
+              {tab === 'contacts' && <ContactsTab entityType="subcontractor" entityId={active.id} />}
+              {tab === 'docs' && <DocumentsTab entityType="subcontractor" entityId={active.id} />}
+            </div>
+          </section>
+        </div>
+      )}
+
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add subcontractor">
         <form onSubmit={createSub} className="space-y-3 text-xs">
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block font-semibold mb-1">Code *</label>
-              <input required value={code} onChange={(e) => setCode(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)]" />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Company Name *</label>
-              <input required value={name} onChange={(e) => setName(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)]" />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Trade</label>
-              <input value={trade} onChange={(e) => setTrade(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)]" />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Email</label>
-              <input value={email} onChange={(e) => setEmail(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)]" />
-            </div>
-          </div>
+          <input
+            required
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder="Code (e.g. NWS)"
+            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+          />
+          <input
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Company name"
+            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+          />
+          <input
+            value={trade}
+            onChange={(e) => setTrade(e.target.value)}
+            placeholder="Trade"
+            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+          />
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="Orders email"
+            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+          />
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setAddOpen(false)}>
+            <Button variant="secondary" type="button" onClick={() => setAddOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit">Save</Button>
+            <Button type="submit">Create subcontractor</Button>
           </div>
         </form>
       </Modal>

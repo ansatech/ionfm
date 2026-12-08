@@ -138,23 +138,43 @@ export function PurchaseOrdersPage() {
       <div className="space-y-4">
         {banner && <AlertBanner type={banner.type} text={banner.text} />}
 
+        <section className="attn">
+          <div className="att cursor-default">
+            <span className="bar" />
+            <span className="n num">{pos.filter((p) => ['RAISED', 'ORDERED', 'PARTIAL'].includes(p.status)).length}</span>
+            <span className="l">
+              Open POs
+              <small>Awaiting delivery</small>
+            </span>
+          </div>
+          <div className="att amber cursor-default">
+            <span className="bar" />
+            <span className="n num">{pos.filter((p) => p.status === 'IN_QUERY').length}</span>
+            <span className="l">
+              In query
+              <small>Waiting on supplier</small>
+            </span>
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            <Button onClick={() => setInvModal(true)} className="h-12 px-[22px]">
+              <Plus className="w-4 h-4" /> Log supplier invoice
+            </Button>
+          </div>
+        </section>
+
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-lg bg-white border border-[var(--line)] p-0.5 text-xs">
+          <div className="seg">
             <button
               type="button"
               onClick={() => setView('pos')}
-              className={`px-3.5 py-1.5 rounded-md font-semibold ${
-                view === 'pos' ? 'bg-[var(--limeSoft)] text-[var(--limeInk)]' : 'text-[var(--muted)]'
-              }`}
+              className={view === 'pos' ? 'on' : ''}
             >
               Purchase orders ({pos.length})
             </button>
             <button
               type="button"
               onClick={() => setView('sinv')}
-              className={`px-3.5 py-1.5 rounded-md font-semibold ${
-                view === 'sinv' ? 'bg-[var(--limeSoft)] text-[var(--limeInk)]' : 'text-[var(--muted)]'
-              }`}
+              className={view === 'sinv' ? 'on' : ''}
             >
               Supplier invoices ({sinvs.length})
             </button>
@@ -176,34 +196,27 @@ export function PurchaseOrdersPage() {
                 );
               }}
             >
-              <Download className="w-3.5 h-3.5" /> Export CSV
-            </Button>
-            <Button onClick={() => setInvModal(true)}>
-              <Plus className="w-3.5 h-3.5" /> Log Supplier Invoice
+              <Download className="w-3.5 h-3.5" /> Export
             </Button>
           </div>
         </div>
 
         {view === 'pos' ? (
-          <>
-            <div className="flex flex-wrap gap-1.5">
+          <section className="ion-card overflow-hidden">
+            <div className="ion-tabs">
               {PO_TABS.map((s) => (
                 <button
                   key={s}
                   type="button"
                   onClick={() => setStatus(s)}
-                  className={`px-3 py-1 rounded-full text-xs font-semibold border ${
-                    status === s
-                      ? 'bg-[var(--limeSoft)] border-[var(--lime)] text-[var(--limeInk)]'
-                      : 'bg-white border-[var(--line)] text-[var(--ink)]'
-                  }`}
+                  className={`ion-tab ${status === s ? 'on' : ''}`}
                 >
                   {s.replace('_', ' ')}
                 </button>
               ))}
             </div>
 
-            <div className="bg-white rounded-xl border border-[var(--line)] overflow-x-auto">
+            <div className="overflow-x-auto">
               {pos.length === 0 ? (
                 <EmptyState message="No purchase orders match filter" />
               ) : (
@@ -263,7 +276,14 @@ export function PurchaseOrdersPage() {
                             <div className="text-[11px] text-[var(--redInk)] font-semibold">Query: {po.queryReason}</div>
                           )}
                         </td>
-                        <td className="px-3 py-2.5 font-semibold">{po.status}</td>
+                        <td className="px-3 py-2.5 font-semibold">
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-bold bg-[var(--soft)] text-[var(--head)]">
+                            {po.status === 'APPROVED' ? 'Approved' : po.status}
+                          </span>
+                          {po.status === 'APPROVED' && (
+                            <small className="block text-[11px] text-[var(--muted)] mt-0.5">Not sent yet</small>
+                          )}
+                        </td>
                         <td className="px-3 py-2.5 text-right font-bold num">{formatGBP(po.total)}</td>
                         <td className="px-3 py-2.5 text-right">
                           <div className="inline-flex gap-1.5">
@@ -304,7 +324,7 @@ export function PurchaseOrdersPage() {
                 </table>
               )}
             </div>
-          </>
+          </section>
         ) : (
           <div className="bg-white rounded-xl border border-[var(--line)] overflow-x-auto">
             {sinvs.length === 0 ? (

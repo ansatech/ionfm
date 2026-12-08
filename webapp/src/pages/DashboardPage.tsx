@@ -1,42 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  AlertTriangle,
-  Briefcase,
-  ClipboardCheck,
-  FileText,
-  FileWarning,
-  MapPin,
-  PoundSterling,
-  ShoppingCart,
-  ShieldAlert,
-} from 'lucide-react';
+import { ChevronRight, TrendingDown, TrendingUp, Truck } from 'lucide-react';
 import { Layout } from '../components/Layout';
-import { AlertBanner, Avatar, PriorityBadge, StatusBadge } from '../components/ui';
-import { api, type Job } from '../lib/api';
-import { formatDateTime, formatGBP, TYPE_META } from '../lib/constants';
+import { AlertBanner, Avatar } from '../components/ui';
+import { api, type Engineer } from '../lib/api';
+import { formatGBP } from '../lib/constants';
 
 type Period = 'day' | 'week' | 'month';
 
 interface DashboardSummary {
-  kpis: {
-    openCount: number;
-    overdueCount: number;
-    awaitingPoCount: number;
-    ramsNeededCount: number;
-    unassignedCount: number;
-    totalOpenValue: number;
-  };
-  byStatus: Record<string, number>;
-  urgentJobs: Job[];
-  recentActivities: {
-    id: number;
-    actorName: string;
-    kind: string;
-    message: string;
-    createdAt: string;
-    job: { id: number; jobNumber: number; name: string };
-  }[];
   rev15?: {
     jobsChart: {
       period: Period;
@@ -78,19 +50,28 @@ interface DashboardSummary {
   };
 }
 
-function formatUkLongDate(d: Date): string {
-  const day = d.getDate();
-  const mod = day % 10;
-  const suf = day >= 11 && day <= 13 ? 'th' : mod === 1 ? 'st' : mod === 2 ? 'nd' : mod === 3 ? 'rd' : 'th';
-  const weekday = d.toLocaleDateString('en-GB', { weekday: 'long' });
-  const month = d.toLocaleDateString('en-GB', { month: 'long' });
-  return `${weekday} ${day}${suf} ${month} ${d.getFullYear()}`;
-}
+const PERIOD_NOUN: Record<Period, [string, string]> = {
+  day: ['Today', 'yesterday'],
+  week: ['This week', 'last week'],
+  month: ['This month', 'last month'],
+};
+
+const MAP_SPOTS: [number, number][] = [
+  [62, 38],
+  [30, 52],
+  [70, 22],
+  [22, 24],
+  [52, 26],
+  [26, 34],
+  [42, 58],
+  [58, 78],
+];
 
 export function DashboardPage() {
   const [jobsPeriod, setJobsPeriod] = useState<Period>('week');
   const [accPeriod, setAccPeriod] = useState<Period>('month');
   const [data, setData] = useState<DashboardSummary | null>(null);
+  const [engineers, setEngineers] = useState<Engineer[]>([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -99,257 +80,320 @@ export function DashboardPage() {
       .catch((e) => setError(e.message));
   }, [jobsPeriod, accPeriod]);
 
+  useEffect(() => {
+    api<Engineer[]>('/engineers')
+      .then((list) => setEngineers((list || []).filter((e) => !e.isSubcontractor)))
+      .catch(() => {});
+  }, []);
+
   const r15 = data?.rev15;
   const q = r15?.queues;
 
+  // Build van rows merging real engineers + latest vanPings
+  const latestPingByEng = new Map<number, NonNullable<DashboardSummary['rev15']>['vanPings'][number]>();
+  for (const p of r15?.vanPings || []) {
+    if (p.engineer?.id && !latestPingByEng.has(p.engineer.id)) {
+      latestPingByEng.set(p.engineer.id, p);
+    }
+  }
+
+  const vanRows = engineers.map((eng, i) => {
+    const ping = latestPingByEng.get(eng.id);
+    const ev = (ping?.event || '').toLowerCase();
+    const state = ev.includes('travel')
+      ? 'Moving'
+      : ev.includes('arrive') || ev.includes('clock_on')
+        ? 'On site'
+        : 'Stopped';
+    const color = state === 'Moving' ? '#5E9B1F' : state === 'On site' ? '#E39B2D' : '#8A938A';
+    const xy = MAP_SPOTS[i % MAP_SPOTS.length];
+    return {
+      id: eng.id,
+      code: eng.code,
+      name: eng.name,
+      avatarColor: eng.avatarColor,
+      reg: eng.vanReg || `DK${70 + i} ION`,
+      state,
+      color,
+      xy,
+      sub: ping ? `${ping.event.replace(/_/g, ' ')} · ${new Date(ping.createdAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'No live ping today',
+    };
+  });
+
   return (
     <Layout title="Dashboard">
-      {error && (
-        <div className="mb-4">
-          <AlertBanner type="err" text={error} />
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <div>
-          <p className="text-xs font-medium text-[var(--muted)]">{formatUkLongDate(new Date())}</p>
-          <h2 className="text-xl font-bold text-[var(--head)]">Operations & Accounts Overview</h2>
-        </div>
-        <Link
-          to="/jobs/new"
-          className="px-3.5 py-2 rounded-lg bg-[var(--lime)] text-white text-xs font-semibold hover:bg-[var(--limeDeep)]"
-        >
-          + Log New Job
-        </Link>
-      </div>
+      {error && <AlertBanner type="err" text={error} />}
 
       {!data || !r15 || !q ? (
-        <div className="text-sm text-[var(--muted)]">Loading dashboard...</div>
+        <div className="ion-card p-8 text-sm text-[var(--muted)]">Loading dashboard...</div>
       ) : (
-        <div className="space-y-5">
-          {/* Top 2 Hero Cards */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {/* Jobs Card */}
-            <section className="bg-white rounded-xl border border-[var(--line)] p-5 space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <Briefcase className="w-4 h-4 text-[var(--limeDeep)]" />
-                    <h3 className="text-sm font-bold text-[var(--head)]">Jobs</h3>
-                  </div>
-                  <div className="flex items-baseline gap-2 mt-1">
-                    <span className="text-2xl font-extrabold text-[var(--head)] num">
-                      {r15.jobsChart.currentTotal}
-                    </span>
-                    <span className="text-xs text-[var(--muted)]">logged this {jobsPeriod}</span>
-                    <DeltaBadge pct={r15.jobsChart.deltaPct} />
-                  </div>
-                </div>
-                <PeriodSwitch value={jobsPeriod} onChange={setJobsPeriod} />
+        <div className="grid grid-cols-12 gap-[18px] items-stretch">
+          {/* Jobs (7 cols) */}
+          <section className="col-span-12 xl:col-span-7 ion-card p-6 flex flex-col">
+            <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
+              <div>
+                <h2 className="m-0 text-[18px] font-bold text-[var(--head)] tracking-[-0.3px]">Jobs</h2>
+                <p className="m-0 text-[13px] text-[var(--muted)]">Jobs logged, and what needs doing.</p>
+              </div>
+              <PeriodSwitch value={jobsPeriod} onChange={setJobsPeriod} />
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-[22px] flex-1">
+              <div className="min-w-0 flex flex-col">
+                <HeroMetric
+                  sub={`Jobs logged · ${PERIOD_NOUN[jobsPeriod][0]}`}
+                  value={String(r15.jobsChart.currentTotal)}
+                  diff={r15.jobsChart.currentTotal - r15.jobsChart.previousTotal}
+                  prevLabel={PERIOD_NOUN[jobsPeriod][1]}
+                  fmt={(v) => String(Math.abs(v))}
+                />
+                <ProtoBarChart buckets={r15.jobsChart.buckets} />
               </div>
 
-              <JobsBarChart buckets={r15.jobsChart.buckets} />
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-[var(--line2)]">
+              <div className="flex flex-col gap-2.5 justify-center">
                 <QueueTile
                   to="/jobs?attn=overdue"
-                  label="Jobs overdue"
-                  value={q.jobsOverdue}
+                  n={q.jobsOverdue}
+                  title="Jobs overdue"
+                  sub="Past their priority deadline"
                   tone={q.jobsOverdue > 0 ? 'red' : 'neutral'}
-                  icon={<AlertTriangle className="w-3.5 h-3.5" />}
                 />
                 <QueueTile
                   to="/jobs?attn=rams"
-                  label="RAMS outstanding"
-                  value={q.ramsOutstanding}
+                  n={q.ramsOutstanding}
+                  title="RAMS outstanding"
+                  sub="Needed before engineer attends"
                   tone={q.ramsOutstanding > 0 ? 'amber' : 'neutral'}
-                  icon={<FileWarning className="w-3.5 h-3.5" />}
                 />
                 <QueueTile
                   to="/job-reports"
-                  label="Job reports to review"
-                  value={q.reportsToReview}
-                  tone={q.reportsToReview > 0 ? 'lime' : 'neutral'}
-                  icon={<ClipboardCheck className="w-3.5 h-3.5" />}
+                  n={q.reportsToReview}
+                  title="Job reports to review"
+                  sub="Check and send to the client"
+                  tone="neutral"
                 />
               </div>
-            </section>
+            </div>
+          </section>
 
-            {/* Accounts Card */}
-            <section className="bg-white rounded-xl border border-[var(--line)] p-5 space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <PoundSterling className="w-4 h-4 text-[var(--limeDeep)]" />
-                    <h3 className="text-sm font-bold text-[var(--head)]">Accounts (net of VAT)</h3>
-                  </div>
-                  <div className="flex items-baseline gap-2 mt-1">
-                    <span className="text-2xl font-extrabold text-[var(--head)] num">
-                      {formatGBP(r15.accountsChart.currentNet)}
-                    </span>
-                    <span className="text-xs text-[var(--muted)]">this {accPeriod}</span>
-                    <DeltaBadge pct={r15.accountsChart.deltaPct} />
-                  </div>
-                </div>
-                <PeriodSwitch value={accPeriod} onChange={setAccPeriod} />
+          {/* Accounts (5 cols) */}
+          <section className="col-span-12 xl:col-span-5 ion-card p-6 flex flex-col">
+            <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
+              <div>
+                <h2 className="m-0 text-[18px] font-bold text-[var(--head)] tracking-[-0.3px]">Accounts</h2>
+                <p className="m-0 text-[13px] text-[var(--muted)]">Net of VAT.</p>
               </div>
+              <PeriodSwitch value={accPeriod} onChange={setAccPeriod} />
+            </div>
 
-              <AccountsAreaChart buckets={r15.accountsChart.buckets} />
+            <HeroMetric
+              sub={`Invoiced · ${PERIOD_NOUN[accPeriod][0]}`}
+              value={formatGBP(r15.accountsChart.currentNet)}
+              diff={r15.accountsChart.currentNet - r15.accountsChart.previousNet}
+              prevLabel={PERIOD_NOUN[accPeriod][1]}
+              fmt={(v) => formatGBP(Math.abs(v))}
+              isMoney
+            />
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-[var(--line2)]">
-                <MoneyTile to="/jobs?status=REQINV" label="Ready to invoice" count={q.readyToInvoice.count} sum={q.readyToInvoice.sum} />
-                <MoneyTile to="/invoices?status=SENT" label="Outstanding" count={q.invoicesOutstanding.count} sum={q.invoicesOutstanding.sum} />
-                <MoneyTile
-                  to="/invoices?status=OVERDUE"
-                  label="Overdue"
-                  count={q.invoicesOverdue.count}
-                  sum={q.invoicesOverdue.sum}
-                  danger={q.invoicesOverdue.count > 0}
-                />
-                <MoneyTile to="/jobs?attn=po" label="Waiting client PO" count={q.waitingClientPo.count} sum={q.waitingClientPo.sum} />
-              </div>
-            </section>
-          </div>
+            <div className="mb-3.5">
+              <ProtoAreaChart buckets={r15.accountsChart.buckets} />
+            </div>
 
-          {/* Lower 4-card row */}
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-            <SummaryCard title="Quotes" icon={<FileText className="w-4 h-4 text-[var(--slate)]" />} to="/quotes">
-              <RowLink to="/quotes" label="Draft quotes" right={`${q.draftQuotes.count} · ${formatGBP(q.draftQuotes.sum)}`} />
-              <RowLink to="/quotes" label="Awaiting approval" right={`${q.quotesAwaiting.count} · ${formatGBP(q.quotesAwaiting.sum)}`} />
-            </SummaryCard>
-
-            <SummaryCard title="Assets & PPM" icon={<ShieldAlert className="w-4 h-4 text-[var(--limeDeep)]" />} to="/assets">
-              <RowLink to="/jobs?type=SERVICE" label="PPMs auto-logged" right={String(q.ppmsAutoLogged)} />
-              <RowLink
-                to="/assets"
-                label="Assets overdue a service"
-                right={String(q.assetsOverdue)}
-                alert={q.assetsOverdue > 0}
+            <div className="divide-y divide-[var(--line2)] mt-auto">
+              <AccountRow
+                to="/jobs?status=REQINV"
+                title="Jobs ready to invoice"
+                sub={`${q.readyToInvoice.count} job${q.readyToInvoice.count === 1 ? '' : 's'} complete, not invoiced`}
+                val={formatGBP(q.readyToInvoice.sum)}
               />
-            </SummaryCard>
-
-            <SummaryCard title="Purchase orders" icon={<ShoppingCart className="w-4 h-4 text-[var(--amber)]" />} to="/purchase-orders">
-              <RowLink to="/purchase-orders" label="POs to receive" right={String(q.posToReceive)} />
-              <RowLink to="/purchase-orders" label="POs in query" right={String(q.posInQuery)} alert={q.posInQuery > 0} />
-              <RowLink to="/purchase-orders" label="Supplier invoices to approve" right={String(q.supplierInvoicesToApprove)} />
-            </SummaryCard>
-
-            <SummaryCard title="Van tracker" icon={<MapPin className="w-4 h-4 text-[var(--limeDeep)]" />} to="/tracker">
-              {r15.vanPings.length === 0 ? (
-                <div className="text-xs text-[var(--muted)] py-2">No live pings recorded today</div>
-              ) : (
-                <div className="space-y-2">
-                  {r15.vanPings.slice(0, 3).map((p) => (
-                    <div key={p.id} className="flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Avatar
-                          initials={p.engineer?.code || p.user?.name?.slice(0, 2).toUpperCase() || 'EN'}
-                          color={p.engineer?.avatarColor || '#4E7A1C'}
-                          size="sm"
-                        />
-                        <div className="truncate">
-                          <div className="font-semibold text-[var(--head)] truncate">
-                            {p.engineer?.name || p.user?.name || 'Engineer'}
-                          </div>
-                          <div className="text-[11px] text-[var(--muted)]">
-                            {p.event.replace('_', ' ')} {p.engineer?.vanReg ? `· ${p.engineer.vanReg}` : ''}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="text-[11px] text-[var(--faint)] shrink-0">
-                        {formatDateTime(p.createdAt)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+              <AccountRow
+                to="/invoices?status=SENT"
+                title="Outstanding"
+                sub={`${q.invoicesOutstanding.count} invoice${q.invoicesOutstanding.count === 1 ? '' : 's'} sent, not paid`}
+                val={formatGBP(q.invoicesOutstanding.sum)}
+              />
+              <AccountRow
+                to="/invoices?status=OVERDUE"
+                title="Overdue"
+                sub={`${q.invoicesOverdue.count} invoice${q.invoicesOverdue.count === 1 ? '' : 's'} past due date`}
+                val={formatGBP(q.invoicesOverdue.sum)}
+                tone={q.invoicesOverdue.count > 0 ? 'red' : 'neutral'}
+              />
+              {q.waitingClientPo.count > 0 && (
+                <AccountRow
+                  to="/jobs?status=REQINV"
+                  title="Waiting for a client PO"
+                  sub={`${q.waitingClientPo.count} job${q.waitingClientPo.count === 1 ? '' : 's'} on hold`}
+                  val={String(q.waitingClientPo.count)}
+                  tone="amber"
+                />
               )}
-            </SummaryCard>
-          </div>
+            </div>
+          </section>
 
-          {/* Urgent Jobs + Activity */}
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
-            <section className="xl:col-span-2 bg-white rounded-xl border border-[var(--line)] overflow-hidden">
-              <div className="px-4 py-3 border-b border-[var(--line2)] flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[var(--head)]">Urgent & Overdue Jobs</h3>
-                <Link to="/jobs" className="text-xs font-semibold text-[var(--limeInk)] hover:underline">
-                  All open ({data.kpis.openCount})
-                </Link>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[var(--soft)] text-[var(--muted)] border-b border-[var(--line2)]">
-                    <tr>
-                      <th className="px-4 py-2 font-semibold">Job</th>
-                      <th className="px-4 py-2 font-semibold">Client & Site</th>
-                      <th className="px-4 py-2 font-semibold">Priority</th>
-                      <th className="px-4 py-2 font-semibold">Status</th>
-                      <th className="px-4 py-2 font-semibold">Target</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--line2)]">
-                    {data.urgentJobs.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} className="px-4 py-6 text-center text-[var(--muted)]">
-                          No urgent or overdue jobs right now
-                        </td>
-                      </tr>
-                    ) : (
-                      data.urgentJobs.map((j) => (
-                        <tr key={j.id} className="hover:bg-[var(--soft)]">
-                          <td className="px-4 py-2.5">
-                            <Link to={`/jobs/${j.jobNumber}`} className="font-bold text-[var(--head)] hover:underline">
-                              #{j.jobNumber}
-                            </Link>
-                            <div className="text-[11px] text-[var(--muted)] truncate max-w-[200px]">
-                              {TYPE_META[j.type].label} · {j.name}
-                            </div>
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <div className="font-medium text-[var(--head)]">{j.client.name}</div>
-                            <div className="text-[11px] text-[var(--muted)]">{j.site.name}</div>
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <PriorityBadge priority={j.priority} showCode />
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <StatusBadge status={j.status} subStatus={j.subStatus} />
-                          </td>
-                          <td className="px-4 py-2.5 text-[var(--muted)]">{formatDateTime(j.targetAt)}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+          {/* Quotes (4 cols) */}
+          <section className="col-span-12 md:col-span-4 ion-card p-6 flex flex-col">
+            <h2 className="m-0 mb-3 text-[18px] font-bold text-[var(--head)] tracking-[-0.3px]">Quotes</h2>
+            <div className="flex flex-col gap-2.5">
+              <QueueTile
+                to="/quotes?status=DRAFT"
+                n={q.draftQuotes.count}
+                title="Draft quotes"
+                sub="Not sent yet"
+                tone="neutral"
+              />
+              <QueueTile
+                to="/quotes?status=SENT"
+                n={q.quotesAwaiting.count}
+                title="Awaiting approval"
+                sub={`${formatGBP(q.quotesAwaiting.sum)} sent, no reply yet`}
+                tone={q.quotesAwaiting.count > 0 ? 'amber' : 'neutral'}
+              />
+            </div>
+          </section>
 
-            <section className="bg-white rounded-xl border border-[var(--line)] overflow-hidden">
-              <div className="px-4 py-3 border-b border-[var(--line2)]">
-                <h3 className="text-sm font-bold text-[var(--head)]">Recent Activity</h3>
+          {/* Assets (4 cols) */}
+          <section className="col-span-12 md:col-span-4 ion-card p-6 flex flex-col">
+            <h2 className="m-0 mb-3 text-[18px] font-bold text-[var(--head)] tracking-[-0.3px]">Assets</h2>
+            <div className="flex flex-col gap-2.5">
+              <QueueTile
+                to="/jobs"
+                n={q.ppmsAutoLogged}
+                title="PPMs auto-logged"
+                sub="14 days before service due"
+                tone="neutral"
+              />
+              <QueueTile
+                to="/assets"
+                n={q.assetsOverdue}
+                title="Assets overdue a service"
+                sub="Next service date has passed"
+                tone={q.assetsOverdue > 0 ? 'red' : 'neutral'}
+              />
+            </div>
+          </section>
+
+          {/* Purchase Orders (4 cols) */}
+          <section className="col-span-12 md:col-span-4 ion-card p-6 flex flex-col">
+            <h2 className="m-0 mb-3 text-[18px] font-bold text-[var(--head)] tracking-[-0.3px]">
+              Purchase orders
+            </h2>
+            <div className="flex flex-col gap-2.5">
+              <QueueTile
+                to="/purchase-orders?status=ORDERED"
+                n={q.posToReceive}
+                title="POs to receive"
+                sub="Raised or sent, awaiting delivery"
+                tone="neutral"
+              />
+              <QueueTile
+                to="/purchase-orders?status=IN_QUERY"
+                n={q.posInQuery}
+                title="POs in query"
+                sub="Waiting on the supplier"
+                tone={q.posInQuery > 0 ? 'amber' : 'neutral'}
+              />
+              <QueueTile
+                to="/purchase-orders"
+                n={q.supplierInvoicesToApprove}
+                title="Supplier invoices to approve"
+                sub="Check against PO, then approve"
+                tone="neutral"
+              />
+            </div>
+          </section>
+
+          {/* Full-width Van Tracker (12 cols) */}
+          <section className="col-span-12 ion-card overflow-hidden">
+            <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3 flex-wrap">
+              <div>
+                <h2 className="m-0 text-[18px] font-bold text-[var(--head)] tracking-[-0.3px]">
+                  Van tracker
+                </h2>
+                <p className="m-0 text-[13px] text-[var(--muted)]">
+                  Live engineer GPS pings &amp; RAM Tracking preview.
+                </p>
               </div>
-              <div className="divide-y divide-[var(--line2)] max-h-[340px] overflow-y-auto">
-                {data.recentActivities.length === 0 ? (
-                  <div className="p-4 text-xs text-[var(--muted)]">No activity yet</div>
+              <Link to="/tracker" className="ion-btn ion-btn-sm">
+                <Truck className="w-4 h-4" />
+                <span>Open tracker</span>
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 border-t border-[var(--line2)]">
+              <div className="divide-y divide-[var(--line2)] max-h-[300px] overflow-y-auto">
+                {vanRows.length === 0 ? (
+                  <div className="p-6 text-xs text-[var(--muted)]">No engineers registered yet.</div>
                 ) : (
-                  data.recentActivities.map((a) => (
-                    <div key={a.id} className="px-4 py-2.5 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-[var(--head)]">{a.actorName}</span>
-                        <span className="text-[11px] text-[var(--faint)]">{formatDateTime(a.createdAt)}</span>
+                  vanRows.map((v) => (
+                    <div key={v.id} className="flex items-center gap-3 px-6 py-3">
+                      <Avatar initials={v.code} color={v.avatarColor} size="sm" />
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[13px] font-bold text-[var(--head)] truncate">
+                          {v.name}{' '}
+                          <span className="text-[var(--muted)] font-semibold num">{v.reg}</span>
+                        </div>
+                        <div className="text-[11.5px] text-[var(--muted)] truncate">{v.sub}</div>
                       </div>
-                      <p className="text-[var(--ink)] mt-0.5">{a.message}</p>
-                      <Link
-                        to={`/jobs/${a.job.jobNumber}`}
-                        className="text-[11px] font-medium text-[var(--limeInk)] hover:underline"
+                      <span
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-bold shrink-0"
+                        style={{ background: `${v.color}1f`, color: v.color }}
                       >
-                        Job #{a.job.jobNumber}
-                      </Link>
+                        <i className="w-2 h-2 rounded-full" style={{ background: v.color }} />
+                        {v.state}
+                      </span>
                     </div>
                   ))
                 )}
               </div>
-            </section>
-          </div>
+
+              <div className="relative min-h-[260px] bg-[#EEF2EA] overflow-hidden border-t lg:border-t-0 lg:border-l border-[var(--line2)]">
+                <svg
+                  viewBox="0 0 100 100"
+                  preserveAspectRatio="none"
+                  className="w-full h-full block"
+                  aria-hidden="true"
+                >
+                  <rect width="100" height="100" fill="#EEF2EA" />
+                  <path d="M0 70 C20 60 30 80 55 72 S85 60 100 66 V100 H0Z" fill="#DCE9F2" />
+                  <g stroke="#fff" strokeWidth="1.6" fill="none">
+                    <path d="M0 30 L100 18" />
+                    <path d="M10 0 L34 100" />
+                    <path d="M0 55 L100 44" />
+                    <path d="M60 0 L72 100" />
+                    <path d="M20 20 L90 80" />
+                  </g>
+                  <g stroke="#F6D98B" strokeWidth="2.2" fill="none">
+                    <path d="M0 40 C30 34 60 40 100 30" />
+                  </g>
+                </svg>
+
+                {vanRows.map((v) => (
+                  <span
+                    key={v.id}
+                    title={`${v.name} — ${v.state}`}
+                    style={{ left: `${v.xy[0]}%`, top: `${v.xy[1]}%`, background: v.color }}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-white text-[11px] font-extrabold flex items-center justify-center ring-2 ring-white shadow-md"
+                  >
+                    {v.code}
+                  </span>
+                ))}
+
+                <span className="absolute left-[28%] top-[47%] text-[11px] font-bold text-[#6E756B]">
+                  Liverpool
+                </span>
+                <span className="absolute left-[64%] top-[33%] text-[11px] font-bold text-[#6E756B]">
+                  Huyton
+                </span>
+                <span className="absolute left-[18%] top-[20%] text-[11px] font-bold text-[#6E756B]">
+                  Bootle
+                </span>
+                <span className="absolute left-[56%] top-[84%] text-[11px] font-bold text-[#6E756B]">
+                  Speke
+                </span>
+              </div>
+            </div>
+          </section>
         </div>
       )}
     </Layout>
@@ -358,96 +402,206 @@ export function DashboardPage() {
 
 function PeriodSwitch({ value, onChange }: { value: Period; onChange: (p: Period) => void }) {
   return (
-    <div className="inline-flex rounded-lg bg-[var(--soft)] p-0.5 border border-[var(--line)]">
-      {(['day', 'week', 'month'] as Period[]).map((p) => (
+    <div className="seg" role="tablist" aria-label="Period">
+      {(['day', 'week', 'month'] as const).map((p) => (
         <button
           key={p}
           type="button"
           onClick={() => onChange(p)}
-          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize transition-colors ${
-            value === p ? 'bg-white text-[var(--head)] shadow-2xs' : 'text-[var(--muted)] hover:text-[var(--head)]'
-          }`}
+          className={value === p ? 'on' : ''}
         >
-          {p}
+          {p === 'day' ? 'Daily' : p === 'week' ? 'Weekly' : 'Monthly'}
         </button>
       ))}
     </div>
   );
 }
 
-function DeltaBadge({ pct }: { pct: number }) {
-  if (!pct) return <span className="text-[11px] text-[var(--faint)]">vs prev</span>;
-  const up = pct > 0;
+function HeroMetric({
+  sub,
+  value,
+  diff,
+  prevLabel,
+  fmt,
+  isMoney = false,
+}: {
+  sub: string;
+  value: string;
+  diff: number;
+  prevLabel: string;
+  fmt: (v: number) => string;
+  isMoney?: boolean;
+}) {
   return (
-    <span
-      className={`text-[11px] font-semibold px-1.5 py-0.5 rounded ${
-        up ? 'bg-[var(--limeSoft)] text-[var(--limeInk)]' : 'bg-[var(--redSoft)] text-[var(--redInk)]'
-      }`}
-    >
-      {up ? '+' : ''}
-      {pct}%
-    </span>
-  );
-}
-
-function JobsBarChart({ buckets }: { buckets: { label: string; count: number }[] }) {
-  const max = Math.max(1, ...buckets.map((b) => b.count));
-  return (
-    <div className="h-32 flex items-end gap-2 pt-3">
-      {buckets.map((b, i) => {
-        const h = Math.max(6, Math.round((b.count / max) * 100));
-        const isLast = i === buckets.length - 1;
-        return (
-          <div key={b.label} className="flex-1 flex flex-col items-center gap-1 min-w-0">
-            <span className="text-[10px] font-bold text-[var(--muted)] num">{b.count}</span>
-            <div className="w-full flex items-end justify-center h-20">
-              <div
-                className={`w-full max-w-[34px] rounded-t-md transition-all ${
-                  isLast ? 'bg-[var(--lime)]' : 'bg-[var(--limeLine)]'
-                }`}
-                style={{ height: `${h}%` }}
-              />
-            </div>
-            <span className="text-[10px] text-[var(--muted)] truncate w-full text-center">{b.label}</span>
-          </div>
-        );
-      })}
+    <div className="flex flex-col gap-0.5 mb-3.5">
+      <small className="text-[12px] font-semibold text-[var(--muted)]">{sub}</small>
+      <b className="text-[40px] leading-[1.05] tracking-[-1px] text-[var(--head)] font-extrabold num">
+        {value}
+      </b>
+      <span className="inline-flex items-center gap-1 text-[12.5px] text-[#5B645B] mt-0.5">
+        {diff === 0 ? (
+          `Same as ${prevLabel}`
+        ) : diff > 0 ? (
+          <>
+            <TrendingUp className="w-3.5 h-3.5 text-[var(--limeInk)]" />
+            <span>
+              {fmt(diff)} more than {prevLabel}
+            </span>
+          </>
+        ) : (
+          <>
+            <TrendingDown className="w-3.5 h-3.5 text-[var(--muted)]" />
+            <span>
+              {fmt(diff)} {isMoney ? 'less' : 'fewer'} than {prevLabel}
+            </span>
+          </>
+        )}
+      </span>
     </div>
   );
 }
 
-function AccountsAreaChart({ buckets }: { buckets: { label: string; net: number }[] }) {
-  const max = Math.max(100, ...buckets.map((b) => b.net));
-  const w = 360;
-  const h = 92;
-  const pts = buckets.map((b, i) => {
-    const x = buckets.length <= 1 ? w / 2 : Math.round((i / (buckets.length - 1)) * (w - 16)) + 8;
-    const y = h - 10 - Math.round((b.net / max) * (h - 20));
-    return { x, y, ...b };
-  });
-  const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
-  const areaPath = pts.length ? `${linePath} L ${pts[pts.length - 1].x} ${h - 6} L ${pts[0].x} ${h - 6} Z` : '';
+function ProtoBarChart({ buckets }: { buckets: { label: string; count: number }[] }) {
+  const max = Math.max(1, ...buckets.map((b) => b.count));
+  const nice = max <= 5 ? 5 : max <= 10 ? 10 : Math.ceil(max / 5) * 5;
 
   return (
-    <div>
-      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-24 overflow-visible">
-        <defs>
-          <linearGradient id="accGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#8EC044" stopOpacity="0.35" />
-            <stop offset="100%" stopColor="#8EC044" stopOpacity="0.02" />
-          </linearGradient>
-        </defs>
-        {areaPath && <path d={areaPath} fill="url(#accGrad)" />}
-        {linePath && <path d={linePath} fill="none" stroke="#6E9C2B" strokeWidth="2.5" strokeLinecap="round" />}
-        {pts.map((p) => (
-          <circle key={p.label} cx={p.x} cy={p.y} r="3.5" fill="#fff" stroke="#6E9C2B" strokeWidth="2" />
-        ))}
-      </svg>
-      <div className="flex justify-between px-1">
-        {buckets.map((b) => (
-          <span key={b.label} className="text-[10px] text-[var(--muted)]">
+    <div className="dch flex-1 min-h-[180px]">
+      <div className="dchy">
+        <span>{nice}</span>
+        <span>{Math.round(nice / 2)}</span>
+        <span>0</span>
+      </div>
+      <div className="dchp">
+        <i className="dgl" style={{ bottom: '100%' }} />
+        <i className="dgl" style={{ bottom: '50%' }} />
+        <i className="dgl b0" style={{ bottom: 0 }} />
+        <div className="absolute inset-0 flex items-end gap-1">
+          {buckets.map((b, i) => {
+            const cur = i === buckets.length - 1;
+            const hPct = b.count ? Math.max(4, Math.round((b.count / nice) * 100)) : 0;
+            return (
+              <div
+                key={`${b.label}-${i}`}
+                title={`${b.label}: ${b.count}`}
+                className="flex-1 h-full flex items-end justify-center group relative"
+              >
+                <div
+                  className={`w-[70%] max-w-[34px] rounded-t-[4px] transition-colors relative ${
+                    cur
+                      ? 'bg-[var(--lime)] group-hover:bg-[#7DB03A]'
+                      : 'bg-[#C9DFA6] group-hover:bg-[#7DB03A]'
+                  }`}
+                  style={{ height: `${hPct}%` }}
+                >
+                  {cur && b.count > 0 && (
+                    <em className="not-italic text-[12px] font-bold text-[var(--head)] num absolute bottom-[calc(100%+4px)] left-1/2 -translate-x-1/2">
+                      {b.count}
+                    </em>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div className="col-start-2 flex gap-1">
+        {buckets.map((b, i) => {
+          const cur = i === buckets.length - 1;
+          return (
+            <small
+              key={`${b.label}-${i}`}
+              className={`flex-1 text-center text-[11px] truncate ${
+                cur ? 'text-[var(--head)] font-bold' : 'text-[var(--muted)]'
+              }`}
+            >
+              {b.label}
+            </small>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function ProtoAreaChart({ buckets }: { buckets: { label: string; net: number }[] }) {
+  const empty = !buckets.some((b) => b.net > 0);
+  const max = empty ? 1000 : Math.max(1, ...buckets.map((b) => b.net));
+  const mag = Math.pow(10, Math.floor(Math.log10(max)));
+  const nice = Math.ceil(max / mag) * mag;
+  const n = Math.max(1, buckets.length);
+  const xPos = (i: number) => ((i + 0.5) / n) * 100;
+  const yPos = (v: number) => 100 - (v / nice) * 100;
+  const pts = buckets.map((b, i) => `${xPos(i).toFixed(2)},${yPos(b.net).toFixed(2)}`).join(' ');
+
+  return (
+    <div className="dch" style={{ gridTemplateRows: '120px auto' }}>
+      <div className="dchy">
+        <span>£{nice.toLocaleString('en-GB')}</span>
+        <span>£{Math.round(nice / 2).toLocaleString('en-GB')}</span>
+        <span>£0</span>
+      </div>
+      <div className="dchp">
+        <i className="dgl" style={{ bottom: '100%' }} />
+        <i className="dgl" style={{ bottom: '50%' }} />
+        <i className="dgl b0" style={{ bottom: 0 }} />
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full overflow-visible">
+          {buckets.length > 0 && (
+            <>
+              <polygon
+                points={`${xPos(0).toFixed(2)},100 ${pts} ${xPos(n - 1).toFixed(2)},100`}
+                fill="#8EC044"
+                opacity="0.12"
+              />
+              <polyline
+                points={pts}
+                fill="none"
+                stroke="#8EC044"
+                strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+            </>
+          )}
+        </svg>
+        {empty && (
+          <div className="absolute inset-0 grid place-items-center text-[12.5px] text-[var(--muted)]">
+            Nothing invoiced in this period
+          </div>
+        )}
+        <div className="absolute inset-0 flex items-stretch">
+          {buckets.map((b, i) => {
+            const cur = i === n - 1;
+            return (
+              <div
+                key={`${b.label}-${i}`}
+                title={`${b.label}: ${formatGBP(b.net)}`}
+                className="flex-1 relative"
+              >
+                <i
+                  className={`absolute left-1/2 rounded-full ring-2 ring-white ${
+                    cur
+                      ? 'w-[11px] h-[11px] -ml-[5.5px] -mb-[5.5px] bg-[#6FA22F]'
+                      : 'w-[9px] h-[9px] -ml-[4.5px] -mb-[4.5px] bg-[var(--lime)]'
+                  }`}
+                  style={{ bottom: `${((b.net / nice) * 100).toFixed(2)}%` }}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div className="col-start-2 flex gap-1">
+        {buckets.map((b, i) => (
+          <small
+            key={`${b.label}-${i}`}
+            className={`flex-1 text-center text-[11px] truncate ${
+              i === n - 1 ? 'text-[var(--head)] font-bold' : 'text-[var(--muted)]'
+            }`}
+          >
             {b.label}
-          </span>
+          </small>
         ))}
       </div>
     </div>
@@ -456,112 +610,65 @@ function AccountsAreaChart({ buckets }: { buckets: { label: string; net: number 
 
 function QueueTile({
   to,
-  label,
-  value,
-  tone,
-  icon,
-}: {
-  to: string;
-  label: string;
-  value: number;
-  tone: 'red' | 'amber' | 'lime' | 'neutral';
-  icon: React.ReactNode;
-}) {
-  const cls =
-    tone === 'red'
-      ? 'bg-[var(--redSoft)] border-[#F2C4C1] text-[var(--redInk)]'
-      : tone === 'amber'
-        ? 'bg-[var(--amberSoft)] border-[#F3D3A0] text-[var(--amberInk)]'
-        : tone === 'lime'
-          ? 'bg-[var(--limeSoft)] border-[var(--limeLine)] text-[var(--limeInk)]'
-          : 'bg-[var(--soft)] border-[var(--line2)] text-[var(--head)]';
-  return (
-    <Link to={to} className={`rounded-lg border px-3 py-2 flex items-center justify-between hover:opacity-90 ${cls}`}>
-      <div className="flex items-center gap-1.5 min-w-0">
-        {icon}
-        <span className="text-[11px] font-semibold truncate">{label}</span>
-      </div>
-      <span className="text-sm font-extrabold num ml-2">{value}</span>
-    </Link>
-  );
-}
-
-function MoneyTile({
-  to,
-  label,
-  count,
-  sum,
-  danger,
-}: {
-  to: string;
-  label: string;
-  count: number;
-  sum: number;
-  danger?: boolean;
-}) {
-  return (
-    <Link
-      to={to}
-      className={`rounded-lg border p-2.5 hover:border-[var(--line)] ${
-        danger ? 'bg-[var(--redSoft)] border-[#F2C4C1]' : 'bg-[var(--soft)] border-[var(--line2)]'
-      }`}
-    >
-      <div className="text-[10px] font-semibold text-[var(--muted)] truncate">{label}</div>
-      <div className={`text-sm font-extrabold num mt-0.5 ${danger ? 'text-[var(--redInk)]' : 'text-[var(--head)]'}`}>
-        {formatGBP(sum)}
-      </div>
-      <div className="text-[10px] text-[var(--muted)] num">{count} items</div>
-    </Link>
-  );
-}
-
-function SummaryCard({
+  n,
   title,
-  icon,
-  to,
-  children,
+  sub,
+  tone,
 }: {
-  title: string;
-  icon: React.ReactNode;
   to: string;
-  children: React.ReactNode;
+  n: number;
+  title: string;
+  sub: string;
+  tone: 'red' | 'amber' | 'neutral';
 }) {
+  const cls = n === 0 ? 'opacity-65' : tone === 'red' ? 'red' : tone === 'amber' ? 'amber' : '';
   return (
-    <section className="bg-white rounded-xl border border-[var(--line)] p-4 flex flex-col justify-between">
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            {icon}
-            <h3 className="text-sm font-bold text-[var(--head)]">{title}</h3>
-          </div>
-          <Link to={to} className="text-[11px] font-semibold text-[var(--limeInk)] hover:underline">
-            Open
-          </Link>
-        </div>
-        <div className="space-y-1.5">{children}</div>
-      </div>
-    </section>
+    <Link to={to} className={`att border border-[var(--line2)] w-full ${cls}`}>
+      <span className="bar" />
+      <span className="n num">{n}</span>
+      <span className="l flex-1 min-w-0">
+        <strong className="block text-[13.5px] font-bold text-[var(--head)] truncate">{title}</strong>
+        <small className="block truncate">{sub}</small>
+      </span>
+      <ChevronRight className="w-4 h-4 text-[var(--muted)] shrink-0" />
+    </Link>
   );
 }
 
-function RowLink({
+function AccountRow({
   to,
-  label,
-  right,
-  alert,
+  title,
+  sub,
+  val,
+  tone = 'neutral',
 }: {
   to: string;
-  label: string;
-  right: string;
-  alert?: boolean;
+  title: string;
+  sub: string;
+  val: string;
+  tone?: 'red' | 'amber' | 'neutral';
 }) {
   return (
     <Link
       to={to}
-      className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[var(--soft)] hover:bg-[var(--line2)] text-xs"
+      className="flex items-center gap-2.5 py-2.5 hover:bg-[var(--soft)]/60 -mx-2 px-2 rounded-xl transition-colors"
     >
-      <span className="text-[var(--ink)]">{label}</span>
-      <span className={`font-bold num ${alert ? 'text-[var(--redInk)]' : 'text-[var(--head)]'}`}>{right}</span>
+      <div className="flex-1 min-w-0">
+        <div className="text-[13.5px] font-semibold text-[var(--head)]">{title}</div>
+        <div className="text-[12px] text-[var(--muted)]">{sub}</div>
+      </div>
+      <b
+        className={`text-[14px] font-extrabold num ${
+          tone === 'red'
+            ? 'text-[var(--redInk)]'
+            : tone === 'amber'
+              ? 'text-[var(--amberInk)]'
+              : 'text-[var(--head)]'
+        }`}
+      >
+        {val}
+      </b>
+      <ChevronRight className="w-4 h-4 text-[var(--muted)] shrink-0" />
     </Link>
   );
 }

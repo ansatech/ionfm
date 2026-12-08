@@ -26,18 +26,18 @@ const VARIANT_STYLES: Record<ButtonVariant, { container: ViewStyle; textColor: s
   primary: {
     container: {
       backgroundColor: COLORS.lime,
-      borderRadius: 10,
+      borderRadius: 14,
       paddingVertical: 12,
       paddingHorizontal: 14,
     },
-    textColor: '#fff',
+    textColor: '#1F340A',
   },
   secondary: {
     container: {
       backgroundColor: COLORS.soft,
       borderWidth: 1,
       borderColor: COLORS.line,
-      borderRadius: 10,
+      borderRadius: 14,
       paddingVertical: 10,
       paddingHorizontal: 14,
     },
@@ -46,7 +46,7 @@ const VARIANT_STYLES: Record<ButtonVariant, { container: ViewStyle; textColor: s
   blue: {
     container: {
       backgroundColor: COLORS.blue,
-      borderRadius: 10,
+      borderRadius: 14,
       paddingVertical: 12,
       paddingHorizontal: 14,
     },

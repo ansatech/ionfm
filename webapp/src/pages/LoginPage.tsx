@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { ION_LOGO_DATA_URI } from '../lib/logo';
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -28,14 +29,11 @@ export function LoginPage() {
 
   return (
     <div className="min-h-screen bg-[var(--ground)] flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl border border-[var(--line)] shadow-sm p-8">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-10 h-10 rounded-xl bg-[var(--lime)] flex items-center justify-center text-white font-extrabold">
-            ION
-          </div>
+      <div className="w-full max-w-md ion-card p-8 shadow-[0_24px_60px_rgba(32,34,30,0.08)]">
+        <div className="flex items-center gap-3.5 mb-6">
+          <img src={ION_LOGO_DATA_URI} alt="ION Group" className="w-28 h-auto block" />
           <div>
-            <h1 className="text-xl font-bold text-[var(--head)]">ION Group</h1>
-            <p className="text-xs text-[var(--muted)]">Sign in to Facilities Management</p>
+            <p className="text-xs font-semibold text-[var(--muted)]">Facilities Management</p>
           </div>
         </div>
 
@@ -91,7 +89,7 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={busy}
-            className="w-full py-2.5 rounded-lg bg-[var(--lime)] hover:bg-[var(--limeDeep)] text-white font-semibold text-sm transition-colors disabled:opacity-60"
+            className="w-full h-11 rounded-full bg-[var(--lime)] hover:bg-[#82B53A] text-[#1F340A] font-bold text-sm transition-colors disabled:opacity-60 cursor-pointer"
           >
             {busy ? 'Signing in...' : 'Sign in'}
           </button>

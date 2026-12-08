@@ -147,58 +147,73 @@ export function QuotesPage() {
       <div className="space-y-4">
         {banner && <AlertBanner type={banner.type} text={banner.text} />}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <section className="attn">
+          <div className="att cursor-default">
+            <span className="bar" />
+            <span className="n num">{quotes.filter((x) => x.status === 'DRAFT').length}</span>
+            <span className="l">
+              Draft quotes
+              <small>Not sent yet</small>
+            </span>
+          </div>
+          <div className="att amber cursor-default">
+            <span className="bar" />
+            <span className="n num">{quotes.filter((x) => x.status === 'SENT').length}</span>
+            <span className="l">
+              Awaiting reply
+              <small>Sent to client</small>
+            </span>
+          </div>
+          <Button onClick={() => setOpen(true)} className="ml-auto h-12 px-[22px]">
+            <Plus className="w-4 h-4" />
+            <span>New quote</span>
+          </Button>
+        </section>
+
+        <div className="ion-card overflow-hidden">
+          <div className="ion-tabs">
             {QUOTE_STATUSES.map((s) => (
               <button
                 key={s}
                 type="button"
                 onClick={() => setStatus(s)}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${
-                  status === s
-                    ? 'bg-[var(--limeSoft)] border-[var(--lime)] text-[var(--limeInk)]'
-                    : 'bg-white border-[var(--line)] text-[var(--ink)]'
-                }`}
+                className={`ion-tab ${status === s ? 'on' : ''}`}
               >
                 {s}
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-2">
-            <SearchInput value={q} onChange={setQ} placeholder="Search quotes..." />
-            <Button variant="secondary" onClick={() => load(status, q)}>
-              Search
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                const list = selected.size > 0 ? quotes.filter((qt) => selected.has(qt.id)) : quotes;
-                exportToCsv(
-                  `ionfm-quotes-${new Date().toISOString().slice(0, 10)}.csv`,
-                  ['Quote #', 'Title', 'Client', 'Site', 'Order No', 'Status', 'Total GBP'],
-                  list.map((qt) => [
-                    qt.quoteNumber,
-                    qt.title,
-                    qt.client.name,
-                    qt.site.name,
-                    qt.orderRef || '',
-                    qt.status,
-                    qt.total.toFixed(2),
-                  ]),
-                );
-              }}
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export CSV{selected.size > 0 ? ` (${selected.size})` : ''}</span>
-            </Button>
-            <Button onClick={() => setOpen(true)}>
-              <Plus className="w-3.5 h-3.5" />
-              <span>New Quote</span>
-            </Button>
-          </div>
-        </div>
 
-        <div className="bg-white rounded-xl border border-[var(--line)] overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5 border-b border-[var(--line2)]">
+            <SearchInput value={q} onChange={setQ} placeholder="Search quotes..." className="w-64" />
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" onClick={() => load(status, q)}>
+                Search
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const list = selected.size > 0 ? quotes.filter((qt) => selected.has(qt.id)) : quotes;
+                  exportToCsv(
+                    `ionfm-quotes-${new Date().toISOString().slice(0, 10)}.csv`,
+                    ['Quote #', 'Title', 'Client', 'Site', 'Order No', 'Status', 'Total GBP'],
+                    list.map((qt) => [
+                      qt.quoteNumber,
+                      qt.title,
+                      qt.client.name,
+                      qt.site.name,
+                      qt.orderRef || '',
+                      qt.status,
+                      qt.total.toFixed(2),
+                    ]),
+                  );
+                }}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export{selected.size > 0 ? ` (${selected.size})` : ''}</span>
+              </Button>
+            </div>
+          </div>
           {loading ? (
             <div className="p-8 text-center text-xs text-[var(--muted)]">Loading quotes...</div>
           ) : quotes.length === 0 ? (

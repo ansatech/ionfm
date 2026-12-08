@@ -1,10 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
+import type { JobType } from '../lib/constants';
+
 export interface WorkspaceTab {
   key: string;
   label: string;
   path: string;
+  jobType?: JobType;
+  jobNumber?: string | number;
 }
 
 interface WorkspaceCtx {

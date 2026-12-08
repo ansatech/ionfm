@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ION_LOGO_DATA_URI } from '../lib/logo';
 import { Ionicons } from '@expo/vector-icons';
 import { AppButton, Card, FormField } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
@@ -33,11 +34,12 @@ export function LoginScreen() {
     <View style={styles.container}>
       <Card style={styles.card}>
         <View style={styles.brandRow}>
-          <View style={styles.logoBox}>
-            <Text style={styles.logoText}>ION</Text>
-          </View>
+          <Image
+            source={{ uri: ION_LOGO_DATA_URI }}
+            style={{ width: 92, height: 32, resizeMode: 'contain' }}
+          />
           <View>
-            <Text style={styles.title}>ION Engineer</Text>
+            <Text style={styles.title}>Engineer App</Text>
             <Text style={styles.subtitle}>Sign in to your field account</Text>
           </View>
         </View>

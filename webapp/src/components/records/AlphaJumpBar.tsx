@@ -8,20 +8,24 @@ export function AlphaJumpBar({
   onSelect,
   total,
   onExportCsv,
+  rightSlot,
 }: {
   active: string;
   onSelect: (letter: string) => void;
   total: number;
   onExportCsv?: () => void;
+  rightSlot?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-xl border border-[var(--line)] px-3 py-2">
-      <div className="flex flex-wrap items-center gap-1">
+    <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-[var(--line2)]">
+      <div className="flex flex-wrap items-center gap-0.5">
         <button
           type="button"
           onClick={() => onSelect('')}
-          className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
-            !active ? 'bg-[var(--limeSoft)] text-[var(--limeInk)]' : 'text-[var(--muted)] hover:bg-[var(--soft)]'
+          className={`px-2.5 h-7 rounded-full text-xs font-bold cursor-pointer ${
+            !active
+              ? 'bg-[var(--limeSoft)] text-[var(--limeInk)]'
+              : 'text-[var(--muted)] hover:bg-[var(--soft)]'
           }`}
         >
           All ({total})
@@ -31,7 +35,7 @@ export function AlphaJumpBar({
             key={l}
             type="button"
             onClick={() => onSelect(active === l ? '' : l)}
-            className={`w-6 h-6 rounded text-[11px] font-semibold ${
+            className={`w-6 h-7 rounded-full text-[11.5px] font-bold cursor-pointer ${
               active === l
                 ? 'bg-[var(--limeSoft)] text-[var(--limeInk)]'
                 : 'text-[var(--muted)] hover:bg-[var(--soft)]'
@@ -41,12 +45,15 @@ export function AlphaJumpBar({
           </button>
         ))}
       </div>
-      {onExportCsv && (
-        <Button variant="secondary" onClick={onExportCsv}>
-          <Download className="w-3.5 h-3.5" />
-          <span>Export CSV</span>
-        </Button>
-      )}
+      <div className="flex items-center gap-2 flex-wrap ml-auto">
+        {rightSlot}
+        {onExportCsv && (
+          <Button variant="secondary" size="sm" onClick={onExportCsv}>
+            <Download className="w-3.5 h-3.5" />
+            <span>Export</span>
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

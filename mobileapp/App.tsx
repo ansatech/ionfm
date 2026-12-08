@@ -1,5 +1,6 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ION_LOGO_DATA_URI } from './src/lib/logo';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
@@ -60,10 +61,11 @@ function MobileShell() {
       <View style={styles.phoneFrame}>
         <View style={styles.topBar}>
           <View style={styles.brand}>
-            <View style={styles.logoBox}>
-              <Text style={styles.logoText}>ION</Text>
-            </View>
-            <Text style={styles.brandTitle}>ION Engineer</Text>
+            <Image
+              source={{ uri: ION_LOGO_DATA_URI }}
+              style={{ width: 62, height: 22, resizeMode: 'contain' }}
+            />
+            <Text style={styles.brandTitle}>Engineer</Text>
           </View>
 
           <View style={styles.topRight}>

@@ -70,43 +70,40 @@ export function SiteDetailPage() {
   return (
     <Layout title={site.name}>
       <div className="space-y-4">
-        <div className="flex items-center gap-3">
-          <Link to="/sites" className="p-2 rounded-lg bg-white border border-[var(--line)] hover:bg-[var(--soft)]">
-            <ArrowLeft className="w-4 h-4" />
+        <section className="ion-card p-6 flex items-center gap-3">
+          <Link to="/sites" className="ion-btn ion-btn-sm">
+            <ArrowLeft className="w-3.5 h-3.5" /> Back to sites
           </Link>
           <div>
-            <div className="text-xs text-[var(--muted)]">{site.client.name}</div>
-            <h2 className="text-xl font-bold text-[var(--head)]">{site.name}</h2>
+            <div className="text-xs font-semibold text-[var(--muted)]">{site.client.name}</div>
+            <h2 className="m-0 text-[20px] font-extrabold text-[var(--head)]">{site.name}</h2>
           </div>
-        </div>
+        </section>
 
-        <div className="flex flex-wrap gap-1 border-b border-[var(--line)]">
-          {(
-            [
-              ['details', 'Details & access'],
-              ['contacts', 'Contacts'],
-              ['assets', `Assets (${site.assets?.length || 0})`],
-              ['jobs', `Jobs (${site.jobs?.length || 0})`],
-              ['certs', `Certificates (${site.forms?.length || 0})`],
-              ['docs', 'Documents'],
-            ] as [SiteTab, string][]
-          ).map(([k, lbl]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setTab(k)}
-              className={`px-3.5 py-2 text-xs font-semibold border-b-2 ${
-                tab === k
-                  ? 'border-[var(--lime)] text-[var(--head)]'
-                  : 'border-transparent text-[var(--muted)] hover:text-[var(--head)]'
-              }`}
-            >
-              {lbl}
-            </button>
-          ))}
-        </div>
+        <section className="ion-card overflow-hidden">
+          <div className="ion-tabs">
+            {(
+              [
+                ['details', 'Details & access'],
+                ['contacts', 'Contacts'],
+                ['assets', `Assets (${site.assets?.length || 0})`],
+                ['jobs', `Jobs (${site.jobs?.length || 0})`],
+                ['certs', `Certificates (${site.forms?.length || 0})`],
+                ['docs', 'Documents'],
+              ] as [SiteTab, string][]
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setTab(k)}
+                className={`ion-tab ${tab === k ? 'on' : ''}`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
 
-        <div className="bg-white rounded-xl border border-[var(--line)] p-5">
+          <div className="p-6">
           {tab === 'details' && (
             <form onSubmit={save} className="space-y-3 text-xs max-w-3xl">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -241,7 +238,8 @@ export function SiteDetailPage() {
           )}
 
           {tab === 'docs' && <DocumentsTab entityType="site" entityId={site.id} />}
-        </div>
+          </div>
+        </section>
       </div>
     </Layout>
   );

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Plus } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { AlphaJumpBar } from '../components/records/AlphaJumpBar';
 import { ContactsTab } from '../components/records/ContactsTab';
@@ -37,13 +37,17 @@ interface ClientDetail extends ClientRow {
   invoices: { id: number; invoiceNumber: string; status: string; total: number; createdAt: string }[];
 }
 
-type ClientTab = 'details' | 'contacts' | 'rates' | 'sites' | 'jobs' | 'finance' | 'docs';
+type ClientTab = 'details' | 'contacts' | 'rates' | 'sites' | 'history' | 'docs';
 
 export function ClientsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [q, setQ] = useState('');
   const [letter, setLetter] = useState('');
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(() => {
+    const p = Number(searchParams.get('id'));
+    return p > 0 ? p : null;
+  });
   const [detail, setDetail] = useState<ClientDetail | null>(null);
   const [tab, setTab] = useState<ClientTab>('details');
   const [openAdd, setOpenAdd] = useState(false);
@@ -55,7 +59,6 @@ export function ClientsPage() {
   async function load() {
     const rows = await api<ClientRow[]>('/clients');
     setClients(rows);
-    if (!selectedId && rows[0]) setSelectedId(rows[0].id);
   }
 
   useEffect(() => {
@@ -63,7 +66,15 @@ export function ClientsPage() {
   }, []);
 
   useEffect(() => {
-    if (!selectedId) return setDetail(null);
+    const p = Number(searchParams.get('id'));
+    if (p > 0) setSelectedId(p);
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!selectedId) {
+      setDetail(null);
+      return;
+    }
     api<ClientDetail>(`/clients/${selectedId}`).then(setDetail).catch(() => setDetail(null));
   }, [selectedId]);
 
@@ -92,6 +103,7 @@ export function ClientsPage() {
     setNewEmail('');
     await load();
     setSelectedId(created.id);
+    setTab('details');
   }
 
   async function saveDetail(e: React.FormEvent) {
@@ -123,369 +135,364 @@ export function ClientsPage() {
 
   return (
     <Layout title="Clients">
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SearchInput value={q} onChange={setQ} placeholder="Search clients..." />
-          <Button onClick={() => setOpenAdd(true)}>
-            <Plus className="w-3.5 h-3.5" /> Add Client
-          </Button>
-        </div>
+      {!selectedId || !detail ? (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <SearchInput value={q} onChange={setQ} placeholder="Search clients..." className="w-72" />
+            <Button size="md" onClick={() => setOpenAdd(true)}>
+              <Plus className="w-4 h-4" /> New client
+            </Button>
+          </div>
 
-        <AlphaJumpBar
-          active={letter}
-          onSelect={setLetter}
-          total={filtered.length}
-          onExportCsv={() =>
-            exportToCsv(
-              `ionfm-clients-${new Date().toISOString().slice(0, 10)}.csv`,
-              ['Name', 'Account Ref', 'Invoice Email', 'Terms Days', 'Sites', 'Jobs'],
-              filtered.map((c) => [
-                c.name,
-                c.accountRef || '',
-                c.invoiceEmail || '',
-                c.paymentTermsDays,
-                c._count?.sites ?? 0,
-                c._count?.jobs ?? 0,
-              ]),
-            )
-          }
-        />
+          <section className="ion-card overflow-hidden">
+            <AlphaJumpBar
+              active={letter}
+              onSelect={setLetter}
+              total={filtered.length}
+              onExportCsv={() =>
+                exportToCsv(
+                  `ionfm-clients-${new Date().toISOString().slice(0, 10)}.csv`,
+                  ['Client', 'Account Ref', 'Invoice Email', 'Terms (days)', 'Sites', 'Jobs'],
+                  filtered.map((c) => [
+                    c.name,
+                    c.accountRef || '',
+                    c.invoiceEmail || '',
+                    c.paymentTermsDays,
+                    c._count?.sites ?? 0,
+                    c._count?.jobs ?? 0,
+                  ]),
+                )
+              }
+            />
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left directory */}
-          <div className="lg:col-span-4 bg-white rounded-xl border border-[var(--line)] overflow-hidden h-fit">
             {filtered.length === 0 ? (
-              <EmptyState message="No clients match filter" />
+              <EmptyState message="No clients match" />
             ) : (
-              <div className="divide-y divide-[var(--line2)] max-h-[680px] overflow-y-auto">
-                {filtered.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setSelectedId(c.id)}
-                    className={`w-full text-left px-4 py-3 text-xs transition-colors ${
-                      selectedId === c.id ? 'bg-[var(--limeSoft)]' : 'hover:bg-[var(--soft)]'
-                    }`}
-                  >
-                    <div className="font-bold text-[var(--head)]">{c.name}</div>
-                    <div className="text-[11px] text-[var(--muted)]">
-                      {c.accountRef || 'No ref'} · {c._count?.sites ?? 0} sites · {c._count?.jobs ?? 0} jobs
-                    </div>
-                  </button>
-                ))}
+              <div className="overflow-x-auto">
+                <table className="ion-table text-[13px]">
+                  <thead>
+                    <tr>
+                      <th>Client</th>
+                      <th>Account ref</th>
+                      <th>Invoice email</th>
+                      <th>Sites</th>
+                      <th>Jobs</th>
+                      <th>Terms</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((c) => (
+                      <tr
+                        key={c.id}
+                        onClick={() => {
+                          setSelectedId(c.id);
+                          setTab('details');
+                        }}
+                        className="cursor-pointer"
+                      >
+                        <td className="font-bold text-[var(--head)]">{c.name}</td>
+                        <td className="num text-[var(--muted)]">{c.accountRef || '—'}</td>
+                        <td className="text-[var(--ink)]">{c.invoiceEmail || '—'}</td>
+                        <td className="num">{c._count?.sites ?? 0}</td>
+                        <td className="num">{c._count?.jobs ?? 0}</td>
+                        <td>{c.paymentTermsDays} days</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
-          </div>
-
-          {/* Right multi-tab workspace */}
-          <div className="lg:col-span-8 bg-white rounded-xl border border-[var(--line)] p-5">
-            {!detail ? (
-              <EmptyState message="Select a client to view details" />
-            ) : (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--line2)]">
-                  <div>
-                    <h2 className="text-lg font-bold text-[var(--head)]">{detail.name}</h2>
-                    <div className="text-xs text-[var(--muted)]">
-                      {detail.accountRef || 'No account ref'} · {detail.paymentTermsDays} day terms
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-1 border-b border-[var(--line2)]">
-                  {(
-                    [
-                      ['details', 'Details'],
-                      ['contacts', 'Contacts'],
-                      ['rates', 'Rates & billing'],
-                      ['sites', `Sites (${detail.sites.length})`],
-                      ['jobs', `Jobs (${detail.jobs.length})`],
-                      ['finance', `Invoices & quotes`],
-                      ['docs', 'Documents'],
-                    ] as [ClientTab, string][]
-                  ).map(([k, lbl]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setTab(k)}
-                      className={`px-3 py-1.5 text-xs font-semibold border-b-2 ${
-                        tab === k
-                          ? 'border-[var(--lime)] text-[var(--head)]'
-                          : 'border-transparent text-[var(--muted)] hover:text-[var(--head)]'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-
-                {tab === 'details' && (
-                  <form onSubmit={saveDetail} className="space-y-3 text-xs">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block font-semibold text-[var(--head)] mb-1">Client Name</label>
-                        <input
-                          required
-                          value={detail.name}
-                          onChange={(e) => setDetail({ ...detail, name: e.target.value })}
-                          className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-[var(--head)] mb-1">Account Ref</label>
-                        <input
-                          value={detail.accountRef || ''}
-                          onChange={(e) => setDetail({ ...detail, accountRef: e.target.value })}
-                          className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-[var(--head)] mb-1">Phone</label>
-                        <input
-                          value={detail.phone || ''}
-                          onChange={(e) => setDetail({ ...detail, phone: e.target.value })}
-                          className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-[var(--head)] mb-1">Website</label>
-                        <input
-                          value={detail.website || ''}
-                          onChange={(e) => setDetail({ ...detail, website: e.target.value })}
-                          className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-[var(--head)] mb-1">Billing Address</label>
-                      <input
-                        value={detail.billingAddress || ''}
-                        onChange={(e) => setDetail({ ...detail, billingAddress: e.target.value })}
-                        className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-[var(--head)] mb-1">Notes</label>
-                      <textarea
-                        rows={3}
-                        value={detail.notes || ''}
-                        onChange={(e) => setDetail({ ...detail, notes: e.target.value })}
-                        className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                      />
-                    </div>
-                    <Button type="submit">Save Client Details</Button>
-                  </form>
-                )}
-
-                {tab === 'contacts' && <ContactsTab entityType="client" entityId={detail.id} />}
-
-                {tab === 'rates' && (
-                  <form onSubmit={saveDetail} className="space-y-3 text-xs">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block font-semibold text-[var(--head)] mb-1">Invoice Email</label>
-                        <input
-                          value={detail.invoiceEmail || ''}
-                          onChange={(e) => setDetail({ ...detail, invoiceEmail: e.target.value })}
-                          className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-[var(--head)] mb-1">PO Rule</label>
-                        <select
-                          value={detail.poRule || 'PO required'}
-                          onChange={(e) => setDetail({ ...detail, poRule: e.target.value })}
-                          className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)] bg-white"
-                        >
-                          <option value="PO required">PO required</option>
-                          <option value="PO optional">PO optional</option>
-                          <option value="Contract blanket PO">Contract blanket PO</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-[var(--head)] mb-1">VAT Number</label>
-                        <input
-                          value={detail.vatNumber || ''}
-                          onChange={(e) => setDetail({ ...detail, vatNumber: e.target.value })}
-                          className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-[var(--head)] mb-1">Company Number</label>
-                        <input
-                          value={detail.companyNumber || ''}
-                          onChange={(e) => setDetail({ ...detail, companyNumber: e.target.value })}
-                          className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-[var(--head)] mb-1">Payment Terms (days)</label>
-                        <input
-                          type="number"
-                          value={detail.paymentTermsDays}
-                          onChange={(e) => setDetail({ ...detail, paymentTermsDays: Number(e.target.value) || 0 })}
-                          className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-[var(--head)] mb-1">VAT Treatment</label>
-                        <select
-                          value={detail.vatTreatment || 'Standard 20%'}
-                          onChange={(e) => setDetail({ ...detail, vatTreatment: e.target.value })}
-                          className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)] bg-white"
-                        >
-                          <option value="Standard 20%">Standard 20%</option>
-                          <option value="Reverse charge">Reverse charge</option>
-                          <option value="Zero rated">Zero rated</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-[var(--head)] mb-1">Call-out Rate (£)</label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={detail.calloutRate ?? 85}
-                          onChange={(e) => setDetail({ ...detail, calloutRate: Number(e.target.value) || 0 })}
-                          className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-[var(--head)] mb-1">Hourly Rate (£)</label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={detail.hourlyRate ?? 55}
-                          onChange={(e) => setDetail({ ...detail, hourlyRate: Number(e.target.value) || 0 })}
-                          className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                        />
-                      </div>
-                    </div>
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={detail.cisApplicable}
-                        onChange={(e) => setDetail({ ...detail, cisApplicable: e.target.checked })}
-                        className="accent-[var(--lime)]"
-                      />
-                      CIS Applicable
-                    </label>
-                    <div>
-                      <Button type="submit">Save Rates & Billing</Button>
-                    </div>
-                  </form>
-                )}
-
-                {tab === 'sites' && (
-                  <div className="divide-y divide-[var(--line2)] border border-[var(--line2)] rounded-xl text-xs">
-                    {detail.sites.map((s) => (
-                      <Link
-                        key={s.id}
-                        to={`/sites/${s.id}`}
-                        className="p-3 flex items-center justify-between hover:bg-[var(--soft)]"
-                      >
-                        <div>
-                          <div className="font-bold text-[var(--head)]">{s.name}</div>
-                          <div className="text-[11px] text-[var(--muted)]">
-                            {s.address} {s.postcode ? `· ${s.postcode}` : ''}
-                          </div>
-                        </div>
-                        <span className="text-[var(--limeInk)] font-semibold">Open →</span>
-                      </Link>
-                    ))}
-                  </div>
-                )}
-
-                {tab === 'jobs' && (
-                  <div className="divide-y divide-[var(--line2)] border border-[var(--line2)] rounded-xl text-xs">
-                    {detail.jobs.map((j) => (
-                      <Link
-                        key={j.id}
-                        to={`/jobs/${j.jobNumber}`}
-                        className="p-3 flex items-center justify-between hover:bg-[var(--soft)]"
-                      >
-                        <div>
-                          <div className="font-bold text-[var(--head)]">
-                            #{j.jobNumber} · {j.name}
-                          </div>
-                          <div className="text-[11px] text-[var(--muted)]">{j.site?.name} · {j.status}</div>
-                        </div>
-                        <span className="font-bold num">{formatGBP(j.value)}</span>
-                      </Link>
-                    ))}
-                  </div>
-                )}
-
-                {tab === 'finance' && (
-                  <div className="space-y-4 text-xs">
-                    <div>
-                      <div className="font-bold text-[var(--head)] mb-1.5">Invoices ({detail.invoices.length})</div>
-                      <div className="divide-y divide-[var(--line2)] border border-[var(--line2)] rounded-xl">
-                        {detail.invoices.map((inv) => (
-                          <div key={inv.id} className="p-2.5 flex justify-between">
-                            <span className="font-semibold">
-                              {inv.invoiceNumber} · {inv.status} ({formatDateShort(inv.createdAt)})
-                            </span>
-                            <span className="font-bold num">{formatGBP(inv.total)}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="font-bold text-[var(--head)] mb-1.5">Quotes ({detail.quotes.length})</div>
-                      <div className="divide-y divide-[var(--line2)] border border-[var(--line2)] rounded-xl">
-                        {detail.quotes.map((qt) => (
-                          <div key={qt.id} className="p-2.5 flex justify-between">
-                            <span className="font-semibold">
-                              {qt.quoteNumber} · {qt.title} ({qt.status})
-                            </span>
-                            <span className="font-bold num">{formatGBP(qt.total)}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {tab === 'docs' && <DocumentsTab entityType="client" entityId={detail.id} />}
-              </div>
-            )}
-          </div>
+          </section>
         </div>
-      </div>
+      ) : (
+        <div className="space-y-4">
+          <section className="ion-card p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setSelectedId(null);
+                    setSearchParams({});
+                  }}
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> Back to clients
+                </Button>
+                <div>
+                  <h2 className="m-0 text-[22px] font-extrabold text-[var(--head)]">{detail.name}</h2>
+                  <p className="m-0 text-xs text-[var(--muted)]">
+                    Ref: {detail.accountRef || '—'} · {detail.sites.length} site(s) · {detail.jobs.length} job(s)
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
 
-      <Modal open={openAdd} title="New Client" onClose={() => setOpenAdd(false)}>
+          <section className="ion-card overflow-hidden">
+            <div className="ion-tabs">
+              {(
+                [
+                  ['details', 'Details'],
+                  ['contacts', 'Contacts'],
+                  ['rates', 'Rates & terms'],
+                  ['sites', `Sites (${detail.sites.length})`],
+                  ['history', `History (${detail.jobs.length})`],
+                  ['docs', 'Documents'],
+                ] as [ClientTab, string][]
+              ).map(([k, l]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setTab(k)}
+                  className={`ion-tab ${tab === k ? 'on' : ''}`}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+
+            <div className="p-6">
+              {tab === 'details' && (
+                <form onSubmit={saveDetail} className="grid sm:grid-cols-2 gap-4 text-xs">
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Client name</label>
+                    <input
+                      value={detail.name}
+                      onChange={(e) => setDetail({ ...detail, name: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Account ref</label>
+                    <input
+                      value={detail.accountRef || ''}
+                      onChange={(e) => setDetail({ ...detail, accountRef: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Invoice email</label>
+                    <input
+                      value={detail.invoiceEmail || ''}
+                      onChange={(e) => setDetail({ ...detail, invoiceEmail: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Phone</label>
+                    <input
+                      value={detail.phone || ''}
+                      onChange={(e) => setDetail({ ...detail, phone: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">VAT number</label>
+                    <input
+                      value={detail.vatNumber || ''}
+                      onChange={(e) => setDetail({ ...detail, vatNumber: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Company number</label>
+                    <input
+                      value={detail.companyNumber || ''}
+                      onChange={(e) => setDetail({ ...detail, companyNumber: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block font-bold text-[var(--head)] mb-1">Billing address</label>
+                    <input
+                      value={detail.billingAddress || ''}
+                      onChange={(e) => setDetail({ ...detail, billingAddress: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block font-bold text-[var(--head)] mb-1">Notes</label>
+                    <textarea
+                      rows={3}
+                      value={detail.notes || ''}
+                      onChange={(e) => setDetail({ ...detail, notes: e.target.value })}
+                      className="w-full p-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 flex justify-end">
+                    <Button type="submit">Save client</Button>
+                  </div>
+                </form>
+              )}
+
+              {tab === 'contacts' && <ContactsTab entityType="client" entityId={detail.id} />}
+
+              {tab === 'rates' && (
+                <form onSubmit={saveDetail} className="grid sm:grid-cols-2 gap-4 text-xs">
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Call-out rate (£)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={detail.calloutRate ?? 85}
+                      onChange={(e) => setDetail({ ...detail, calloutRate: Number(e.target.value) })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] num"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Hourly rate (£)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={detail.hourlyRate ?? 55}
+                      onChange={(e) => setDetail({ ...detail, hourlyRate: Number(e.target.value) })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] num"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">Payment terms (days)</label>
+                    <input
+                      type="number"
+                      value={detail.paymentTermsDays}
+                      onChange={(e) => setDetail({ ...detail, paymentTermsDays: Number(e.target.value) })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] num"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[var(--head)] mb-1">PO rule</label>
+                    <input
+                      value={detail.poRule || 'PO required before invoicing'}
+                      onChange={(e) => setDetail({ ...detail, poRule: e.target.value })}
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 font-bold text-[var(--head)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={detail.cisApplicable}
+                      onChange={(e) => setDetail({ ...detail, cisApplicable: e.target.checked })}
+                    />
+                    CIS applicable
+                  </label>
+                  <div className="sm:col-span-2 flex justify-end">
+                    <Button type="submit">Save rates</Button>
+                  </div>
+                </form>
+              )}
+
+              {tab === 'sites' && (
+                <table className="ion-table text-xs">
+                  <thead>
+                    <tr>
+                      <th>Site</th>
+                      <th>Address</th>
+                      <th>Postcode</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.sites.map((s) => (
+                      <tr key={s.id}>
+                        <td className="font-bold text-[var(--head)]">
+                          <Link to={`/sites/${s.id}`} className="hover:underline">
+                            {s.name}
+                          </Link>
+                        </td>
+                        <td>{s.address || '—'}</td>
+                        <td className="num">{s.postcode || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+
+              {tab === 'history' && (
+                <div className="space-y-6">
+                  <table className="ion-table text-xs">
+                    <thead>
+                      <tr>
+                        <th>Job #</th>
+                        <th>Title</th>
+                        <th>Site</th>
+                        <th>Status</th>
+                        <th className="text-right">Value</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {detail.jobs.map((j) => (
+                        <tr key={j.id}>
+                          <td className="font-bold num">
+                            <Link to={`/jobs/${j.jobNumber}`} className="hover:underline">
+                              #{j.jobNumber}
+                            </Link>
+                          </td>
+                          <td>{j.name}</td>
+                          <td>{j.site?.name || '—'}</td>
+                          <td>{j.status}</td>
+                          <td className="text-right num font-bold">{formatGBP(j.value)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  {detail.invoices.length > 0 && (
+                    <table className="ion-table text-xs">
+                      <thead>
+                        <tr>
+                          <th>Invoice #</th>
+                          <th>Issued</th>
+                          <th>Status</th>
+                          <th className="text-right">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {detail.invoices.map((inv) => (
+                          <tr key={inv.id}>
+                            <td className="font-bold num">{inv.invoiceNumber}</td>
+                            <td className="num">{formatDateShort(inv.createdAt)}</td>
+                            <td>{inv.status}</td>
+                            <td className="text-right num font-bold">{formatGBP(inv.total)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              )}
+
+              {tab === 'docs' && <DocumentsTab entityType="client" entityId={detail.id} />}
+            </div>
+          </section>
+        </div>
+      )}
+
+      <Modal open={openAdd} onClose={() => setOpenAdd(false)} title="Add client">
         <form onSubmit={createClient} className="space-y-3 text-xs">
-          <div>
-            <label className="block font-semibold text-[var(--head)] mb-1">Client Name *</label>
-            <input
-              required
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-[var(--line)]"
-            />
-          </div>
-          <div>
-            <label className="block font-semibold text-[var(--head)] mb-1">Account Ref</label>
-            <input
-              value={newRef}
-              onChange={(e) => setNewRef(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-[var(--line)]"
-            />
-          </div>
-          <div>
-            <label className="block font-semibold text-[var(--head)] mb-1">Invoice Email</label>
-            <input
-              type="email"
-              value={newEmail}
-              onChange={(e) => setNewEmail(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-[var(--line)]"
-            />
-          </div>
+          <input
+            required
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="Client name"
+            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+          />
+          <input
+            value={newRef}
+            onChange={(e) => setNewRef(e.target.value)}
+            placeholder="Account ref (optional)"
+            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+          />
+          <input
+            type="email"
+            value={newEmail}
+            onChange={(e) => setNewEmail(e.target.value)}
+            placeholder="Invoice email (optional)"
+            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+          />
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setOpenAdd(false)}>
+            <Button variant="secondary" type="button" onClick={() => setOpenAdd(false)}>
               Cancel
             </Button>
-            <Button type="submit">Create Client</Button>
+            <Button type="submit">Create client</Button>
           </div>
         </form>
       </Modal>
