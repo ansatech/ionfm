@@ -1,17 +1,22 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  ChevronDown,
   Download,
   Eye,
   FileText,
+  Mail,
+  MapPin,
+  Phone,
   Plus,
   Smartphone,
+  Upload,
   X,
 } from 'lucide-react';
-import { Button, Modal } from '../ui';
+import { Button, Dropdown } from '../ui';
 import { api } from '../../lib/api';
 import { formatGBP } from '../../lib/constants';
 
@@ -98,8 +103,49 @@ export function PoDetailView({
   onPreviewDocClick,
 }: PoDetailViewProps) {
   const [subTab, setSubTab] = useState<'order' | 'invoice'>('order');
+  const [logInvMode, setLogInvMode] = useState(false);
+  const [siNo, setSiNo] = useState('');
+  const [siDate, setSiDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [siRecd, setSiRecd] = useState(() => new Date().toISOString().slice(0, 10));
+  const [siTerms, setSiTerms] = useState('30 days');
+  const [siLines, setSiLines] = useState<{ d: string; qty: string; cost: string }[]>(() =>
+    (po.lines && po.lines.length > 0
+      ? po.lines
+      : [{ id: 0, description: po.description, qty: po.qty, receivedQty: po.qty, unitCost: po.unitPrice }]
+    ).map((l) => ({ d: l.description, qty: String(l.qty), cost: String(l.unitCost) })),
+  );
+  const [siFileName, setSiFileName] = useState<string | null>(null);
+  const [savingSi, setSavingSi] = useState(false);
+  const [supplierInfo, setSupplierInfo] = useState<{
+    accountCode?: string | null;
+    address?: string | null;
+    contactName?: string | null;
+    email?: string | null;
+    phone?: string | null;
+  } | null>(null);
+  const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  const statusMenuRef = useRef<HTMLDivElement | null>(null);
   const [noteInput, setNoteInput] = useState('');
   const [savingNote, setSavingNote] = useState(false);
+
+  useEffect(() => {
+    api<{ name: string; accountCode?: string | null; address?: string | null; contactName?: string | null; email?: string | null; phone?: string | null }[]>('/suppliers')
+      .then((rows) => {
+        const match = (rows || []).find((s) => s.name.toLowerCase() === po.supplier.toLowerCase());
+        setSupplierInfo(match || null);
+      })
+      .catch(() => {});
+  }, [po.supplier]);
+
+  useEffect(() => {
+    function onDocClick(e: MouseEvent) {
+      if (statusMenuRef.current && !statusMenuRef.current.contains(e.target as Node)) {
+        setStatusMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
 
   const parsedNotes = (po.notes || '')
     .split('\n---\n')
@@ -157,6 +203,29 @@ export function PoDetailView({
     { label: 'Invoice approved', sub: '', done: stepInvApproved, active: stepInvLogged && !stepInvApproved },
     { label: 'Paid', sub: '', done: stepPaid, active: stepInvApproved && !stepPaid },
   ];
+
+  async function handleSaveSupplierInvoice(statusOverride?: string) {
+    if (!siNo.trim()) return;
+    setSavingSi(true);
+    try {
+      const siNet = siLines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.cost) || 0), 0);
+      await api('/purchase-orders/supplier-invoices', {
+        method: 'POST',
+        body: JSON.stringify({
+          poId: po.id,
+          supplierName: po.supplier,
+          invoiceNumber: siNo.trim(),
+          netAmount: Number(siNet.toFixed(2)),
+          status: statusOverride || 'TO_CHECK',
+        }),
+      });
+      setLogInvMode(false);
+      setSubTab('invoice');
+      await onReload();
+    } finally {
+      setSavingSi(false);
+    }
+  }
 
   async function handleAddNote() {
     const trimmed = noteInput.trim();
@@ -243,31 +312,106 @@ export function PoDetailView({
               {po.supplier}
             </h1>
 
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--muted)]">
-              {po.job?.site?.name && (
-                <span>
-                  {[po.job.client?.name, po.job.site.name, po.job.site.postcode].filter(Boolean).join(', ')}
-                </span>
+            <div className="space-y-1 text-xs text-[var(--muted)]">
+              {(supplierInfo?.accountCode || supplierInfo?.address || po.job?.site?.name) && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  {supplierInfo?.accountCode && (
+                    <span>
+                      Account <b className="text-[var(--head)] num">{supplierInfo.accountCode}</b>
+                    </span>
+                  )}
+                  {(supplierInfo?.address || po.job?.site?.name) && (
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5" />
+                      <span>
+                        {supplierInfo?.address ||
+                          [po.job?.client?.name, po.job?.site?.name, po.job?.site?.postcode].filter(Boolean).join(', ')}
+                      </span>
+                    </span>
+                  )}
+                </div>
               )}
-              <span>
-                Raised <b className="text-[var(--head)] num">{dmyShort(po.createdAt)}</b> by{' '}
-                <b className="text-[var(--head)]">{po.raisedBy}</b>
-              </span>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                {supplierInfo?.contactName && (
+                  <span>
+                    Orders contact <b className="text-[var(--head)]">{supplierInfo.contactName}</b>
+                  </span>
+                )}
+                {supplierInfo?.email && (
+                  <span className="inline-flex items-center gap-1">
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>{supplierInfo.email}</span>
+                  </span>
+                )}
+                {supplierInfo?.phone && (
+                  <span className="inline-flex items-center gap-1 num">
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>{supplierInfo.phone}</span>
+                  </span>
+                )}
+                <span>
+                  Raised <b className="text-[var(--head)] num">{dmyShort(po.createdAt)}</b> by{' '}
+                  <b className="text-[var(--head)]">{po.raisedBy}</b>
+                </span>
+              </div>
             </div>
           </div>
 
           {/* Right Status & Delivery Method Pill */}
           <div className="flex items-center gap-2">
             <div className="inline-flex items-center gap-3 h-10 px-4 rounded-full border border-[var(--line)] bg-[var(--soft)]/80 text-xs">
-              <div className="inline-flex items-center gap-1.5">
+              <div className="inline-flex items-center gap-1.5 relative" ref={statusMenuRef}>
                 <span className="text-[var(--muted)] font-semibold">Status</span>
-                <span
-                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-bold"
+                <button
+                  type="button"
+                  onClick={() => setStatusMenuOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-bold cursor-pointer"
                   style={{ backgroundColor: st.bg, color: st.ink }}
                 >
                   <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: st.dot }} />
                   {st.label}
-                </span>
+                  <ChevronDown className="w-3 h-3 opacity-75" />
+                </button>
+                {statusMenuOpen && (
+                  <div className="absolute left-0 top-[calc(100%+8px)] z-50 w-48 p-1.5 rounded-[16px] bg-white border border-[var(--line)] shadow-[0_14px_34px_rgba(0,0,0,0.14)] flex flex-col gap-0.5">
+                    {(
+                      [
+                        ['APPROVED', 'Approved'],
+                        ['ORDERED', 'Sent to supplier'],
+                        ['PARTIAL', 'Partially received'],
+                        ['RECEIVED', 'Received'],
+                        ['IN_QUERY', 'In query'],
+                        ['CANCELLED', 'Cancelled'],
+                      ] as const
+                    ).map(([sk, sl]) => {
+                      const sm = STATUS_BADGE[sk];
+                      return (
+                        <button
+                          key={sk}
+                          type="button"
+                          onClick={async () => {
+                            setStatusMenuOpen(false);
+                            await api(`/purchase-orders/${po.id}`, {
+                              method: 'PATCH',
+                              body: JSON.stringify({ status: sk }),
+                            });
+                            await onReload();
+                          }}
+                          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-[10px] hover:bg-[var(--soft)] cursor-pointer text-left"
+                        >
+                          <span
+                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold"
+                            style={{ backgroundColor: sm.bg, color: sm.ink }}
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: sm.dot }} />
+                            {sl}
+                          </span>
+                          {po.status === sk && <Check className="w-3.5 h-3.5 text-[var(--head)]" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
               <span className="w-px h-4 bg-[var(--line)]" />
               <div className="inline-flex items-center gap-1.5">
@@ -286,22 +430,14 @@ export function PoDetailView({
               </div>
             </div>
 
-            {!isReceived && !isCancelled && (
-              <button
-                type="button"
-                onClick={async () => {
-                  await api(`/purchase-orders/${po.id}`, {
-                    method: 'PATCH',
-                    body: JSON.stringify({ status: 'CANCELLED' }),
-                  });
-                  await onReload();
-                }}
-                title="Cancel purchase order"
-                className="w-10 h-10 rounded-full border border-[var(--line)] bg-[#FCEBEA] text-[#A92F2F] inline-flex items-center justify-center hover:brightness-95 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={onBack}
+              title="Close purchase order"
+              className="w-10 h-10 rounded-full border border-[var(--line)] bg-[#FCEBEA]/70 text-[#A92F2F] inline-flex items-center justify-center hover:bg-[#FCEBEA] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
 
@@ -509,7 +645,13 @@ export function PoDetailView({
                 </div>
               ) : (
                 <div className="flex items-center gap-3">
-                  <Button variant="secondary" onClick={() => onLogInvoiceClick(po)}>
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setSubTab('invoice');
+                      setLogInvMode(true);
+                    }}
+                  >
                     <FileText className="w-3.5 h-3.5" /> Log invoice
                   </Button>
                   <span className="text-[var(--muted)]">
@@ -608,51 +750,309 @@ export function PoDetailView({
           </section>
         </div>
         </>
+      ) : logInvMode && !linkedInv ? (
+        /* Inline Log Supplier Invoice View (Prototype pilRender) */
+        (() => {
+          const siNet = siLines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.cost) || 0), 0);
+          const siVat = Number((siNet * 0.2).toFixed(2));
+          const siTot = Number((siNet + siVat).toFixed(2));
+          const diff = Number((siTot - gross).toFixed(2));
+          return (
+            <div className="grid lg:grid-cols-[1.35fr_1fr] gap-4 items-start text-xs">
+              <section className="ion-card p-6 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="m-0 text-[18px] font-bold text-[var(--head)]">Log supplier invoice</h2>
+                    <p className="m-0 mt-0.5 text-[var(--muted)]">
+                      {siLines.length} line{siLines.length === 1 ? '' : 's'}, {formatGBP(siTot)} including VAT
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button variant="secondary" onClick={() => setLogInvMode(false)}>
+                      Cancel
+                    </Button>
+                    <Button onClick={() => handleSaveSupplierInvoice()} disabled={savingSi || !siNo.trim()}>
+                      <Check className="w-3.5 h-3.5" /> Save invoice
+                    </Button>
+                  </div>
+                </div>
+
+                {!isReceived && (
+                  <div className="p-3 rounded-[12px] border border-[#F3D3A0] bg-[#FFF2DD] text-[#8A5208] flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>
+                      Nothing on this order has been received in full yet. Log the invoice now, approve it to pay once the goods are in.
+                    </span>
+                  </div>
+                )}
+
+                <label className="flex items-center gap-3 p-4 rounded-[14px] border border-dashed border-[var(--lime)] bg-[var(--limeSoft)]/35 cursor-pointer hover:bg-[var(--limeSoft)]/55 transition-colors">
+                  <Upload className="w-5 h-5 text-[var(--limeInk)] shrink-0" />
+                  <div>
+                    <div className="font-bold text-[var(--head)]">
+                      {siFileName ? `Selected: ${siFileName}` : "Drop the supplier's invoice here, or click to choose it"}
+                    </div>
+                    <div className="text-[11px] text-[var(--muted)]">
+                      Attach the PDF or image of the supplier invoice for reference.
+                    </div>
+                  </div>
+                  <input
+                    type="file"
+                    hidden
+                    accept="application/pdf,image/*"
+                    onChange={(e) => setSiFileName(e.target.files?.[0]?.name || null)}
+                  />
+                </label>
+
+                <div className="grid sm:grid-cols-5 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="block font-bold text-[var(--head)]">Their invoice no.</label>
+                    <input
+                      value={siNo}
+                      onChange={(e) => setSiNo(e.target.value)}
+                      placeholder="As printed"
+                      className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] num"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-bold text-[var(--head)]">Invoice date</label>
+                    <input
+                      type="date"
+                      value={siDate}
+                      onChange={(e) => setSiDate(e.target.value)}
+                      className="w-full h-10 px-2.5 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-bold text-[var(--head)]">Date received</label>
+                    <input
+                      type="date"
+                      value={siRecd}
+                      onChange={(e) => setSiRecd(e.target.value)}
+                      className="w-full h-10 px-2.5 rounded-[12px] border border-[var(--line)]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-bold text-[var(--head)]">Payment terms</label>
+                    <Dropdown
+                      value={siTerms}
+                      options={[
+                        { value: 'Pro forma', label: 'Pro forma' },
+                        { value: '7 days', label: '7 days' },
+                        { value: '14 days', label: '14 days' },
+                        { value: '30 days', label: '30 days' },
+                        { value: '45 days', label: '45 days' },
+                        { value: '60 days', label: '60 days' },
+                      ]}
+                      onChange={setSiTerms}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-bold text-[var(--head)]">PO total</label>
+                    <div className="h-10 px-3 rounded-[12px] border border-[var(--line)] bg-[var(--soft)] flex items-center font-bold num text-[var(--head)]">
+                      {formatGBP(gross)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Invoice Lines */}
+                <div className="rounded-[14px] border border-[var(--line)] overflow-hidden">
+                  <div className="px-4 py-2.5 bg-[var(--soft)] border-b border-[var(--line2)] flex items-center justify-between">
+                    <div>
+                      <b className="text-[var(--head)]">Invoice lines</b>
+                      <span className="text-[var(--muted)] ml-2">Started from the PO, change anything that differs</span>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      onClick={() => setSiLines((prev) => [...prev, { d: '', qty: '1', cost: '0.00' }])}
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add line
+                    </Button>
+                  </div>
+                  <div className="divide-y divide-[var(--line2)] p-3 space-y-2">
+                    {siLines.map((l, idx) => (
+                      <div key={idx} className="grid grid-cols-[1fr_70px_95px_80px_28px] gap-2 items-center pt-1">
+                        <input
+                          value={l.d}
+                          onChange={(e) =>
+                            setSiLines((prev) => prev.map((r, i) => (i === idx ? { ...r, d: e.target.value } : r)))
+                          }
+                          placeholder="Description"
+                          className="h-9 px-2.5 rounded-[10px] border border-[var(--line)]"
+                        />
+                        <input
+                          type="number"
+                          min={1}
+                          value={l.qty}
+                          onChange={(e) =>
+                            setSiLines((prev) => prev.map((r, i) => (i === idx ? { ...r, qty: e.target.value } : r)))
+                          }
+                          className="h-9 px-2 rounded-[10px] border border-[var(--line)] text-center num"
+                        />
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={l.cost}
+                          onChange={(e) =>
+                            setSiLines((prev) => prev.map((r, i) => (i === idx ? { ...r, cost: e.target.value } : r)))
+                          }
+                          className="h-9 px-2 rounded-[10px] border border-[var(--line)] num"
+                        />
+                        <b className="text-right num text-[var(--head)]">
+                          {formatGBP((Number(l.qty) || 0) * (Number(l.cost) || 0))}
+                        </b>
+                        <button
+                          type="button"
+                          onClick={() => setSiLines((prev) => prev.filter((_, i) => i !== idx))}
+                          className="w-7 h-7 rounded-full hover:bg-[var(--soft)] inline-flex items-center justify-center text-[var(--muted)] cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Totals */}
+                <div className="flex justify-end">
+                  <div className="w-72 rounded-[14px] border border-[var(--line)] bg-[var(--soft)]/50 divide-y divide-[var(--line2)]">
+                    <div className="px-4 py-2 flex items-center justify-between">
+                      <span className="text-[var(--muted)]">Net</span>
+                      <b className="num text-[var(--head)]">{formatGBP(siNet)}</b>
+                    </div>
+                    <div className="px-4 py-2 flex items-center justify-between">
+                      <span className="text-[var(--muted)]">VAT at 20%</span>
+                      <b className="num text-[var(--head)]">{formatGBP(siVat)}</b>
+                    </div>
+                    <div className="px-4 py-2 flex items-center justify-between font-bold">
+                      <span className="text-[var(--head)]">Invoice total</span>
+                      <b className="num text-[var(--head)]">{formatGBP(siTot)}</b>
+                    </div>
+                    <div className="px-4 py-2 flex items-center justify-between">
+                      <span className="text-[var(--muted)]">Difference vs PO</span>
+                      <b className={`num ${Math.abs(diff) >= 0.01 ? 'text-[var(--redInk)]' : 'text-[var(--limeInk)]'}`}>
+                        {Math.abs(diff) < 0.01 ? 'Matches PO' : `${diff > 0 ? '+' : '−'}${formatGBP(Math.abs(diff))}`}
+                      </b>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--line2)]">
+                  <Button
+                    variant="secondary"
+                    onClick={() => handleSaveSupplierInvoice('QUERY')}
+                    disabled={savingSi || !siNo.trim()}
+                  >
+                    Save and query
+                  </Button>
+                  <Button onClick={() => handleSaveSupplierInvoice()} disabled={savingSi || !siNo.trim()}>
+                    <Check className="w-3.5 h-3.5" /> Save invoice
+                  </Button>
+                </div>
+              </section>
+
+              <section className="ion-card p-5 space-y-3">
+                <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">Documents</h3>
+                <p className="m-0 text-[var(--muted)]">Upload the invoice to attach it to this PO.</p>
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2.5 p-3 rounded-[14px] border border-[var(--line)] bg-[var(--soft)]/45">
+                    <FileText className="w-4 h-4 text-[var(--muted)] shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-[var(--head)] truncate">
+                        {siFileName || 'No invoice document yet'}
+                      </div>
+                      <div className="text-[11px] text-[var(--muted)]">Supplier&apos;s invoice</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2.5 p-3 rounded-[14px] border border-[var(--line)] bg-[var(--soft)]/45">
+                    <FileText className="w-4 h-4 text-[var(--muted)] shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-[var(--head)] truncate num">{po.poNumber}.pdf</div>
+                      <div className="text-[11px] text-[var(--muted)]">Purchase order</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onPreviewDocClick(po)}
+                      className="w-8 h-8 rounded-full hover:bg-white inline-flex items-center justify-center text-[var(--muted)] hover:text-[var(--head)] cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </section>
+            </div>
+          );
+        })()
       ) : (
         /* Supplier Invoice Sub-tab */
         <section className="ion-card p-6 space-y-4 text-xs">
           {linkedInv ? (
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h2 className="m-0 text-[18px] font-bold text-[var(--head)] num">
-                  Supplier invoice {linkedInv.invoiceNumber}
-                </h2>
-                <p className="m-0 mt-1 text-[var(--muted)]">
-                  {linkedInv.supplierName} · Issued {dmyShort(linkedInv.issuedAt)} · Total{' '}
-                  <b className="text-[var(--head)] num">
-                    {formatGBP(linkedInv.totalAmount ?? linkedInv.total ?? 0)}
-                  </b>{' '}
-                  · Status <b className="text-[var(--head)]">{linkedInv.status}</b>
-                </p>
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="m-0 text-[18px] font-bold text-[var(--head)] num">
+                    Invoice {linkedInv.invoiceNumber}
+                  </h2>
+                  <p className="m-0 mt-1 text-[var(--muted)]">
+                    {linkedInv.supplierName} · Issued {dmyShort(linkedInv.issuedAt)} · Total{' '}
+                    <b className="text-[var(--head)] num">
+                      {formatGBP(linkedInv.totalAmount ?? linkedInv.total ?? 0)}
+                    </b>{' '}
+                    · Status <b className="text-[var(--head)]">{linkedInv.status}</b>
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {!['Approved', 'MATCHED', 'Paid', 'PAID'].includes(linkedInv.status) && (
+                    <Button
+                      onClick={async () => {
+                        await api(`/purchase-orders/supplier-invoices/${linkedInv.id}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({ status: 'Approved' }),
+                        });
+                        await onReload();
+                      }}
+                    >
+                      <Check className="w-3.5 h-3.5" /> Approve to pay
+                    </Button>
+                  )}
+                  {!['Paid', 'PAID'].includes(linkedInv.status) && (
+                    <Button
+                      variant="secondary"
+                      onClick={async () => {
+                        await api(`/purchase-orders/supplier-invoices/${linkedInv.id}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({ status: 'Paid' }),
+                        });
+                        await onReload();
+                      }}
+                    >
+                      Mark paid
+                    </Button>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                {!['Approved', 'MATCHED', 'Paid', 'PAID'].includes(linkedInv.status) && (
-                  <Button
-                    onClick={async () => {
-                      await api(`/purchase-orders/supplier-invoices/${linkedInv.id}`, {
-                        method: 'PATCH',
-                        body: JSON.stringify({ status: 'Approved' }),
-                      });
-                      await onReload();
-                    }}
-                  >
-                    <Check className="w-3.5 h-3.5" /> Approve to pay
-                  </Button>
-                )}
-                {!['Paid', 'PAID'].includes(linkedInv.status) && (
-                  <Button
-                    variant="secondary"
-                    onClick={async () => {
-                      await api(`/purchase-orders/supplier-invoices/${linkedInv.id}`, {
-                        method: 'PATCH',
-                        body: JSON.stringify({ status: 'Paid' }),
-                      });
-                      await onReload();
-                    }}
-                  >
-                    Mark paid
-                  </Button>
-                )}
+
+              <div className="rounded-[14px] border border-[var(--line)] bg-[var(--soft)]/45 p-4 grid md:grid-cols-[1fr_280px] gap-4 items-center">
+                <div>
+                  <h3 className="m-0 text-sm font-bold text-[var(--head)]">Against the purchase order</h3>
+                  <p className="m-0 mt-1 text-[var(--muted)]">
+                    {Math.abs((linkedInv.totalAmount ?? linkedInv.total ?? 0) - gross) < 0.01
+                      ? 'It matches the PO. Approve it to pay.'
+                      : 'Compare the supplier invoice total against the PO total.'}
+                  </p>
+                </div>
+                <div className="rounded-[12px] border border-[var(--line2)] bg-white divide-y divide-[var(--line2)]">
+                  <div className="px-3.5 py-2 flex items-center justify-between">
+                    <span className="text-[var(--muted)]">PO total, including VAT</span>
+                    <b className="num text-[var(--head)]">{formatGBP(gross)}</b>
+                  </div>
+                  <div className="px-3.5 py-2 flex items-center justify-between">
+                    <span className="text-[var(--muted)]">Invoice total</span>
+                    <b className="num text-[var(--head)]">
+                      {formatGBP(linkedInv.totalAmount ?? linkedInv.total ?? 0)}
+                    </b>
+                  </div>
+                </div>
               </div>
             </div>
           ) : (
@@ -665,7 +1065,7 @@ export function PoDetailView({
                   : 'Once the goods arrive, log the invoice here.'}
               </p>
               <div className="pt-1">
-                <Button onClick={() => onLogInvoiceClick(po)}>
+                <Button onClick={() => setLogInvMode(true)}>
                   <FileText className="w-3.5 h-3.5" /> Log invoice
                 </Button>
               </div>
