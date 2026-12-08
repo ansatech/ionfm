@@ -1717,23 +1717,60 @@ export function EngineersPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {historyVisits.map((v) => (
-                      <tr key={v.id}>
-                        <td className="num">{v.scheduledDate ? v.scheduledDate.slice(0, 10) : '—'}</td>
-                        <td>
-                          <Link to={`/jobs/${v.job.jobNumber}`} className="font-bold text-[var(--head)] hover:underline">
-                            <span className="num mr-1">{v.job.jobNumber}</span>
-                            {v.job.name}
-                          </Link>
-                        </td>
-                        <td>
-                          {v.job.client?.name}
-                          {v.job.site?.name ? ` · ${v.job.site.name}` : ''}
-                        </td>
-                        <td className="num">{v.startTime && v.endTime ? `${v.startTime} to ${v.endTime}` : '—'}</td>
-                        <td>{v.outcome || 'Booked'}</td>
-                      </tr>
-                    ))}
+                    {historyVisits.map((v) => {
+                      const out = v.outcome || 'Booked';
+                      const outStyle =
+                        out === 'Completed'
+                          ? { bg: '#E3F4EA', ink: '#1C6B3D', dot: '#2E9A5B' }
+                          : out === 'On site'
+                            ? { bg: '#F0EBFA', ink: '#5A4596', dot: '#7A62C2' }
+                            : out === 'Booked'
+                              ? { bg: '#E3EEF8', ink: '#24527F', dot: '#3D7CC0' }
+                              : { bg: '#FFF2DD', ink: '#8A5208', dot: '#E39B2D' };
+                      const dt = v.scheduledDate ? new Date(v.scheduledDate) : null;
+                      const dtStr =
+                        dt && !Number.isNaN(dt.getTime())
+                          ? `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}/${String(dt.getFullYear()).slice(-2)}`
+                          : '—';
+                      return (
+                        <tr key={v.id}>
+                          <td className="num font-semibold">{dtStr}</td>
+                          <td>
+                            <Link to={`/jobs/${v.job.jobNumber}`} className="font-bold text-[var(--head)] hover:underline">
+                              <span className="num mr-1">{v.job.jobNumber}</span>
+                              {v.job.name}
+                            </Link>
+                          </td>
+                          <td>
+                            <div className="font-semibold text-[var(--head)]">{v.job.client?.name}</div>
+                            {v.job.site?.name && (
+                              <div className="text-[11px] text-[var(--muted)]">{v.job.site.name}</div>
+                            )}
+                          </td>
+                          <td className="num">
+                            {v.startTime && v.endTime ? (
+                              <span className="text-[var(--muted)]">
+                                {v.startTime} to {v.endTime} booked
+                              </span>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td>
+                            <span
+                              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold"
+                              style={{ backgroundColor: outStyle.bg, color: outStyle.ink }}
+                            >
+                              <span
+                                className="w-1.5 h-1.5 rounded-full"
+                                style={{ backgroundColor: outStyle.dot }}
+                              />
+                              {out}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}
