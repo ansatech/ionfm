@@ -78,8 +78,16 @@ const isWE = (date: string) => {
   return x === 0 || x === 6;
 };
 const sameDay = (a: Date, b: Date) => ymd(a) === ymd(b);
-const dlab = (d: Date) => `${DAYS[d.getDay()]} ${d.getDate()}`;
-const schedLabel = (d: Date) => `${DAYS[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`;
+const dlab = (d: Date) => `${DAYS[d.getDay()]} ${ord(d.getDate())} ${MON[d.getMonth()]}`;
+const schedLabel = dlab;
+const firstName = (n?: string) => (n || '').split(' ')[0];
+const initials = (n?: string) =>
+  (n || '')
+    .split(' ')
+    .filter((w) => /^[A-Za-z]/.test(w))
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join('') || '?';
 const typeCls = (t: JobType) => t.toLowerCase();
 
 let keySeq = 0;
@@ -487,13 +495,13 @@ export function ScheduleJobModal({
             }}
           >
             <span className={`sjm-av ${e.isSubcontractor ? 'sub' : ''}`} style={{ background: e.avatarColor }}>
-              {e.code}
+              {initials(e.name)}
             </span>
             <span className="grow">
               <b>{e.name}</b>
               <small>{onJob ? 'On this job' : `${n} this week`}</small>
             </span>
-            {on && <Check className="w-3.5 h-3.5 text-[var(--limeInk)]" />}
+            {on && <Check className="w-4 h-4 text-[var(--limeInk)]" />}
           </button>
         );
       })}
@@ -511,15 +519,15 @@ export function ScheduleJobModal({
             <h2 id="sjmT">Schedule job</h2>
             <p>
               Drag the job card into an engineer's diary, or click and drag in the diary. Drag across Monday to Friday to
-              book several days. Drag a booked visit to move it.
+              book several days, and use the arrows to carry on into the next week. Drag a booked visit to move it.
             </p>
           </div>
-          <button type="button" className="ion-btn ion-btn-sm h-10 px-4" onClick={onClose}>
+          <button type="button" className="sjm-btn" onClick={onClose}>
             Cancel
           </button>
           <button
             type="button"
-            className="ion-btn ion-btn-go ion-btn-sm h-10 px-4 disabled:opacity-50"
+            className="sjm-btn go"
             disabled={busy || !changed}
             onClick={() => confirmBook()}
           >
@@ -536,7 +544,7 @@ export function ScheduleJobModal({
               <div className="clh">
                 <AlertTriangle className="w-4 h-4" />
                 <b>{clashes.length === 1 ? '1 clash' : `${clashes.length} clashes`} with other visits</b>
-                <button type="button" className="ion-btn ion-btn-sm h-7 px-2.5" onClick={() => setIgnoreClash(true)}>
+                <button type="button" className="sjm-btn sm" onClick={() => setIgnoreClash(true)}>
                   Ignore
                 </button>
               </div>
@@ -561,12 +569,12 @@ export function ScheduleJobModal({
             <span>
               <b>RAMS are required before attendance.</b> Have they been sent to the client?
             </span>
-            <button type="button" className="ion-btn ion-btn-sm h-8" disabled={busy} onClick={() => confirmBook(true)}>
+            <button type="button" className="sjm-btn sm" disabled={busy} onClick={() => confirmBook(true)}>
               Yes, mark as sent
             </button>
             <button
               type="button"
-              className="ion-btn ion-btn-sm h-8 bg-transparent"
+              className="sjm-btn sm ghost"
               disabled={busy}
               onClick={() => confirmBook(false)}
             >
@@ -597,7 +605,7 @@ export function ScheduleJobModal({
                 <b className="jcno num">{job.jobNumber}</b>
                 {job.category && <span className="jccat">{job.category}</span>}
               </div>
-              {job.name && <span className="jcname">{job.name}</span>}
+              {job.type === 'QUOTE' && job.name && <span className="jcname">{job.name}</span>}
               <span className="jccl">{job.client.name}</span>
               {siteLine && <div className="jcaddr">{siteLine}</div>}
               {job.type !== 'PROJECT' && job.targetAt && !job.noTarget && (
@@ -624,7 +632,7 @@ export function ScheduleJobModal({
                   {sel.size > 0 && (
                     <button
                       type="button"
-                      className="ion-btn ion-btn-sm h-7 px-2.5"
+                      className="sjm-btn sm red"
                       onClick={() => {
                         const n = sel.size;
                         setPending((prev) => prev.filter((p) => !sel.has(p.key)));
@@ -669,11 +677,11 @@ export function ScheduleJobModal({
                           }
                         />
                         <span className={`sjm-av ${e?.isSubcontractor ? 'sub' : ''}`} style={{ background: e?.avatarColor }}>
-                          {e?.code}
+                          {initials(e?.name)}
                         </span>
                         <div className="grow">
                           <b>
-                            {e?.name}, {schedLabel(fromYmd(p.date))}
+                            {firstName(e?.name)}, {schedLabel(fromYmd(p.date))}
                           </b>
                           <small>
                             {p.start} to {p.end}
@@ -696,10 +704,8 @@ export function ScheduleJobModal({
               </div>
             )}
 
-            <div className="sjm-ecols">
-              {engCol('Engineers', staff)}
-              {engCol('Sub-contractors', subs)}
-            </div>
+            {engCol('Engineers', staff)}
+            {subs.length > 0 && engCol('Sub-contractors', subs)}
           </div>
 
           {/* right column: diary */}
@@ -709,7 +715,7 @@ export function ScheduleJobModal({
                 {eng && (
                   <>
                     <span className={`sjm-av ${eng.isSubcontractor ? 'sub' : ''}`} style={{ background: eng.avatarColor }}>
-                      {eng.code}
+                      {initials(eng.name)}
                     </span>
                     {eng.name}'s diary
                   </>
@@ -727,7 +733,7 @@ export function ScheduleJobModal({
               {sameDay(week, weekStart(today)) ? (
                 <span />
               ) : (
-                <button type="button" className="ion-btn ion-btn-sm h-8 px-3" onClick={() => setWeek(weekStart(today))}>
+                <button type="button" className="sjm-btn sm ghost" onClick={() => setWeek(weekStart(today))}>
                   This week
                 </button>
               )}
@@ -735,7 +741,7 @@ export function ScheduleJobModal({
 
             <div className="sjm-scroll" ref={scrollRef}>
               <div className="sjm-dhd">
-                <div />
+                <div className="corner" />
                 {days.map((d) => (
                   <div key={ymd(d)} className={sameDay(d, today) ? 'tday' : ''}>
                     {dlab(d)}
