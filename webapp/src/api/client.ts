@@ -14,6 +14,19 @@ export interface LoginResponse {
   user: AuthUser;
 }
 
+export interface BackendBootstrapPayload {
+  clients: any[];
+  sites: any[];
+  engineers: any[];
+  assets: any[];
+  jobs: any[];
+  quotes: any[];
+  invoices: any[];
+  purchaseOrders: any[];
+  stock: any[];
+  suppliers: any[];
+}
+
 // Clear any legacy localStorage keys from earlier builds
 try {
   localStorage.removeItem('ionfm_token');
@@ -25,6 +38,13 @@ try {
 let onUnauthorizedCb: (() => void) | null = null;
 export function onUnauthorized(cb: () => void): void {
   onUnauthorizedCb = cb;
+}
+
+/** Unwraps either `{ items: T[] }` or `T[]` responses uniformly. */
+export function unwrapItems<T = any>(res: { items?: T[] } | T[] | null | undefined): T[] {
+  if (Array.isArray(res)) return res;
+  if (res && Array.isArray(res.items)) return res.items;
+  return [];
 }
 
 export async function apiFetch<T = unknown>(
@@ -63,22 +83,21 @@ export async function apiFetch<T = unknown>(
   return (await res.json()) as T;
 }
 
+function createListApi<T = any>(basePath: string) {
+  return {
+    list: () => apiFetch<{ items?: T[] } | T[]>(basePath),
+  };
+}
+
 export const authApi = {
-  async login(email: string, password: string): Promise<LoginResponse> {
-    return apiFetch<LoginResponse>('/auth/login', {
+  login: (email: string, password: string) =>
+    apiFetch<LoginResponse>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
-    });
-  },
-  async me(): Promise<AuthUser> {
-    return apiFetch<AuthUser>('/auth/me');
-  },
-  async sessions(): Promise<any[]> {
-    return apiFetch<any[]>('/auth/sessions');
-  },
-  async logout(): Promise<void> {
-    await apiFetch('/auth/logout', { method: 'POST' });
-  },
+    }),
+  me: () => apiFetch<AuthUser>('/auth/me'),
+  sessions: () => apiFetch<any[]>('/auth/sessions'),
+  logout: () => apiFetch<void>('/auth/logout', { method: 'POST' }),
 };
 
 export const healthApi = {
@@ -95,92 +114,51 @@ export const jobsApi = {
   remove: (id: number) => apiFetch<any>(`/jobs/${id}`, { method: 'DELETE' }),
 };
 
-export const clientsApi = {
-  list: () => apiFetch<any[]>('/clients'),
-};
-
-export const sitesApi = {
-  list: () => apiFetch<any[]>('/sites'),
-};
-
-export const engineersApi = {
-  list: () => apiFetch<any[]>('/engineers'),
-};
-
-export const assetsApi = {
-  list: () => apiFetch<any[]>('/assets'),
-};
-
-export const quotesApi = {
-  list: () => apiFetch<any[]>('/quotes'),
-};
-
-export const invoicesApi = {
-  list: () => apiFetch<{ items: any[] } | any[]>('/invoices'),
-};
-
-export const purchaseOrdersApi = {
-  list: () => apiFetch<{ items: any[] } | any[]>('/purchase-orders'),
-};
-
-export const stockApi = {
-  list: () => apiFetch<{ items: any[] } | any[]>('/stock'),
-};
-
-export const suppliersApi = {
-  list: () => apiFetch<any[]>('/suppliers'),
-};
-
-export interface BackendBootstrapPayload {
-  clients: any[];
-  sites: any[];
-  engineers: any[];
-  assets: any[];
-  jobs: any[];
-  quotes: any[];
-  invoices: any[];
-  purchaseOrders: any[];
-  stock: any[];
-  suppliers: any[];
-}
+export const clientsApi = createListApi('/clients');
+export const sitesApi = createListApi('/sites');
+export const engineersApi = createListApi('/engineers');
+export const assetsApi = createListApi('/assets');
+export const quotesApi = createListApi('/quotes');
+export const invoicesApi = createListApi('/invoices');
+export const purchaseOrdersApi = createListApi('/purchase-orders');
+export const stockApi = createListApi('/stock');
+export const suppliersApi = createListApi('/suppliers');
 
 export async function fetchBootstrapData(): Promise<BackendBootstrapPayload> {
-  const [clients, sites, engineers, assets, jobsRes, quotes, invoicesRes, poRes, stockRes, suppliers] =
-    await Promise.all([
-      clientsApi.list().catch(() => []),
-      sitesApi.list().catch(() => []),
-      engineersApi.list().catch(() => []),
-      assetsApi.list().catch(() => []),
-      jobsApi.list(200).catch(() => ({ items: [] })),
-      quotesApi.list().catch(() => []),
-      invoicesApi.list().catch(() => ({ items: [] })),
-      purchaseOrdersApi.list().catch(() => ({ items: [] })),
-      stockApi.list().catch(() => ({ items: [] })),
-      suppliersApi.list().catch(() => []),
-    ]);
+  const [
+    clients,
+    sites,
+    engineers,
+    assets,
+    jobsRes,
+    quotes,
+    invoicesRes,
+    poRes,
+    stockRes,
+    suppliers,
+  ] = await Promise.all([
+    clientsApi.list().catch(() => []),
+    sitesApi.list().catch(() => []),
+    engineersApi.list().catch(() => []),
+    assetsApi.list().catch(() => []),
+    jobsApi.list(200).catch(() => ({ items: [] })),
+    quotesApi.list().catch(() => []),
+    invoicesApi.list().catch(() => ({ items: [] })),
+    purchaseOrdersApi.list().catch(() => ({ items: [] })),
+    stockApi.list().catch(() => ({ items: [] })),
+    suppliersApi.list().catch(() => []),
+  ]);
 
   return {
-    clients: Array.isArray(clients) ? clients : [],
-    sites: Array.isArray(sites) ? sites : [],
-    engineers: Array.isArray(engineers) ? engineers : [],
-    assets: Array.isArray(assets) ? assets : [],
-    jobs: Array.isArray(jobsRes?.items) ? jobsRes.items : Array.isArray(jobsRes) ? jobsRes : [],
-    quotes: Array.isArray(quotes) ? quotes : [],
-    invoices: Array.isArray((invoicesRes as any)?.items)
-      ? (invoicesRes as any).items
-      : Array.isArray(invoicesRes)
-        ? invoicesRes
-        : [],
-    purchaseOrders: Array.isArray((poRes as any)?.items)
-      ? (poRes as any).items
-      : Array.isArray(poRes)
-        ? poRes
-        : [],
-    stock: Array.isArray((stockRes as any)?.items)
-      ? (stockRes as any).items
-      : Array.isArray(stockRes)
-        ? stockRes
-        : [],
-    suppliers: Array.isArray(suppliers) ? suppliers : [],
+    clients: unwrapItems(clients),
+    sites: unwrapItems(sites),
+    engineers: unwrapItems(engineers),
+    assets: unwrapItems(assets),
+    jobs: unwrapItems(jobsRes),
+    quotes: unwrapItems(quotes),
+    invoices: unwrapItems(invoicesRes),
+    purchaseOrders: unwrapItems(poRes),
+    stock: unwrapItems(stockRes),
+    suppliers: unwrapItems(suppliers),
   };
 }
