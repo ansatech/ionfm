@@ -42,7 +42,11 @@ export function DocumentsTab({
     hint ??
     (entityType === 'engineer'
       ? "Contract, licence checks, signed policies. Only ticked documents show in the engineer's app."
-      : 'Documents attached to this record. Ticked documents show in the engineer app.');
+      : entityType === 'subcontractor'
+        ? 'Insurance, accreditations and RAMS. Add the expiry date so it flags before it runs out.'
+        : entityType === 'supplier'
+          ? 'Trade account forms, price lists, credit applications.'
+          : 'Documents attached to this record. Ticked documents show in the engineer app.');
 
   const load = useCallback(() => {
     api<RecordDoc[]>(`/records/${entityType}/${entityId}/documents`)
@@ -112,7 +116,9 @@ export function DocumentsTab({
       </div>
 
       {docs.length === 0 ? (
-        <div className="py-8 text-center text-[var(--muted)]">No documents yet.</div>
+        <div className="rounded-[14px] border border-dashed border-[var(--line)] py-8 text-center text-[var(--muted)]">
+          No documents yet.
+        </div>
       ) : (
         <div className="space-y-2">
           {docs.map((d) => (
@@ -134,26 +140,28 @@ export function DocumentsTab({
               </div>
 
               <div className="flex items-center gap-3 shrink-0">
-                <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={d.visibleToEngineers}
-                    onClick={() => toggleEngineerVisible(d)}
-                    className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer ${
-                      d.visibleToEngineers ? 'bg-[var(--lime)]' : 'bg-[#D6D9D1]'
-                    }`}
-                  >
-                    <span
-                      className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${
-                        d.visibleToEngineers ? 'translate-x-4' : 'translate-x-0'
+                {entityType !== 'subcontractor' && entityType !== 'supplier' && (
+                  <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={d.visibleToEngineers}
+                      onClick={() => toggleEngineerVisible(d)}
+                      className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer ${
+                        d.visibleToEngineers ? 'bg-[var(--lime)]' : 'bg-[#D6D9D1]'
                       }`}
-                    />
-                  </button>
-                  <span className="font-semibold text-[var(--head)]">
-                    {entityType === 'engineer' ? 'Engineer can see it' : 'Show to engineers'}
-                  </span>
-                </label>
+                    >
+                      <span
+                        className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                          d.visibleToEngineers ? 'translate-x-4' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                    <span className="font-semibold text-[var(--head)]">
+                      {entityType === 'engineer' ? 'Engineer can see it' : 'Show to engineers'}
+                    </span>
+                  </label>
+                )}
 
                 {d.dataUrl && (
                   <a
