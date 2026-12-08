@@ -52,3 +52,35 @@
 .visf .pofoot .grow {
   flex: 1;
 }
+
+/* Schedule diary: visits open their job; engineer rows on the week board are buttons. */
+.spage .dt.open {
+  cursor: pointer;
+}
+.spage .dt.open:focus-visible {
+  outline: 2px solid var(--limeInk);
+  outline-offset: 1px;
+}
+.spage button.spwe {
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.spage .sptoday {
+  margin-left: 2px;
+}
+.spage .spmsg {
+  margin: 12px 0;
+  color: var(--muted);
+}
+.spage .spmsg.err {
+  color: #a92f2f;
+}
+.spage a.clj {
+  text-decoration: none;
+}
+/* The prototype's dashboard also uses .dgrid with an 18px gap; the diary grid has none. */
+.spage .dgrid {
+  gap: 0;
+}

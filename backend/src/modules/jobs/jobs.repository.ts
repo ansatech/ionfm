@@ -192,6 +192,43 @@ export class JobsRepository {
     return this.prisma.jobAttachment.delete({ where: { id } });
   }
 
+  /** Visits and absences between two dates (YYYY-MM-DD, inclusive) for the schedule diary. */
+  scheduleRange(from: string, to: string) {
+    return Promise.all([
+      this.prisma.jobVisit.findMany({
+        where: { date: { gte: from, lte: to }, job: { status: { not: 'ARCHIVED' } } },
+        orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+        select: {
+          id: true,
+          engineerId: true,
+          date: true,
+          startTime: true,
+          endTime: true,
+          outcome: true,
+          isReturn: true,
+          job: {
+            select: {
+              id: true,
+              jobNumber: true,
+              type: true,
+              name: true,
+              status: true,
+              subStatus: true,
+              ramsRequired: true,
+              ramsSent: true,
+              client: { select: { id: true, name: true } },
+              site: { select: { id: true, name: true, postcode: true, address: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.engineerAbsence.findMany({
+        where: { date: { gte: from, lte: to } },
+        orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+      }),
+    ]);
+  }
+
   listVisits(where: Prisma.JobVisitWhereInput) {
     return this.prisma.jobVisit.findMany({
       where,

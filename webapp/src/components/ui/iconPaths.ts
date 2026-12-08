@@ -42,6 +42,8 @@ export const ICON_PATHS = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
   swap: '<path d="M4 8h13l-3-3M20 16H7l3 3"/>',
   up: '<path d="M6 15l6-6 6 6"/>',
+  left: '<path d="M15 6l-6 6 6 6"/>',
+  right: '<path d="M9 6l6 6-6 6"/>',
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

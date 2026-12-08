@@ -541,6 +541,19 @@ export class JobsService {
   }
 
   // ---- Visits ----
+  /** The schedule diary: visits on non-archived jobs and engineer absences, `from` to `to` inclusive. */
+  async schedule(from?: string, to?: string) {
+    const ymd = /^\d{4}-\d{2}-\d{2}$/;
+    if (!from || !to || !ymd.test(from) || !ymd.test(to)) {
+      throw new BadRequestException('from and to are required, as YYYY-MM-DD');
+    }
+    if (from > to) throw new BadRequestException('from must not be after to');
+    const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
+    if (days > 62) throw new BadRequestException('Ask for at most 62 days at a time');
+    const [visits, absences] = await this.repo.scheduleRange(from, to);
+    return { visits, absences };
+  }
+
   listVisits(params: { date?: string; from?: string; to?: string; engineerId?: string; unreviewed?: string }) {
     const where: Prisma.JobVisitWhereInput = {};
     if (params.date) where.date = params.date;

@@ -7,11 +7,13 @@ import { JobPage } from '../features/jobs/job/JobPage';
 import { JobsPage } from '../features/jobs/JobsPage';
 import { NewJobPage } from '../features/jobs/new/NewJobPage';
 import { ComingSoonPage } from '../features/placeholder/ComingSoonPage';
+import { SchedulePage } from '../features/schedule/SchedulePage';
 import { DEFAULT_PATH, PAGES, type PageKey } from './navigation';
 
 /** Pages that have been ported. Every other sidebar page shows a placeholder. */
 const PORTED: Partial<Record<PageKey, ReactNode>> = {
   jobs: <JobsPage />,
+  schedule: <SchedulePage />,
 };
 
 const pageRoutes = (Object.keys(PAGES) as PageKey[]).map((key) => ({
