@@ -27,6 +27,7 @@ import { ServiceSheetModal } from '../components/jobs/ServiceSheetModal';
 import { ScheduleJobModal } from '../components/jobs/ScheduleJobModal';
 import { JobActivityPanel } from '../components/jobs/JobActivityPanel';
 import { EmailClientModal } from '../components/jobs/EmailClientModal';
+import { JobCostsTab } from '../components/jobs/JobCostsTab';
 import { Avatar, Button, Modal, StatusBadge, TypeBadge } from '../components/ui';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { api, type Engineer, type Job, type JobAssetItem, type JobCostLine } from '../lib/api';
@@ -1354,154 +1355,27 @@ export function JobDetailPage() {
 
         {/* SUB-TAB 3: COSTS */}
         {tab === 'costs' && (
-          <section className="ion-card p-6 space-y-4">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="p-4 rounded-[16px] bg-[var(--soft)]">
-                <div className="text-[11px] font-bold text-[var(--muted)]">Cost (net)</div>
-                <div className="text-lg font-extrabold text-[var(--head)] num">{formatGBP(netCost)}</div>
-              </div>
-              <div className="p-4 rounded-[16px] bg-[var(--soft)]">
-                <div className="text-[11px] font-bold text-[var(--muted)]">Sell (net)</div>
-                <div className="text-lg font-extrabold text-[var(--head)] num">{formatGBP(netSell)}</div>
-              </div>
-              <div className="p-4 rounded-[16px] bg-[var(--soft)]">
-                <div className="text-[11px] font-bold text-[var(--muted)]">VAT (20%)</div>
-                <div className="text-lg font-extrabold text-[var(--head)] num">{formatGBP(vatTotal)}</div>
-              </div>
-              <div className="p-4 rounded-[16px] bg-[var(--limeSoft)]">
-                <div className="text-[11px] font-bold text-[var(--limeInk)]">Total inc. VAT</div>
-                <div className="text-lg font-extrabold text-[var(--limeInk)] num">{formatGBP(grossSell)}</div>
-              </div>
-            </div>
-
-            <form onSubmit={addCostLine} className="grid sm:grid-cols-6 gap-2 p-4 rounded-[16px] bg-[var(--soft)]">
-              <select
-                value={costKind}
-                onChange={(e) => setCostKind(e.target.value as 'item' | 'heading' | 'text')}
-                className="h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-xs font-bold"
-              >
-                <option value="item">Cost item</option>
-                <option value="heading">Section heading</option>
-                <option value="text">Text note</option>
-              </select>
-              <input
-                value={costDesc}
-                onChange={(e) => setCostDesc(e.target.value)}
-                placeholder="Description..."
-                className="sm:col-span-2 h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-xs"
-              />
-              {costKind === 'item' && (
-                <>
-                  <input
-                    type="number"
-                    value={costQty}
-                    onChange={(e) => setCostQty(e.target.value)}
-                    placeholder="Qty"
-                    className="h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-xs num"
-                  />
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={costUnit}
-                    onChange={(e) => setCostUnit(e.target.value)}
-                    placeholder="Unit cost £"
-                    className="h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-xs num"
-                  />
-                  <div className="flex gap-1.5">
-                    <input
-                      type="number"
-                      value={costMarkup}
-                      onChange={(e) => setCostMarkup(e.target.value)}
-                      placeholder="Markup %"
-                      className="w-20 h-10 px-2.5 rounded-[12px] border border-[var(--line)] bg-white text-xs num"
-                    />
-                    <Button type="submit" size="sm" className="h-10 flex-1">
-                      Add
-                    </Button>
-                  </div>
-                </>
-              )}
-              {costKind !== 'item' && (
-                <Button type="submit" size="sm" className="h-10">
-                  Add row
-                </Button>
-              )}
-              {costKind === 'item' && stockItems.length > 0 && (
-                <select
-                  value={costStockId}
-                  onChange={(e) => {
-                    setCostStockId(e.target.value);
-                    const item = stockItems.find((s) => String(s.id) === e.target.value);
-                    if (item) {
-                      setCostDesc(`${item.sku} · ${item.name}`);
-                      setCostUnit(String(item.unitCost));
-                    }
-                  }}
-                  className="sm:col-span-6 h-9 px-3 rounded-[10px] border border-[var(--line)] bg-white text-xs"
-                >
-                  <option value="">Optional: pick from van stock (auto-deducts qty)...</option>
-                  {stockItems.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.sku} · {s.name} ({s.qty} in stock @ £{s.unitCost})
-                    </option>
-                  ))}
-                </select>
-              )}
-            </form>
-
-            {costLines.length > 0 && (
-              <table className="ion-table text-xs">
-                <thead>
-                  <tr>
-                    <th>Description</th>
-                    <th>Qty</th>
-                    <th>Unit cost</th>
-                    <th>Unit sell</th>
-                    <th>Line sell</th>
-                    <th className="text-right">Order / Del</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {costLines.map((l, idx) => (
-                    <tr key={l.id}>
-                      <td className={l.kind === 'heading' ? 'font-extrabold text-[var(--head)]' : ''}>
-                        {l.description}
-                      </td>
-                      <td className="num">{l.kind === 'item' ? l.qty : '—'}</td>
-                      <td className="num">{l.kind === 'item' ? formatGBP(l.unitCost) : '—'}</td>
-                      <td className="num">{l.kind === 'item' ? formatGBP(l.unitSell) : '—'}</td>
-                      <td className="num font-bold">
-                        {l.kind === 'item' ? formatGBP(l.qty * l.unitSell) : '—'}
-                      </td>
-                      <td className="text-right space-x-1">
-                        <button
-                          type="button"
-                          onClick={() => moveCostLine(idx, -1)}
-                          className="p-1 text-[var(--muted)] hover:text-[var(--head)] cursor-pointer"
-                        >
-                          <ArrowUp className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => moveCostLine(idx, 1)}
-                          className="p-1 text-[var(--muted)] hover:text-[var(--head)] cursor-pointer"
-                        >
-                          <ArrowDown className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeCostLine(l)}
-                          className="p-1 text-[var(--redInk)] cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </section>
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
+            <JobCostsTab
+              job={job}
+              stockItems={stockItems}
+              onReload={load}
+              onRequestPo={() => setPoModal(true)}
+              onRaiseInvoice={raiseInvoice}
+              onPreviewAtt={(att) => setPreviewAtt(att)}
+            />
+            <JobActivityPanel
+              activities={job.activities || []}
+              onEmailClient={() => setEmailOpen(true)}
+              onAddNote={async (text) => {
+                await api(`/jobs/${job.id}/activities`, {
+                  method: 'POST',
+                  body: JSON.stringify({ message: text }),
+                });
+                await load();
+              }}
+            />
+          </div>
         )}
 
         {/* SUB-TAB 4: PURCHASE ORDERS */}
