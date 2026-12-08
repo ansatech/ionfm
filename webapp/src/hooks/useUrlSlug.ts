@@ -13,11 +13,15 @@ export function useUrlSlug() {
     }
   }, []);
 
+  const syncSlug = useCallback((nextSlug: RouteSlug) => {
+    setSlug(nextSlug);
+  }, []);
+
   useEffect(() => {
     const onPopState = () => setSlug(parseSlugFromLocation());
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  return { slug, navigate };
+  return { slug, navigate, syncSlug };
 }

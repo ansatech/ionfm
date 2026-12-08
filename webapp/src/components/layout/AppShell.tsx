@@ -1,8 +1,15 @@
+import type { ReactNode } from 'react';
 import ionLogo from '../../assets/ion-logo.png';
 import { TodaySummaryCard } from './TodaySummaryCard';
 
+interface AppShellProps {
+  reactContent?: ReactNode;
+}
+
 /** Main IonFM workspace layout shell with floating sidebar, main stage, drawer, modal, and toast. */
-export function AppShell() {
+export function AppShell({ reactContent }: AppShellProps) {
+  const hasReactContent = Boolean(reactContent);
+
   return (
     <>
       <div className="app">
@@ -35,7 +42,12 @@ export function AppShell() {
           <TodaySummaryCard />
         </aside>
 
-        <main id="main" />
+        <main
+          id="main"
+          hidden={hasReactContent}
+          style={hasReactContent ? { display: 'none' } : undefined}
+        />
+        {hasReactContent ? <main id="main-react">{reactContent}</main> : null}
       </div>
 
       <div className="scrim" id="scrim" />
