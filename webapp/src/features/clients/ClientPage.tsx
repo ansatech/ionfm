@@ -1,26 +1,17 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Icon, type IconName } from '../../components/ui/Icon';
 import { useToast } from '../../components/ui/toastContext';
-import { useNow } from '../../hooks/useNow';
-import { useCreateSite } from '../jobs/form/formApi';
+import { AddSiteModal } from '../sites/AddSiteModal';
 import { WorkspaceTabs } from '../jobs/job/WorkspaceTabs';
-import { dmy, gbp } from '../jobs/jobList';
-import { JOB_TYPES, STATUS_BY_KEY, SUB_STATUS } from '../jobs/jobMeta';
+import { gbp } from '../jobs/jobList';
 import { newJobStore } from '../jobs/new/newJobStore';
-import { Modal } from '../../components/ui/Modal';
-import { Field } from '../jobs/form/Field';
+import { DocumentsCard } from '../records/DocumentsCard';
+import { useDocuments } from '../records/documentsApi';
+import { HistoryCard } from '../records/HistoryCard';
 import { ContactsCard, RecordCard, RecordChoice, RecordText, RecordToggle, SavedNote } from '../records/RecordParts';
 import { PO_RULES, TERMS_OPTIONS, VAT_TREATMENTS, termsLabel } from './clientMeta';
-import {
-  clientKeys,
-  useClient,
-  useContacts,
-  useUpdateClient,
-  type ClientDetail,
-  type ClientFields,
-} from './clientsApi';
+import { useClient, useContacts, useUpdateClient, type ClientDetail, type ClientFields } from './clientsApi';
 
 const TABS: { key: string; label: string; icon: IconName }[] = [
   { key: 'details', label: 'Details', icon: 'build' },
@@ -28,6 +19,7 @@ const TABS: { key: string; label: string; icon: IconName }[] = [
   { key: 'rates', label: 'Rates', icon: 'inv' },
   { key: 'sites', label: 'Sites', icon: 'pin' },
   { key: 'history', label: 'History', icon: 'clock' },
+  { key: 'docs', label: 'Documents', icon: 'doc' },
 ];
 
 /** One client: header figures, then Details, Contacts, Rates, Sites and History tabs (the prototype's rcDetail). */
@@ -37,6 +29,7 @@ export function ClientPage() {
   const navigate = useNavigate();
   const q = useClient(id);
   const contacts = useContacts('client', id);
+  const docs = useDocuments('client', id);
   const tab = TABS.some((t) => t.key === params.get('tab')) ? params.get('tab')! : 'details';
   const c = q.data;
 
@@ -72,6 +65,7 @@ export function ClientPage() {
   const counts: Record<string, number | undefined> = {
     contacts: contacts.data?.length,
     sites: c.sites.length,
+    docs: docs.data?.length,
   };
   const cell = (label: string, value: ReactNode) => (
     <div className="rchc">
@@ -136,7 +130,8 @@ export function ClientPage() {
         {tab === 'contacts' && <ContactsCard type="client" id={c.id} />}
         {tab === 'rates' && <RatesTab c={c} />}
         {tab === 'sites' && <SitesTab c={c} />}
-        {tab === 'history' && <HistoryTab c={c} />}
+        {tab === 'docs' && <DocumentsCard type="client" id={c.id} />}
+        {tab === 'history' && <HistoryCard what="client" jobs={c.jobs} quotes={c.quotes} invoices={c.invoices} />}
       </div>
     </>
   );
@@ -275,6 +270,7 @@ function RatesTab({ c }: { c: ClientDetail }) {
 }
 
 function SitesTab({ c }: { c: ClientDetail }) {
+  const navigate = useNavigate();
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState(false);
   const needle = q.trim().toLowerCase();
@@ -314,17 +310,27 @@ function SitesTab({ c }: { c: ClientDetail }) {
                 <th>Address</th>
                 <th>Postcode</th>
                 <th>Opening hours</th>
+                <th style={{ width: 44 }} />
               </tr>
             </thead>
             <tbody>
               {list.map((s) => (
-                <tr key={s.id} data-site={s.id}>
+                <tr
+                  key={s.id}
+                  data-site={s.id}
+                  tabIndex={0}
+                  onClick={() => navigate(`/sites/${s.id}`)}
+                  onKeyDown={(e) => e.key === 'Enter' && navigate(`/sites/${s.id}`)}
+                >
                   <td>
                     <b>{s.name}</b>
                   </td>
                   <td>{s.address || <span className="muted">Not set</span>}</td>
                   <td className="num">{s.postcode}</td>
                   <td>{s.openingHours || <span className="muted">Not set</span>}</td>
+                  <td className="r">
+                    <span className="rcgo">›</span>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -335,214 +341,5 @@ function SitesTab({ c }: { c: ClientDetail }) {
       )}
       {adding && <AddSiteModal client={c} onClose={() => setAdding(false)} />}
     </RecordCard>
-  );
-}
-
-function AddSiteModal({ client, onClose }: { client: ClientDetail; onClose: () => void }) {
-  const toast = useToast();
-  const qc = useQueryClient();
-  const create = useCreateSite();
-  const [name, setName] = useState('');
-  const [address, setAddress] = useState('');
-  const [postcode, setPostcode] = useState('');
-  const save = () => {
-    if (!name.trim()) return toast('Give the site a name', { warn: true });
-    create.mutate(
-      {
-        clientId: client.id,
-        name: name.trim(),
-        ...(address.trim() ? { address: address.trim() } : {}),
-        ...(postcode.trim() ? { postcode: postcode.trim().toUpperCase() } : {}),
-      },
-      {
-        onSuccess: () => {
-          qc.invalidateQueries({ queryKey: clientKeys.all });
-          toast(`${name.trim()} added`);
-          onClose();
-        },
-        onError: (e) => toast(`Couldn't add the site: ${e.message}`, { warn: true }),
-      },
-    );
-  };
-  return (
-    <Modal
-      open
-      title={`Add a site for ${client.name}`}
-      onClose={onClose}
-      className="tomodal"
-      footer={
-        <>
-          <span className="grow" />
-          <button type="button" className="btn" onClick={onClose} disabled={create.isPending}>
-            Cancel
-          </button>
-          <button type="button" className="btn go" onClick={save} disabled={create.isPending}>
-            <Icon name="check" />
-            Add site
-          </button>
-        </>
-      }
-    >
-      <Field label="Site name" req full>
-        <input className="in" value={name} onChange={(e) => setName(e.target.value)} aria-label="Site name" />
-      </Field>
-      <Field label="Address" full>
-        <input className="in" value={address} onChange={(e) => setAddress(e.target.value)} aria-label="Address" />
-      </Field>
-      <Field label="Postcode">
-        <input className="in" value={postcode} onChange={(e) => setPostcode(e.target.value)} aria-label="Postcode" />
-      </Field>
-    </Modal>
-  );
-}
-
-const IV_STATUS: Record<string, string> = { DRAFT: 'Draft', SENT: 'Sent', PAID: 'Paid', VOID: 'Void' };
-
-function HistoryTab({ c }: { c: ClientDetail }) {
-  const navigate = useNavigate();
-  const [view, setView] = useState<'jobs' | 'quotes' | 'inv'>('jobs');
-  const now = useNow(60_000).getTime();
-  const seg = (k: typeof view, label: string, n: number) => (
-    <button type="button" className={view === k ? 'on' : undefined} onClick={() => setView(k)}>
-      {label}
-      <span className="c num">{n}</span>
-    </button>
-  );
-  return (
-    <section className="card njc rcc">
-      <div className="njch rccath">
-        <div>
-          <h2>History</h2>
-          <p>The latest work for this client. Click a job to open it.</p>
-        </div>
-        <span className="grow" />
-        <div className="seg">
-          {seg('jobs', 'Jobs', c.jobs.length)}
-          {seg('quotes', 'Quotes', c.quotes.length)}
-          {seg('inv', 'Invoices', c.invoices.length)}
-        </div>
-      </div>
-      {view === 'jobs' &&
-        (c.jobs.length ? (
-          <div className="tw">
-            <table className="rct">
-              <thead>
-                <tr>
-                  <th>Job</th>
-                  <th>Order no.</th>
-                  <th>Site</th>
-                  <th>Status</th>
-                  <th>Created</th>
-                  <th className="r">Value</th>
-                </tr>
-              </thead>
-              <tbody>
-                {c.jobs.map((j) => {
-                  const sub = j.subStatus ? SUB_STATUS[j.subStatus] : undefined;
-                  const st = STATUS_BY_KEY[j.status];
-                  const pill = sub ?? { a: st?.label ?? j.status, c: st?.c, bg: st?.bg, ink: st?.ink };
-                  return (
-                    <tr
-                      key={j.id}
-                      tabIndex={0}
-                      data-job={j.jobNumber}
-                      onClick={() => navigate(`/jobs/${j.jobNumber}`)}
-                      onKeyDown={(e) => e.key === 'Enter' && navigate(`/jobs/${j.jobNumber}`)}
-                    >
-                      <td>
-                        <b className="num">{j.jobNumber}</b> {j.name}
-                        <small className="muted">{j.type === 'QUOTE' ? 'Quote' : JOB_TYPES[j.type].label}</small>
-                      </td>
-                      <td>{j.orderRef ?? ''}</td>
-                      <td>{j.site.name}</td>
-                      <td>
-                        <span className="dtst" style={{ background: pill.bg, color: pill.ink }}>
-                          <i style={{ background: pill.c }} />
-                          {pill.a}
-                        </span>
-                      </td>
-                      <td className="num">{dmy(j.createdAt)}</td>
-                      <td className="num r">
-                        {j.value ? <b>{gbp(j.value)}</b> : <span className="muted">Not priced</span>}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="docsempty">No jobs yet.</div>
-        ))}
-      {view === 'quotes' &&
-        (c.quotes.length ? (
-          <div className="tw">
-            <table className="rct">
-              <thead>
-                <tr>
-                  <th>Quote</th>
-                  <th>Title</th>
-                  <th>Status</th>
-                  <th>Created</th>
-                  <th className="r">Value</th>
-                </tr>
-              </thead>
-              <tbody>
-                {c.quotes.map((qt) => (
-                  <tr key={qt.id}>
-                    <td>
-                      <b className="num">{qt.quoteNumber}</b>
-                    </td>
-                    <td>{qt.title}</td>
-                    <td>{qt.status.charAt(0) + qt.status.slice(1).toLowerCase()}</td>
-                    <td className="num">{dmy(qt.createdAt)}</td>
-                    <td className="num r">
-                      <b>{gbp(qt.total)}</b>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="docsempty">No quotes yet.</div>
-        ))}
-      {view === 'inv' &&
-        (c.invoices.length ? (
-          <div className="tw">
-            <table className="rct">
-              <thead>
-                <tr>
-                  <th>Invoice</th>
-                  <th>Status</th>
-                  <th>Sent</th>
-                  <th>Due</th>
-                  <th className="r">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {c.invoices.map((iv) => {
-                  const overdue = iv.status === 'SENT' && iv.dueDate && Date.parse(iv.dueDate) < now;
-                  return (
-                    <tr key={iv.id}>
-                      <td>
-                        <b className="num">{iv.invoiceNumber}</b>
-                      </td>
-                      <td>{overdue ? <span className="red b">Overdue</span> : (IV_STATUS[iv.status] ?? iv.status)}</td>
-                      <td className="num">{iv.sentAt ? dmy(iv.sentAt) : <span className="muted">Not sent</span>}</td>
-                      <td className={overdue ? 'num red b' : 'num'}>{iv.dueDate ? dmy(iv.dueDate) : ''}</td>
-                      <td className="num r">
-                        <b>{gbp(iv.total)}</b>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="docsempty">No invoices yet.</div>
-        ))}
-    </section>
   );
 }

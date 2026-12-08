@@ -10,6 +10,8 @@ import { ClientPage } from '../features/clients/ClientPage';
 import { ClientsPage } from '../features/clients/ClientsPage';
 import { ComingSoonPage } from '../features/placeholder/ComingSoonPage';
 import { SchedulePage } from '../features/schedule/SchedulePage';
+import { SitePage } from '../features/sites/SitePage';
+import { SitesPage } from '../features/sites/SitesPage';
 import { DEFAULT_PATH, PAGES, type PageKey } from './navigation';
 
 /** Pages that have been ported. Every other sidebar page shows a placeholder. */
@@ -17,6 +19,7 @@ const PORTED: Partial<Record<PageKey, ReactNode>> = {
   jobs: <JobsPage />,
   schedule: <SchedulePage />,
   clients: <ClientsPage />,
+  sites: <SitesPage />,
 };
 
 const pageRoutes = (Object.keys(PAGES) as PageKey[]).map((key) => ({
@@ -29,6 +32,7 @@ const innerRoutes = [
   { path: '/jobs/new', element: <NewJobPage /> },
   { path: '/jobs/:jobNumber', element: <JobPage /> },
   { path: '/clients/:clientId', element: <ClientPage /> },
+  { path: '/sites/:siteId', element: <SitePage /> },
 ];
 
 export const router = createBrowserRouter([
