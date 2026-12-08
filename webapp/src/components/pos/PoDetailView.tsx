@@ -369,11 +369,11 @@ export function PoDetailView({
 
       {subTab === 'order' ? (
         <>
-        <div className="grid lg:grid-cols-[1fr_380px] gap-4 items-start">
+        <div className="grid lg:grid-cols-[1.35fr_1fr] gap-4 items-stretch">
           {/* Left Column */}
-          <div className="space-y-4">
+          <div className="flex flex-col">
             {/* Items Card */}
-            <section className="ion-card p-5 space-y-4">
+            <section className="ion-card p-5 space-y-4 flex-1 flex flex-col justify-between">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h2 className="m-0 text-[16px] font-bold text-[var(--head)]">Items</h2>
@@ -457,7 +457,7 @@ export function PoDetailView({
                   <button
                     type="button"
                     onClick={() => onPreviewDocClick(po)}
-                    className="w-8 h-8 rounded-full border border-[var(--line)] bg-white hover:bg-[var(--soft)] inline-flex items-center justify-center text-[var(--head)] cursor-pointer"
+                    className="w-8 h-8 rounded-full hover:bg-white inline-flex items-center justify-center text-[var(--muted)] hover:text-[var(--head)] cursor-pointer"
                     title="Download"
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -485,6 +485,9 @@ export function PoDetailView({
                   <div className="font-bold text-[var(--head)] mt-0.5">
                     {dmyShort(po.createdAt)}, {isCollection ? 'collected from the branch' : 'delivered'} by {po.raisedBy}
                   </div>
+                  {po.raisedBy && !po.raisedBy.toLowerCase().includes('lorren') && (
+                    <div className="text-[11px] text-[var(--muted)] mt-0.5">Marked in the engineer app</div>
+                  )}
                 </div>
               )}
             </section>
