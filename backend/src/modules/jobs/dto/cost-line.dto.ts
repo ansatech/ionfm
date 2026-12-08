@@ -42,6 +42,10 @@ export class CreateCostLineDto {
 
   @IsOptional()
   @IsBoolean()
+  billable?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
   deductStock?: boolean;
 }
 
@@ -77,6 +81,10 @@ export class UpdateCostLineDto {
   @IsOptional()
   @IsBoolean()
   tbc?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  billable?: boolean;
 }
 
 export class ReorderCostLinesDto {

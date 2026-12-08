@@ -304,6 +304,23 @@ export class JobsService {
       engineerNoteImportant: dto.engineerNoteImportant ?? false,
       internalNotes: dto.internalNotes || null,
       extrasJson: dto.extrasJson ? (dto.extrasJson as Prisma.InputJsonValue) : undefined,
+      // A quoted price goes in the costs as a "Works as quoted" line, so later cost
+      // lines add to it instead of replacing the job's value.
+      costLines:
+        dto.value && dto.value > 0
+          ? {
+              create: {
+                kind: 'quote',
+                description: dto.description?.trim() ? `Works as quoted, ${dto.description.trim()}` : 'Works as quoted',
+                qty: 1,
+                unitCost: 0,
+                markupPct: 0,
+                unitSell: dto.value,
+                vatCode: 'std',
+                addedBy: actorName,
+              },
+            }
+          : undefined,
       assignments: engIds.length
         ? { create: engIds.map((engineerId) => ({ engineerId })) }
         : undefined,
@@ -715,9 +732,9 @@ export class JobsService {
   // ---- Cost Lines ----
   private async recomputeJobValue(jobId: number) {
     const lines = await this.repo.listCostLines(jobId);
-    if (lines.length === 0) return;
+    // The job's value is what would be invoiced: every billable line, whatever its source.
     const totalSell = lines
-      .filter((l) => l.kind === 'item')
+      .filter((l) => l.billable)
       .reduce((sum, l) => sum + Number(l.qty || 0) * Number(l.unitSell || 0), 0);
     await this.repo.update(jobId, { value: Number(totalSell.toFixed(2)) });
   }
@@ -747,6 +764,7 @@ export class JobsService {
       stockItemId: dto.stockItemId ?? null,
       engineerId: dto.engineerId ?? null,
       tbc: dto.tbc ?? false,
+      billable: dto.billable ?? true,
       addedBy: actorName,
     });
 
@@ -791,6 +809,7 @@ export class JobsService {
       markupPct,
       unitSell,
       ...(dto.vatCode !== undefined ? { vatCode: dto.vatCode } : {}),
+      ...(dto.billable !== undefined ? { billable: dto.billable } : {}),
       ...(dto.tbc !== undefined ? { tbc: dto.tbc } : dto.unitCost && dto.unitCost > 0 ? { tbc: false } : {}),
     });
 

@@ -337,6 +337,8 @@ model JobCostLine {
   stockItemId Int?
   engineerId  Int?
   tbc         Boolean  @default(false)
+  /// Non-billable lines still count as cost but are not charged to the client.
+  billable    Boolean  @default(true)
   addedBy     String?
   createdAt   DateTime @default(now())
 

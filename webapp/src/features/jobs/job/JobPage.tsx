@@ -8,6 +8,7 @@ import { useJob, useUpdateJob } from './jobApi';
 import { useClientSites, useClients } from '../form/formApi';
 import { currentDraft, draftChanges, hasChanges, type JobDraft } from './jobDraft';
 import { JobDetailsEdit } from './JobDetailsEdit';
+import { JobCostsCard } from './costs/JobCostsCard';
 import { JobActivityPanel } from './JobActivityPanel';
 import { JobHeader } from './JobHeader';
 import { JobVisitsCard } from './JobVisitsCard';
@@ -198,14 +199,12 @@ export function JobPage() {
               <JobWorksCard draft={draft} change={change} />
               <JobVisitsCard visits={job.visits} />
             </>
+          ) : tab === 'costs' ? (
+            <JobCostsCard jobId={job.id} lines={job.costLines ?? []} />
           ) : (
             <NotPortedCard
-              title={tab === 'costs' ? 'Costs' : 'Purchase orders'}
-              text={
-                tab === 'costs'
-                  ? 'Labour, materials and charges, margin, and raising the invoice are being moved over next.'
-                  : 'Raising, sending and receiving purchase orders for this job are being moved over next.'
-              }
+              title="Purchase orders"
+              text="Raising, sending and receiving purchase orders for this job are being moved over next."
             />
           )}
         </div>

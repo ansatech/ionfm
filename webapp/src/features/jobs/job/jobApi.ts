@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../api/client';
 import { jobKeys } from '../jobsApi';
 import type { JobEngineer, JobListItem } from '../types';
+import type { CostLine } from './costs/costApi';
 
 /** A visit as returned inside GET /api/jobs/:id. */
 export type JobVisitDetail = {
@@ -36,6 +37,7 @@ export type JobDetail = Omit<JobListItem, 'visits'> & {
   internalNotes: string | null;
   visits: JobVisitDetail[];
   activities: JobActivity[];
+  costLines: CostLine[];
 };
 
 /** Fields PATCH /api/jobs/:id accepts that the job page edits. */

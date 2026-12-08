@@ -69,7 +69,7 @@ export class InvoicesService {
     const job = await this.repo.findJobForInvoicing(jobId);
     if (!job) throw new NotFoundException('Job not found');
 
-    const itemCostLines = (job.costLines || []).filter((l) => l.kind === 'item');
+    const itemCostLines = (job.costLines || []).filter((l) => l.billable);
     const lines: { description: string; qty: number; unitPrice: number; total: number }[] =
       itemCostLines.length > 0
         ? itemCostLines.map((l) => ({
