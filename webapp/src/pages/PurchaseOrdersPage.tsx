@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Download, Eye, FileText, Plus, Smartphone, X } from 'lucide-react';
 import { Layout } from '../components/Layout';
+import { PoDetailView, type PoDetailRecord } from '../components/pos/PoDetailView';
 import { AlertBanner, Avatar, Button, Dropdown, EmptyState, Modal, SearchInput } from '../components/ui';
 import { api } from '../lib/api';
 import { formatGBP, type JobStatus, type JobType, STATUS_META, TYPE_META } from '../lib/constants';
@@ -127,6 +128,7 @@ function normPoTab(status: string): PoTabKey {
 
 export function PurchaseOrdersPage() {
   const [view, setView] = useState<'pos' | 'sinv'>('pos');
+  const [openPoId, setOpenPoId] = useState<number | null>(null);
   const [pos, setPos] = useState<PoRow[]>([]);
   const [sinvs, setSinvs] = useState<SupplierInvRow[]>([]);
   const [jobsList, setJobsList] = useState<JobOpt[]>([]);
@@ -431,8 +433,36 @@ export function PurchaseOrdersPage() {
     .filter((p) => p.status !== 'CANCELLED')
     .reduce((s, p) => s + Number(p.total || 0), 0);
 
+  const openPo = useMemo(
+    () => (openPoId ? pos.find((p) => p.id === openPoId) || null : null),
+    [openPoId, pos],
+  );
+
   return (
     <Layout title="Purchase orders">
+      {openPo ? (
+        <PoDetailView
+          po={openPo as PoDetailRecord}
+          onBack={() => setOpenPoId(null)}
+          onReload={load}
+          onReceiveClick={(po) => {
+            const init: Record<number, number> = {};
+            (po.lines || []).forEach((l) => {
+              init[l.id] = l.qty;
+            });
+            setRecvQtys(init);
+            setRecvPo(po as PoRow);
+          }}
+          onQueryClick={(po) => setQueryPo(po as PoRow)}
+          onLogInvoiceClick={(po) => {
+            setInvPoId(String(po.id));
+            setInvSupplier(po.supplier);
+            setInvNet(String(po.total));
+            setInvModal(true);
+          }}
+          onPreviewDocClick={(po) => setPreviewPo(po as PoRow)}
+        />
+      ) : (
       <div className="space-y-4">
         {banner && <AlertBanner type={banner.type} text={banner.text} />}
 
@@ -695,7 +725,11 @@ export function PurchaseOrdersPage() {
                         return (
                           <tr
                             key={po.id}
-                            className={`hover:bg-[var(--soft)]/60 transition-colors ${isCancelled ? 'opacity-55' : ''}`}
+                            onClick={(e) => {
+                              if ((e.target as HTMLElement).closest('button, a, input')) return;
+                              setOpenPoId(po.id);
+                            }}
+                            className={`hover:bg-[var(--soft)]/60 transition-colors cursor-pointer ${isCancelled ? 'opacity-55' : ''}`}
                           >
                             <td className="pl-4 pr-2 py-3 align-middle">
                               <input
@@ -714,7 +748,13 @@ export function PurchaseOrdersPage() {
                             </td>
 
                             <td className="px-3 py-3 align-middle whitespace-nowrap">
-                              <div className="font-bold text-[var(--head)] num">{po.poNumber}</div>
+                              <button
+                                type="button"
+                                onClick={() => setOpenPoId(po.id)}
+                                className="font-bold text-[var(--head)] num hover:text-[var(--limeInk)] hover:underline cursor-pointer text-left"
+                              >
+                                {po.poNumber}
+                              </button>
                               {po.raisedBy && !po.raisedBy.toLowerCase().includes('lorren') && (
                                 <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-[var(--soft)] border border-[var(--line)] text-[10px] font-medium text-[var(--muted)]">
                                   <Smartphone className="w-2.5 h-2.5" /> Engineer app
@@ -1106,6 +1146,7 @@ export function PurchaseOrdersPage() {
           </section>
         )}
       </div>
+      )}
 
       {/* Preview PO Modal */}
       <Modal
