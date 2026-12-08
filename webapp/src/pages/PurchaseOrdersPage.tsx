@@ -146,7 +146,10 @@ export function PurchaseOrdersPage() {
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Supplier invoice tab
-  const [sinvTab, setSinvTab] = useState<'ALL' | 'TO_CHECK' | 'MATCHED' | 'PAID' | 'QUERY'>('ALL');
+  const [sinvTab, setSinvTab] = useState<
+    'ALL' | 'NEEDS_ACTION' | 'AWAITING' | 'TO_CHECK' | 'MATCHED' | 'PAID' | 'QUERY' | 'CREDIT'
+  >('ALL');
+  const [sinvSup, setSinvSup] = useState('');
   const [sinvQ, setSinvQ] = useState('');
 
   // Modals
@@ -418,20 +421,58 @@ export function PurchaseOrdersPage() {
     );
   }
 
-  const filteredSinvs = useMemo(() => {
+  // Build unified supplier invoice rows (logged supplier invoices + received/partial POs awaiting invoice)
+  const sinvUnified = useMemo(() => {
     const query = sinvQ.trim().toLowerCase();
-    return sinvs.filter((si) => {
-      if (sinvTab === 'TO_CHECK' && !['TO_CHECK', 'To check'].includes(si.status)) return false;
-      if (sinvTab === 'MATCHED' && !['MATCHED', 'Approved'].includes(si.status)) return false;
-      if (sinvTab === 'PAID' && !['PAID', 'Paid'].includes(si.status)) return false;
-      if (sinvTab === 'QUERY' && !['QUERY', 'Query'].includes(si.status)) return false;
+    const awaitingPos = pos.filter(
+      (p) =>
+        ['RECEIVED', 'PARTIAL'].includes(p.status) &&
+        (!p.supplierInvoices || p.supplierInvoices.length === 0),
+    );
+    type Row =
+      | { kind: 'inv'; si: SupplierInvRow; po: PoRow | undefined; stage: string }
+      | { kind: 'awaiting'; po: PoRow; stage: 'AWAITING' };
+
+    const invRows: Row[] = sinvs.map((si) => {
+      const po = si.po ? pos.find((p) => p.id === si.po!.id) : undefined;
+      let stage = 'TO_CHECK';
+      if (['MATCHED', 'Approved'].includes(si.status)) stage = 'MATCHED';
+      else if (['PAID', 'Paid'].includes(si.status)) stage = 'PAID';
+      else if (['QUERY', 'Query'].includes(si.status)) stage = 'QUERY';
+      else if (['CREDIT_REQUESTED', 'Credit requested'].includes(si.status)) stage = 'CREDIT';
+      return { kind: 'inv', si, po, stage };
+    });
+
+    const awaitRows: Row[] = awaitingPos.map((po) => ({
+      kind: 'awaiting',
+      po,
+      stage: 'AWAITING',
+    }));
+
+    const all = [...invRows, ...awaitRows].filter((r) => {
+      const supName = r.kind === 'inv' ? r.si.supplierName : r.po.supplier;
+      if (sinvSup && supName !== sinvSup) return false;
       if (query) {
-        const hay = `${si.invoiceNumber} ${si.supplierName} ${si.po?.poNumber || ''} ${si.job?.jobNumber || ''}`.toLowerCase();
-        if (!hay.includes(query)) return false;
+        const hay =
+          r.kind === 'inv'
+            ? `${r.si.invoiceNumber} ${r.si.supplierName} ${r.si.po?.poNumber || ''} ${r.si.job?.jobNumber || ''} ${r.si.job?.name || ''}`
+            : `${r.po.poNumber} ${r.po.supplier} ${r.po.job?.jobNumber || ''} ${r.po.job?.name || ''}`;
+        if (!hay.toLowerCase().includes(query)) return false;
       }
       return true;
     });
-  }, [sinvs, sinvTab, sinvQ]);
+
+    return all;
+  }, [sinvs, pos, sinvSup, sinvQ]);
+
+  const filteredSinvs = useMemo(() => {
+    return sinvUnified.filter((r) => {
+      if (sinvTab === 'ALL') return r.stage !== 'AWAITING';
+      if (sinvTab === 'NEEDS_ACTION')
+        return ['AWAITING', 'TO_CHECK', 'QUERY', 'CREDIT'].includes(r.stage);
+      return r.stage === sinvTab;
+    });
+  }, [sinvUnified, sinvTab]);
 
   const activeNetTotal = list
     .filter((p) => p.status !== 'CANCELLED')
@@ -983,29 +1024,28 @@ export function PurchaseOrdersPage() {
           </section>
         ) : (
           /* Supplier Invoices View */
-          <section className="ion-card overflow-hidden">
+          <section className="ion-card overflow-visible">
             <div className="ion-tabs">
               {(
                 [
                   { key: 'ALL', label: 'All invoices' },
+                  { key: 'NEEDS_ACTION', label: 'Needs action', dot: '#D64545' },
+                  { key: 'AWAITING', label: 'Awaiting invoice', dot: '#E39B2D' },
                   { key: 'TO_CHECK', label: 'To check', dot: '#E39B2D' },
                   { key: 'MATCHED', label: 'Approved to pay', dot: '#3D7CC0' },
                   { key: 'PAID', label: 'Paid', dot: '#2E9A5B' },
                   { key: 'QUERY', label: 'In query', dot: '#D64545' },
+                  { key: 'CREDIT', label: 'Credit requested', dot: '#7A62C2' },
                 ] as const
               ).map((t) => {
                 const count =
                   t.key === 'ALL'
-                    ? sinvs.length
-                    : sinvs.filter((s) =>
-                        t.key === 'TO_CHECK'
-                          ? ['TO_CHECK', 'To check'].includes(s.status)
-                          : t.key === 'MATCHED'
-                            ? ['MATCHED', 'Approved'].includes(s.status)
-                            : t.key === 'PAID'
-                              ? ['PAID', 'Paid'].includes(s.status)
-                              : ['QUERY', 'Query'].includes(s.status),
-                      ).length;
+                    ? sinvUnified.filter((r) => r.stage !== 'AWAITING').length
+                    : t.key === 'NEEDS_ACTION'
+                      ? sinvUnified.filter((r) =>
+                          ['AWAITING', 'TO_CHECK', 'QUERY', 'CREDIT'].includes(r.stage),
+                        ).length
+                      : sinvUnified.filter((r) => r.stage === t.key).length;
                 return (
                   <button
                     key={t.key}
@@ -1026,20 +1066,78 @@ export function PurchaseOrdersPage() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-[var(--line2)]">
-              <div className="seg" role="group" aria-label="What to list">
-                <button type="button" onClick={() => setView('pos')}>
-                  Orders <span className="segc num">{pos.length}</span>
-                </button>
-                <button type="button" className="on" onClick={() => setView('sinv')}>
-                  Supplier invoices <span className="segc num">{sinvs.length}</span>
-                </button>
+              <div className="flex items-center gap-2.5">
+                <div className="seg" role="group" aria-label="What to list">
+                  <button type="button" onClick={() => setView('pos')}>
+                    Orders <span className="segc num">{pos.length}</span>
+                  </button>
+                  <button type="button" className="on" onClick={() => setView('sinv')}>
+                    Supplier invoices <span className="segc num">{sinvs.length}</span>
+                  </button>
+                </div>
+                {(sinvSup || sinvQ) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSinvSup('');
+                      setSinvQ('');
+                    }}
+                    className="text-xs font-semibold text-[var(--limeInk)] hover:underline cursor-pointer"
+                  >
+                    Clear filters
+                  </button>
+                )}
               </div>
-              <SearchInput
-                value={sinvQ}
-                onChange={setSinvQ}
-                placeholder="Search supplier invoices"
-                className="w-[230px]"
-              />
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Dropdown
+                  value={sinvSup}
+                  options={supplierOptions}
+                  onChange={setSinvSup}
+                  searchable
+                  className="w-[165px]"
+                />
+                <SearchInput
+                  value={sinvQ}
+                  onChange={setSinvQ}
+                  placeholder="Search invoices or purchase orders"
+                  className="w-[230px]"
+                />
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    exportToCsv(
+                      `ionfm-supplier-invoices-${new Date().toISOString().slice(0, 10)}.csv`,
+                      ['Invoice #', 'Supplier', 'PO #', 'Job #', 'Date', 'PO Total', 'Invoice Total', 'Stage'],
+                      filteredSinvs.map((r) =>
+                        r.kind === 'inv'
+                          ? [
+                              r.si.invoiceNumber,
+                              r.si.supplierName,
+                              r.si.po?.poNumber || '',
+                              r.si.job ? `#${r.si.job.jobNumber}` : '',
+                              dmyShort(r.si.issuedAt),
+                              (r.si.po?.total || 0).toFixed(2),
+                              Number(r.si.totalAmount ?? r.si.total ?? 0).toFixed(2),
+                              r.stage,
+                            ]
+                          : [
+                              'Not in yet',
+                              r.po.supplier,
+                              r.po.poNumber,
+                              r.po.job ? `#${r.po.job.jobNumber}` : '',
+                              dmyShort(r.po.createdAt),
+                              r.po.total.toFixed(2),
+                              '0.00',
+                              'Awaiting invoice',
+                            ],
+                      ),
+                    )
+                  }
+                >
+                  <Download className="w-3.5 h-3.5" /> Export
+                </Button>
+              </div>
             </div>
 
             {filteredSinvs.length === 0 ? (
@@ -1052,55 +1150,224 @@ export function PurchaseOrdersPage() {
                   <table className="w-full text-left text-[12.5px] border-collapse">
                     <thead className="bg-[var(--card)] text-[var(--muted)] border-b border-[var(--line2)] text-[11px] font-semibold">
                       <tr>
-                        <th className="px-4 py-2.5">Invoice</th>
+                        <th className="pl-4 pr-2 py-2.5 w-9">
+                          <input type="checkbox" className="accent-[var(--lime)] rounded cursor-pointer" />
+                        </th>
+                        <th className="px-3 py-2.5">Invoice</th>
                         <th className="px-3 py-2.5">Supplier</th>
                         <th className="px-3 py-2.5">Purchase order</th>
-                        <th className="px-3 py-2.5">Job</th>
+                        <th className="px-3 py-2.5">Charged to</th>
                         <th className="px-3 py-2.5">Invoice date</th>
                         <th className="px-3 py-2.5 text-right">PO total</th>
                         <th className="px-3 py-2.5 text-right">Invoice total</th>
                         <th className="px-3 py-2.5">Stage</th>
-                        <th className="px-4 py-2.5 text-right" />
+                        <th className="pr-4 pl-2 py-2.5 text-right" />
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--line2)]">
-                      {filteredSinvs.map((si) => {
-                        const invTotal = si.totalAmount ?? si.total ?? 0;
-                        const poTotal = si.po?.total || 0;
-                        const diff = Number((invTotal - poTotal).toFixed(2));
-                        return (
-                          <tr key={si.id} className="hover:bg-[var(--soft)]/60">
-                            <td className="px-4 py-3 font-bold text-[var(--head)] num">{si.invoiceNumber}</td>
-                            <td className="px-3 py-3 font-semibold text-[var(--head)]">{si.supplierName}</td>
-                            <td className="px-3 py-3 num">{si.po?.poNumber || '—'}</td>
-                            <td className="px-3 py-3">
-                              {si.job ? (
-                                <Link
-                                  to={`/jobs/${si.job.jobNumber}`}
-                                  className="text-[var(--head)] hover:text-[var(--limeInk)] hover:underline"
+                      {filteredSinvs.map((r) => {
+                        const STAGE_META: Record<string, { label: string; dot: string; bg: string; ink: string }> = {
+                          AWAITING: { label: 'Awaiting invoice', dot: '#E39B2D', bg: '#FFF2DD', ink: '#8A5208' },
+                          TO_CHECK: { label: 'To check', dot: '#E39B2D', bg: '#FFF2DD', ink: '#8A5208' },
+                          MATCHED: { label: 'Approved to pay', dot: '#3D7CC0', bg: '#E3EEF8', ink: '#24527F' },
+                          PAID: { label: 'Paid', dot: '#2E9A5B', bg: '#E3F4EA', ink: '#1C6B3D' },
+                          QUERY: { label: 'In query', dot: '#D64545', bg: '#FCEBEA', ink: '#A92F2F' },
+                          CREDIT: { label: 'Credit requested', dot: '#7A62C2', bg: '#F0EBFA', ink: '#5A4596' },
+                        };
+                        const st = STAGE_META[r.stage] || STAGE_META.TO_CHECK;
+
+                        if (r.kind === 'awaiting') {
+                          const po = r.po;
+                          const jobMeta = po.job?.type ? TYPE_META[po.job.type] : null;
+                          return (
+                            <tr
+                              key={`aw-${po.id}`}
+                              onClick={(e) => {
+                                if ((e.target as HTMLElement).closest('button, a, input')) return;
+                                setOpenPoTab('invoice');
+                                setOpenPoLogInv(true);
+                                setOpenPoId(po.id);
+                              }}
+                              className="hover:bg-[var(--soft)]/60 cursor-pointer"
+                            >
+                              <td className="pl-4 pr-2 py-3">
+                                <input type="checkbox" className="accent-[var(--lime)] rounded cursor-pointer" />
+                              </td>
+                              <td className="px-3 py-3 text-[var(--muted)] font-medium">Not in yet</td>
+                              <td className="px-3 py-3 font-semibold text-[var(--head)]">{po.supplier}</td>
+                              <td className="px-3 py-3">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenPoTab('order');
+                                    setOpenPoLogInv(false);
+                                    setOpenPoId(po.id);
+                                  }}
+                                  className="font-bold text-[var(--limeInk)] hover:underline num cursor-pointer"
                                 >
-                                  <span className="num font-semibold mr-1">{si.job.jobNumber}</span>
-                                  {si.job.name}
-                                </Link>
+                                  {po.poNumber}
+                                </button>
+                                <div className="text-[11px] text-[var(--muted)]">
+                                  Received, {dmyShort(po.createdAt)}
+                                </div>
+                              </td>
+                              <td className="px-3 py-3">
+                                {po.job ? (
+                                  <div>
+                                    {jobMeta && (
+                                      <span
+                                        className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-bold mb-0.5 ${jobMeta.badgeClass}`}
+                                      >
+                                        {jobMeta.label}
+                                      </span>
+                                    )}
+                                    <div>
+                                      <Link
+                                        to={`/jobs/${po.job.jobNumber}`}
+                                        className="font-semibold text-[var(--head)] hover:underline"
+                                      >
+                                        <span className="num mr-1">{po.job.jobNumber}</span>
+                                        {po.job.name}
+                                      </Link>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <span className="text-[var(--muted)]">Not for a job</span>
+                                )}
+                              </td>
+                              <td className="px-3 py-3 text-[var(--muted)] text-[11px]">—</td>
+                              <td className="px-3 py-3 text-right num">{formatGBP(po.total)}</td>
+                              <td className="px-3 py-3 text-right text-[var(--muted)]">—</td>
+                              <td className="px-3 py-3">
+                                <span
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold"
+                                  style={{ backgroundColor: st.bg, color: st.ink }}
+                                >
+                                  <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: st.dot }} />
+                                  {st.label}
+                                </span>
+                              </td>
+                              <td className="pr-4 pl-2 py-3 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenPoTab('invoice');
+                                    setOpenPoLogInv(true);
+                                    setOpenPoId(po.id);
+                                  }}
+                                  className="h-7 px-3 rounded-full bg-[var(--lime)] text-[11.5px] font-bold text-[var(--head)] cursor-pointer"
+                                >
+                                  Log invoice
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        }
+
+                        const si = r.si;
+                        const po = r.po;
+                        const invTotal = Number(si.totalAmount ?? si.total ?? 0);
+                        const poTotal = Number(si.po?.total ?? po?.total ?? 0);
+                        const diff = Number((invTotal - poTotal).toFixed(2));
+                        const jobInfo = po?.job || si.job;
+                        const jobMeta = po?.job?.type ? TYPE_META[po.job.type] : null;
+                        const poReceived = po?.status === 'RECEIVED' || po?.status === 'INVOICED';
+
+                        return (
+                          <tr
+                            key={`si-${si.id}`}
+                            onClick={(e) => {
+                              if ((e.target as HTMLElement).closest('button, a, input')) return;
+                              if (po) {
+                                setOpenPoTab('invoice');
+                                setOpenPoLogInv(false);
+                                setOpenPoId(po.id);
+                              }
+                            }}
+                            className="hover:bg-[var(--soft)]/60 cursor-pointer"
+                          >
+                            <td className="pl-4 pr-2 py-3">
+                              <input type="checkbox" className="accent-[var(--lime)] rounded cursor-pointer" />
+                            </td>
+                            <td className="px-3 py-3 font-bold text-[var(--head)] num whitespace-nowrap">
+                              {si.invoiceNumber}
+                            </td>
+                            <td className="px-3 py-3 font-semibold text-[var(--head)]">{si.supplierName}</td>
+                            <td className="px-3 py-3">
+                              {si.po ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (po) {
+                                        setOpenPoTab('order');
+                                        setOpenPoLogInv(false);
+                                        setOpenPoId(po.id);
+                                      }
+                                    }}
+                                    className="font-bold text-[var(--limeInk)] hover:underline num cursor-pointer"
+                                  >
+                                    {si.po.poNumber}
+                                  </button>
+                                  <div className="text-[11px] text-[var(--muted)]">
+                                    {po
+                                      ? `${po.status === 'RECEIVED' ? 'Received' : po.status === 'PARTIAL' ? 'Partially received' : 'Sent'}, ${dmyShort(po.createdAt)}`
+                                      : 'Sent'}
+                                  </div>
+                                </>
                               ) : (
                                 '—'
                               )}
                             </td>
-                            <td className="px-3 py-3 num">{dmyShort(si.issuedAt)}</td>
-                            <td className="px-3 py-3 text-right num">{formatGBP(poTotal)}</td>
-                            <td className="px-3 py-3 text-right num">
-                              <b>{formatGBP(invTotal)}</b>
+                            <td className="px-3 py-3">
+                              {jobInfo ? (
+                                <div>
+                                  {jobMeta && (
+                                    <span
+                                      className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-bold mb-0.5 ${jobMeta.badgeClass}`}
+                                    >
+                                      {jobMeta.label}
+                                    </span>
+                                  )}
+                                  <div>
+                                    <Link
+                                      to={`/jobs/${jobInfo.jobNumber}`}
+                                      className="font-semibold text-[var(--head)] hover:text-[var(--limeInk)] hover:underline"
+                                    >
+                                      <span className="num mr-1">{jobInfo.jobNumber}</span>
+                                      {jobInfo.name}
+                                    </Link>
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-[var(--muted)]">Not for a job</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-3 font-semibold text-[var(--head)] num whitespace-nowrap">
+                              {dmyShort(si.issuedAt)}
+                            </td>
+                            <td className="px-3 py-3 text-right num whitespace-nowrap">{formatGBP(poTotal)}</td>
+                            <td className="px-3 py-3 text-right num whitespace-nowrap">
+                              <b className="text-[var(--head)]">{formatGBP(invTotal)}</b>
                               {si.po && Math.abs(diff) >= 0.01 && (
-                                <div className="text-[11px] text-[var(--redInk)]">
+                                <div className="text-[11px] text-[var(--redInk)] font-medium">
                                   {diff > 0 ? '+' : '−'}
-                                  {formatGBP(Math.abs(diff))} vs PO
+                                  {formatGBP(Math.abs(diff))} against PO
                                 </div>
                               )}
                             </td>
-                            <td className="px-3 py-3 font-semibold">{si.status.replace('_', ' ')}</td>
-                            <td className="px-4 py-3 text-right">
+                            <td className="px-3 py-3 whitespace-nowrap">
+                              <span
+                                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold"
+                                style={{ backgroundColor: st.bg, color: st.ink }}
+                              >
+                                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: st.dot }} />
+                                {st.label}
+                              </span>
+                            </td>
+                            <td className="pr-4 pl-2 py-3 text-right whitespace-nowrap">
                               <div className="inline-flex gap-1.5">
-                                {!['Approved', 'MATCHED', 'Paid', 'PAID'].includes(si.status) && (
+                                {r.stage === 'TO_CHECK' && poReceived && Math.abs(diff) < 0.01 ? (
                                   <button
                                     type="button"
                                     onClick={async () => {
@@ -1110,12 +1377,11 @@ export function PurchaseOrdersPage() {
                                       });
                                       load();
                                     }}
-                                    className="h-7 px-3 rounded-full bg-[var(--lime)] text-[11.5px] font-bold text-[var(--head)] cursor-pointer inline-flex items-center gap-1"
+                                    className="h-7 px-3 rounded-full bg-[var(--lime)] text-[11.5px] font-bold text-[var(--head)] cursor-pointer"
                                   >
-                                    <Check className="w-3 h-3" /> Approve
+                                    Approve
                                   </button>
-                                )}
-                                {!['Paid', 'PAID'].includes(si.status) && (
+                                ) : r.stage === 'MATCHED' ? (
                                   <button
                                     type="button"
                                     onClick={async () => {
@@ -1125,11 +1391,25 @@ export function PurchaseOrdersPage() {
                                       });
                                       load();
                                     }}
-                                    className="h-7 px-3 rounded-full border border-[var(--line)] bg-white text-[11.5px] font-semibold text-[var(--head)] cursor-pointer"
+                                    className="h-7 px-3 rounded-full bg-[var(--lime)] text-[11.5px] font-bold text-[var(--head)] cursor-pointer"
                                   >
                                     Mark paid
                                   </button>
-                                )}
+                                ) : r.stage !== 'PAID' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (po) {
+                                        setOpenPoTab('invoice');
+                                        setOpenPoLogInv(false);
+                                        setOpenPoId(po.id);
+                                      }
+                                    }}
+                                    className="h-7 px-3 rounded-full border border-[var(--line)] bg-white hover:bg-[var(--soft)] text-[11.5px] font-semibold text-[var(--head)] cursor-pointer"
+                                  >
+                                    Review
+                                  </button>
+                                ) : null}
                               </div>
                             </td>
                           </tr>
@@ -1140,7 +1420,7 @@ export function PurchaseOrdersPage() {
                 </div>
                 <div className="lpfoot">
                   <span>
-                    {filteredSinvs.length} supplier invoice{filteredSinvs.length === 1 ? '' : 's'}
+                    {filteredSinvs.length} line{filteredSinvs.length === 1 ? '' : 's'}
                   </span>
                   <span className="flex-1" />
                   <span>
@@ -1148,8 +1428,8 @@ export function PurchaseOrdersPage() {
                     <b className="num text-[var(--head)] ml-1">
                       {formatGBP(
                         filteredSinvs
-                          .filter((s) => !['Paid', 'PAID'].includes(s.status))
-                          .reduce((sum, s) => sum + Number(s.totalAmount ?? s.total ?? 0), 0),
+                          .filter((r) => r.kind === 'inv' && r.stage !== 'PAID')
+                          .reduce((sum, r) => sum + (r.kind === 'inv' ? Number(r.si.totalAmount ?? r.si.total ?? 0) : 0), 0),
                       )}
                     </b>
                   </span>
