@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import ionLogo from '../assets/ion-logo.png';
-import { authApi, type AuthUser } from '../api/client';
+import ionLogo from '../../assets/ion-logo.png';
+import { authApi, type AuthUser } from '../../api/client';
 
 interface LoginScreenProps {
   onSuccess: (user: AuthUser) => void;

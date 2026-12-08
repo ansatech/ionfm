@@ -1,4 +1,4 @@
-import ionLogo from '../assets/ion-logo.png';
+import ionLogo from '../../assets/ion-logo.png';
 import { TodaySummaryCard } from './TodaySummaryCard';
 
 /** Main IonFM workspace layout shell with floating sidebar, main stage, drawer, modal, and toast. */
