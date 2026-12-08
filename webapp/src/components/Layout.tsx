@@ -442,7 +442,7 @@ export function Layout({
         )}
 
         {/* Main Content Column */}
-        <main className="flex-1 min-w-0 flex flex-col gap-[18px] max-w-[1520px]">
+        <main className="flex-1 min-w-0 flex flex-col gap-[18px] w-full max-w-none">
           <WorkspaceTabs actions={headerActions} />
 
           {/* Floating Header Row (No Sticky White Bar) */}
