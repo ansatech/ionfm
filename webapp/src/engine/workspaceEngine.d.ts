@@ -15,6 +15,7 @@ export function openLegacyNewRecord(
   forClient?: string,
 ): void;
 export function openLegacyJob(jobNo: number): void;
+export function openLegacyNewJob(): void;
 export function openLegacyNewQuote(): void;
 export function openLegacyAsset(assetId: string): void;
 export function openLegacyPo(poNo: string): void;

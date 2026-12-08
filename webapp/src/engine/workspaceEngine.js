@@ -7991,6 +7991,9 @@ window.__ionBackendBridge = {
   openJob(jobNo) {
     if (typeof openJob === 'function') openJob(jobNo);
   },
+  openNewJob() {
+    if (typeof openNewJob === 'function') openNewJob();
+  },
   openNewQuote() {
     if (typeof openNewQuote === 'function') openNewQuote();
   },
@@ -8123,6 +8126,10 @@ export function openLegacyNewRecord(type, forClient) {
 
 export function openLegacyJob(jobNo) {
   if (window.__ionBackendBridge) window.__ionBackendBridge.openJob(jobNo);
+}
+
+export function openLegacyNewJob() {
+  if (window.__ionBackendBridge) window.__ionBackendBridge.openNewJob();
 }
 
 export function openLegacyNewQuote() {

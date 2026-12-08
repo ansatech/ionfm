@@ -53,6 +53,13 @@ export function openLegacyJob(jobNo: number): void {
   });
 }
 
+/** Opens the legacy new job creation workflow. */
+export function openLegacyNewJob(): void {
+  void import('../engine/workspaceEngine').then((engine) => {
+    engine.openLegacyNewJob();
+  });
+}
+
 /** Opens the legacy new quote creation workflow. */
 export function openLegacyNewQuote(): void {
   void import('../engine/workspaceEngine').then((engine) => {

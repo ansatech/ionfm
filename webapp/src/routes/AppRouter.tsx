@@ -20,6 +20,16 @@ import {
   SubcontractorsPage,
   SuppliersPage,
 } from '../features/directory';
+import {
+  DashboardPage,
+  InboxPage,
+  JobReportsPage,
+  JobsPage,
+  MIGRATED_OPERATIONS_ROUTES,
+  ReportsPage,
+  SchedulePage,
+  TrackerPage,
+} from '../features/operations';
 import type { RouteSlug } from './routes';
 import { WorkspaceProvider } from '../store/WorkspaceProvider';
 import { useWorkspace } from '../store/workspaceStore';
@@ -42,12 +52,20 @@ const MIGRATED_PAGES: Partial<Record<RouteSlug, ComponentType>> = {
   invoices: InvoicesPage,
   assets: AssetsPage,
   forms: FormsPage,
+  dashboard: DashboardPage,
+  inbox: InboxPage,
+  reports: ReportsPage,
+  tracker: TrackerPage,
+  jreports: JobReportsPage,
+  jobs: JobsPage,
+  schedule: SchedulePage,
 };
 
 const ALL_REACT_ROUTES: readonly RouteSlug[] = [
   ...MIGRATED_DIRECTORY_ROUTES,
   ...MIGRATED_COMMERCIAL_ROUTES,
   ...MIGRATED_COMPLIANCE_ROUTES,
+  ...MIGRATED_OPERATIONS_ROUTES,
 ];
 
 function HybridWorkspaceShell() {
