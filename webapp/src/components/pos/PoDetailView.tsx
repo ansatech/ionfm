@@ -98,8 +98,13 @@ export function PoDetailView({
   onPreviewDocClick,
 }: PoDetailViewProps) {
   const [subTab, setSubTab] = useState<'order' | 'invoice'>('order');
-  const [noteText, setNoteText] = useState(po.notes || '');
+  const [noteInput, setNoteInput] = useState('');
   const [savingNote, setSavingNote] = useState(false);
+
+  const parsedNotes = (po.notes || '')
+    .split('\n---\n')
+    .map((s) => s.trim())
+    .filter(Boolean);
 
   const lines =
     po.lines && po.lines.length > 0
@@ -153,13 +158,17 @@ export function PoDetailView({
     { label: 'Paid', sub: '', done: stepPaid, active: stepInvApproved && !stepPaid },
   ];
 
-  async function handleSaveNote() {
+  async function handleAddNote() {
+    const trimmed = noteInput.trim();
+    if (!trimmed) return;
     setSavingNote(true);
     try {
+      const nextNotes = po.notes ? `${trimmed}\n---\n${po.notes}` : trimmed;
       await api(`/purchase-orders/${po.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ notes: noteText }),
+        body: JSON.stringify({ notes: nextNotes }),
       });
+      setNoteInput('');
       await onReload();
     } finally {
       setSavingNote(false);
@@ -192,12 +201,12 @@ export function PoDetailView({
           <Button variant="secondary" onClick={onBack}>
             Cancel
           </Button>
-          <Button variant="secondary" onClick={handleSaveNote} disabled={savingNote}>
+          <Button variant="secondary" onClick={handleAddNote} disabled={savingNote || !noteInput.trim()}>
             <Check className="w-3.5 h-3.5" /> Save
           </Button>
           <Button
             onClick={async () => {
-              await handleSaveNote();
+              if (noteInput.trim()) await handleAddNote();
               onBack();
             }}
           >
@@ -359,6 +368,7 @@ export function PoDetailView({
       </section>
 
       {subTab === 'order' ? (
+        <>
         <div className="grid lg:grid-cols-[1fr_380px] gap-4 items-start">
           {/* Left Column */}
           <div className="space-y-4">
@@ -424,18 +434,6 @@ export function PoDetailView({
                   </div>
                 </div>
               </div>
-            </section>
-
-            {/* Internal notes */}
-            <section className="ion-card p-5 space-y-2">
-              <h3 className="m-0 text-[15px] font-bold text-[var(--head)]">Internal notes</h3>
-              <textarea
-                rows={3}
-                value={noteText}
-                onChange={(e) => setNoteText(e.target.value)}
-                placeholder="Add notes about this purchase order..."
-                className="w-full p-3 rounded-[12px] border border-[var(--line)] text-xs focus:outline-none focus:border-[var(--lime)]"
-              />
             </section>
           </div>
 
@@ -519,6 +517,94 @@ export function PoDetailView({
             </section>
           </div>
         </div>
+        {/* Bottom Row: Internal notes + Activity */}
+        <div className="grid lg:grid-cols-2 gap-4 items-start">
+          <section className="ion-card p-5 space-y-3">
+            <div>
+              <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">Internal notes</h3>
+              <p className="m-0 mt-0.5 text-xs text-[var(--muted)]">Office only. Never sent to the supplier.</p>
+            </div>
+            <textarea
+              rows={3}
+              value={noteInput}
+              onChange={(e) => setNoteInput(e.target.value)}
+              placeholder="Who you spoke to, what was agreed, expected dates"
+              className="w-full p-3 rounded-[12px] border border-[var(--line)] text-xs focus:outline-none focus:border-[var(--lime)]"
+            />
+            <div className="flex justify-end">
+              <Button onClick={handleAddNote} disabled={savingNote || !noteInput.trim()}>
+                Add note
+              </Button>
+            </div>
+            {parsedNotes.length === 0 ? (
+              <div className="text-xs text-[var(--muted)]">No notes yet.</div>
+            ) : (
+              <div className="space-y-2 pt-1 border-t border-[var(--line2)]">
+                {parsedNotes.map((n, idx) => (
+                  <div key={idx} className="text-xs text-[var(--head)] bg-[var(--soft)]/60 rounded-[10px] px-3 py-2">
+                    {n}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="ion-card p-5 space-y-3">
+            <div>
+              <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">Activity</h3>
+              <p className="m-0 mt-0.5 text-xs text-[var(--muted)]">Everything done on this order, newest first.</p>
+            </div>
+            <div className="space-y-3 text-xs">
+              {linkedInv && (
+                <div className="flex items-start gap-2.5">
+                  <span className="w-2 h-2 rounded-full bg-[var(--lime)] mt-1.5 shrink-0" />
+                  <div>
+                    <div className="font-semibold text-[var(--head)]">
+                      Supplier invoice {linkedInv.invoiceNumber} logged ({formatGBP(linkedInv.totalAmount ?? linkedInv.total ?? 0)})
+                    </div>
+                    <div className="text-[11px] text-[var(--muted)] num">{dmyShort(linkedInv.issuedAt)}</div>
+                  </div>
+                </div>
+              )}
+              {po.queryReason && (
+                <div className="flex items-start gap-2.5">
+                  <span className="w-2 h-2 rounded-full bg-[var(--red)] mt-1.5 shrink-0" />
+                  <div>
+                    <div className="font-semibold text-[var(--head)]">
+                      {po.poNumber} put in query: {po.queryReason}
+                    </div>
+                    <div className="text-[11px] text-[var(--muted)]">{po.raisedBy}</div>
+                  </div>
+                </div>
+              )}
+              {isReceived && (
+                <div className="flex items-start gap-2.5">
+                  <span className="w-2 h-2 rounded-full bg-[var(--lime)] mt-1.5 shrink-0" />
+                  <div>
+                    <div className="font-semibold text-[var(--head)]">
+                      {po.poNumber} received in full by {po.raisedBy}. {lines[0] ? `${lines[0].qty} × ${lines[0].description}` : ''}
+                    </div>
+                    <div className="text-[11px] text-[var(--muted)] num">
+                      {dmyShort(po.createdAt)}, {po.raisedBy}
+                    </div>
+                  </div>
+                </div>
+              )}
+              <div className="flex items-start gap-2.5">
+                <span className="w-2 h-2 rounded-full bg-[var(--lime)] mt-1.5 shrink-0" />
+                <div>
+                  <div className="font-semibold text-[var(--head)]">
+                    Raised {po.poNumber} with {po.supplier}, {lines.length} item{lines.length === 1 ? '' : 's'}
+                  </div>
+                  <div className="text-[11px] text-[var(--muted)] num">
+                    {dmyShort(po.createdAt)}, {po.raisedBy}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+        </>
       ) : (
         /* Supplier Invoice Sub-tab */
         <section className="ion-card p-6 space-y-4 text-xs">
@@ -567,16 +653,19 @@ export function PoDetailView({
               </div>
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h2 className="m-0 text-[16px] font-bold text-[var(--head)]">No supplier invoice logged yet</h2>
-                <p className="m-0 mt-1 text-[var(--muted)]">
-                  Log the supplier&apos;s invoice against {po.poNumber} to match totals and approve for payment.
-                </p>
+            <div className="py-10 flex flex-col items-center justify-center text-center space-y-2.5">
+              <FileText className="w-6 h-6 text-[var(--muted)]" />
+              <h2 className="m-0 text-[15px] font-bold text-[var(--head)]">No supplier invoice logged yet</h2>
+              <p className="m-0 text-xs text-[var(--muted)]">
+                {isReceived
+                  ? 'The goods are in. Log the invoice when it arrives.'
+                  : 'Once the goods arrive, log the invoice here.'}
+              </p>
+              <div className="pt-1">
+                <Button onClick={() => onLogInvoiceClick(po)}>
+                  <FileText className="w-3.5 h-3.5" /> Log invoice
+                </Button>
               </div>
-              <Button onClick={() => onLogInvoiceClick(po)}>
-                <Plus className="w-3.5 h-3.5" /> Log supplier invoice
-              </Button>
             </div>
           )}
         </section>
