@@ -16,7 +16,6 @@ import {
   X,
 } from 'lucide-react';
 import { Layout } from '../components/Layout';
-import { type PendingBooking, ScheduleJobModal } from '../components/jobs/ScheduleJobModal';
 import { AlertBanner, Avatar, Button } from '../components/ui';
 import { api, type Client, type Engineer, type Job, type Site } from '../lib/api';
 import { CATEGORIES, type JobType } from '../lib/constants';
@@ -313,8 +312,7 @@ export function NewJobPage() {
   const [selectedAssetIds, setSelectedAssetIds] = useState<number[]>([]);
 
   // Schedule first visit
-  const [schedModalOpen, setSchedModalOpen] = useState(false);
-  const [pendingBookings, setPendingBookings] = useState<PendingBooking[]>([]);
+  const [schedOpen, setSchedOpen] = useState(false);
   const [visitEngIds, setVisitEngIds] = useState<number[]>([]);
   const [visitDate, setVisitDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [visitStart, setVisitStart] = useState('09:00');
@@ -658,10 +656,7 @@ export function NewJobPage() {
           internalNotes: internalNotes.trim() || undefined,
           awaitingPo,
           ramsRequired,
-          engineerIds:
-            pendingBookings.length > 0
-              ? Array.from(new Set(pendingBookings.map((b) => b.engineerId)))
-              : visitEngIds,
+          engineerIds: visitEngIds,
           assetIds: selectedAssetIds,
           extrasJson:
             cc || sc
@@ -671,33 +666,11 @@ export function NewJobPage() {
                 }
               : undefined,
           initialVisit:
-            pendingBookings.length > 0
-              ? {
-                  engineerIds: [pendingBookings[0].engineerId],
-                  date: pendingBookings[0].date,
-                  startTime: pendingBookings[0].startTime,
-                  endTime: pendingBookings[0].endTime,
-                }
-              : visitEngIds.length > 0 && visitDate
-                ? { engineerIds: visitEngIds, date: visitDate, startTime: visitStart, endTime: visitEnd }
-                : undefined,
+            visitEngIds.length > 0 && visitDate
+              ? { engineerIds: visitEngIds, date: visitDate, startTime: visitStart, endTime: visitEnd }
+              : undefined,
         }),
       });
-      if (pendingBookings.length > 1) {
-        await Promise.all(
-          pendingBookings.slice(1).map((b) =>
-            api(`/jobs/${created.id}/visits`, {
-              method: 'POST',
-              body: JSON.stringify({
-                engineerId: b.engineerId,
-                date: b.date,
-                startTime: b.startTime,
-                endTime: b.endTime,
-              }),
-            }).catch(() => null),
-          ),
-        );
-      }
       if (pendingDocs.length > 0) {
         await Promise.all(
           pendingDocs.map((d) =>
@@ -1590,7 +1563,7 @@ export function NewJobPage() {
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button
                   type="button"
-                  onClick={() => setSchedModalOpen(true)}
+                  onClick={() => setSchedOpen((v) => !v)}
                   className="ion-btn ion-btn-sm"
                 >
                   <Calendar className="w-3.5 h-3.5 text-[var(--muted)]" />
@@ -1598,7 +1571,7 @@ export function NewJobPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSchedModalOpen(true)}
+                  onClick={() => setSchedOpen(true)}
                   className="ion-btn ion-btn-sm"
                 >
                   <FileText className="w-3.5 h-3.5 text-[var(--muted)]" />
@@ -1606,7 +1579,7 @@ export function NewJobPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSchedModalOpen(true)}
+                  onClick={() => setSchedOpen(true)}
                   className="ion-btn ion-btn-sm"
                 >
                   <Mail className="w-3.5 h-3.5 text-[var(--muted)]" />
@@ -1615,69 +1588,64 @@ export function NewJobPage() {
               </div>
             </div>
 
-            {pendingBookings.length > 0 && (
-              <div className="space-y-2 pt-1">
-                {pendingBookings.map((b, idx) => {
-                  const eng = engineers.find((e) => e.id === b.engineerId);
-                  if (!eng) return null;
-                  return (
-                    <div
-                      key={`${b.engineerId}-${b.date}-${idx}`}
-                      className="flex items-center justify-between gap-3 p-3 rounded-[14px] bg-[var(--limeSoft)] border border-[var(--limeLine)] text-xs"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <Avatar initials={eng.code} color={eng.avatarColor} size="sm" />
-                        <div>
-                          <b className="text-[var(--head)]">{eng.name}</b>
-                          <div className="text-[var(--muted)] num">
-                            {b.date} · {b.startTime} to {b.endTime}
-                          </div>
-                        </div>
-                      </div>
+            {(schedOpen || visitEngIds.length > 0) && (
+              <div className="space-y-3 pt-1">
+                <div className="flex flex-wrap gap-2">
+                  {engineers.map((eng) => {
+                    const on = visitEngIds.includes(eng.id);
+                    return (
                       <button
+                        key={eng.id}
                         type="button"
                         onClick={() =>
-                          setPendingBookings((prev) => prev.filter((_, i) => i !== idx))
+                          setVisitEngIds((prev) =>
+                            on ? prev.filter((x) => x !== eng.id) : [...prev, eng.id],
+                          )
                         }
-                        className="w-7 h-7 rounded-full bg-white flex items-center justify-center text-[var(--muted)] hover:text-[var(--redInk)] cursor-pointer"
+                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-bold cursor-pointer transition-colors ${
+                          on
+                            ? 'bg-[var(--limeSoft)] border-[var(--lime)] text-[var(--limeInk)]'
+                            : 'bg-white border-[var(--line)] text-[var(--head)] hover:bg-[var(--soft)]'
+                        }`}
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <Avatar initials={eng.code} color={eng.avatarColor} size="sm" />
+                        <span>{eng.name}</span>
                       </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                    );
+                  })}
+                </div>
 
-            {visitEngIds.length > 0 && (
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-[var(--muted)] mb-1">Date</label>
-                  <input
-                    type="date"
-                    value={visitDate}
-                    onChange={(e) => setVisitDate(e.target.value)}
-                    className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-xs font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[var(--muted)] mb-1">Start</label>
-                  <input
-                    type="time"
-                    value={visitStart}
-                    onChange={(e) => setVisitStart(e.target.value)}
-                    className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-xs font-semibold num"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[var(--muted)] mb-1">End</label>
-                  <input
-                    type="time"
-                    value={visitEnd}
-                    onChange={(e) => setVisitEnd(e.target.value)}
-                    className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-xs font-semibold num"
-                  />
-                </div>
+                {visitEngIds.length > 0 && (
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-[var(--muted)] mb-1">Date</label>
+                      <input
+                        type="date"
+                        value={visitDate}
+                        onChange={(e) => setVisitDate(e.target.value)}
+                        className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-xs font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-[var(--muted)] mb-1">Start</label>
+                      <input
+                        type="time"
+                        value={visitStart}
+                        onChange={(e) => setVisitStart(e.target.value)}
+                        className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-xs font-semibold num"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-[var(--muted)] mb-1">End</label>
+                      <input
+                        type="time"
+                        value={visitEnd}
+                        onChange={(e) => setVisitEnd(e.target.value)}
+                        className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-xs font-semibold num"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </section>
@@ -1982,27 +1950,6 @@ export function NewJobPage() {
           </section>
         </aside>
       </form>
-
-      <ScheduleJobModal
-        open={schedModalOpen}
-        job={{
-          jobNumber: nextJobNo || undefined,
-          type,
-          category: selectedCats.join(', ') || CATEGORIES[0],
-          name: name || 'New job',
-          clientName: clients.find((c) => String(c.id) === clientId)?.name || 'Client',
-          siteText: sites.find((s) => String(s.id) === siteId)?.name || 'Site',
-          ramsRequired,
-          ramsSent: false,
-        }}
-        engineers={engineers}
-        initialPending={pendingBookings}
-        onClose={() => setSchedModalOpen(false)}
-        onConfirm={async (bookings) => {
-          setPendingBookings(bookings);
-          setVisitEngIds([]);
-        }}
-      />
     </Layout>
   );
 }
