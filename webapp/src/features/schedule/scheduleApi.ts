@@ -12,6 +12,9 @@ export type ScheduleVisit = {
   endTime: string;
   outcome: string;
   isReturn: boolean;
+  /** Locked visits stay put: no dragging, moving or selecting. */
+  locked: boolean;
+  scheduleNote: string | null;
   job: {
     id: number;
     jobNumber: number;
@@ -105,5 +108,67 @@ export function useRemoveAbsence() {
   return useMutation({
     mutationFn: (a: ScheduleAbsence) => api.delete(`/engineers/${a.engineerId}/absences/${a.id}`),
     onSettled: () => qc.invalidateQueries({ queryKey: ['jobs', 'schedule'] }),
+  });
+}
+
+export type BulkMove = { id: number } & VisitMove;
+
+/** Patch visits in the cached week at once, for an immediate diary update. */
+function useOptimistic(from: string, to: string) {
+  const qc = useQueryClient();
+  const key = scheduleKey(from, to);
+  return {
+    qc,
+    apply: async (patches: Map<number, Partial<ScheduleVisit>>) => {
+      await qc.cancelQueries({ queryKey: key });
+      const before = qc.getQueryData<ScheduleResponse>(key);
+      if (before) {
+        qc.setQueryData<ScheduleResponse>(key, {
+          ...before,
+          visits: before.visits.map((v) => (patches.has(v.id) ? { ...v, ...patches.get(v.id) } : v)),
+        });
+      }
+      return { before };
+    },
+    restore: (ctx: { before?: ScheduleResponse } | undefined) => {
+      if (ctx?.before) qc.setQueryData(key, ctx.before);
+    },
+  };
+}
+
+/** POST /jobs/visits/move: move several visits together; the server moves all or none. */
+export function useMoveVisits(from: string, to: string) {
+  const o = useOptimistic(from, to);
+  return useMutation({
+    mutationFn: (moves: BulkMove[]) => api.post<{ moved: number }>('/jobs/visits/move', { moves }),
+    onMutate: (moves) => o.apply(new Map(moves.map(({ id, ...patch }) => [id, patch]))),
+    onError: (_e, _v, ctx) => o.restore(ctx),
+    onSettled: () => o.qc.invalidateQueries({ queryKey: ['jobs'] }),
+  });
+}
+
+/** Lock, unlock or set the schedule note on a visit. */
+export function useEditVisit(from: string, to: string) {
+  const o = useOptimistic(from, to);
+  return useMutation({
+    mutationFn: ({
+      visit,
+      patch,
+    }: {
+      visit: ScheduleVisit;
+      patch: { locked?: boolean; scheduleNote?: string | null };
+    }) => api.patch(`/jobs/${visit.job.id}/visits/${visit.id}`, patch),
+    onMutate: ({ visit, patch }) => o.apply(new Map([[visit.id, patch]])),
+    onError: (_e, _v, ctx) => o.restore(ctx),
+    onSettled: () => o.qc.invalidateQueries({ queryKey: ['jobs'] }),
+  });
+}
+
+/** Take a visit off the schedule (DELETE /jobs/:id/visits/:vid). */
+export function useDeleteVisit() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (visit: ScheduleVisit) => api.delete(`/jobs/${visit.job.id}/visits/${visit.id}`),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['jobs'] }),
   });
 }

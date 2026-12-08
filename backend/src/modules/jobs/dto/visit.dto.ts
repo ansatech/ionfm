@@ -1,4 +1,5 @@
-import { IsArray, IsBoolean, IsInt, IsOptional, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
 
 export class CreateVisitDto {
   @IsOptional()
@@ -96,6 +97,50 @@ export class UpdateVisitDto {
   reportReviewed?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  locked?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  scheduleNote?: string | null;
+
+  @IsOptional()
   @IsString()
   reportSentAt?: string | null;
+}
+
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+const HM = /^([01]\d|2[0-3]):[0-5]\d$|^24:00$/;
+
+/** Where one visit goes in a schedule move; omitted fields stay as they are. */
+export class VisitMoveDto {
+  @IsInt()
+  id!: number;
+
+  @IsOptional()
+  @IsInt()
+  engineerId?: number;
+
+  @IsOptional()
+  @Matches(YMD)
+  date?: string;
+
+  @IsOptional()
+  @Matches(HM)
+  startTime?: string;
+
+  @IsOptional()
+  @Matches(HM)
+  endTime?: string;
+}
+
+/** POST /jobs/visits/move: several visits moved together, all or nothing. */
+export class MoveVisitsDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => VisitMoveDto)
+  moves!: VisitMoveDto[];
 }

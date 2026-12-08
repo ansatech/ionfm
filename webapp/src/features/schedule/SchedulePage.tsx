@@ -15,7 +15,18 @@ import {
   type DiaryActions,
   type DiaryColumn,
 } from './DiaryParts';
-import { useMoveVisit, useRemoveAbsence, useSchedule, type ScheduleVisit, type VisitMove } from './scheduleApi';
+import {
+  useDeleteVisit,
+  useEditVisit,
+  useMoveVisit,
+  useMoveVisits,
+  useRemoveAbsence,
+  useSchedule,
+  type BulkMove,
+  type ScheduleVisit,
+  type VisitMove,
+} from './scheduleApi';
+import { VisitMenu, VisitNoteModal } from './VisitMenu';
 import {
   absenceLabel,
   absenceSpan,
@@ -52,6 +63,9 @@ export function SchedulePage() {
   const [ignored, setIgnored] = useState<string | null>(null);
   const [held, setHeld] = useState<DiaryActions['dragging']>(null);
   const [timeOff, setTimeOff] = useState<TimeOffStart | null>(null);
+  const [picked, setPicked] = useState<Set<number>>(() => new Set());
+  const [menu, setMenu] = useState<{ v: ScheduleVisit; x: number; y: number } | null>(null);
+  const [noteFor, setNoteFor] = useState<ScheduleVisit | null>(null);
   const hoverTimer = useRef<{ id: number; t: number } | null>(null);
   const toast = useToast();
 
@@ -76,6 +90,9 @@ export function SchedulePage() {
   const days = weekOf(day);
   const schedule = useSchedule(days[0], days[6]);
   const moveVisit = useMoveVisit(days[0], days[6]);
+  const moveVisits = useMoveVisits(days[0], days[6]);
+  const editVisit = useEditVisit(days[0], days[6]);
+  const deleteVisit = useDeleteVisit();
   const removeAbsence = useRemoveAbsence();
   const visits = schedule.data?.visits ?? [];
   const absences = schedule.data?.absences ?? [];
@@ -123,10 +140,72 @@ export function SchedulePage() {
       );
     });
 
+  const movable = (v: ScheduleVisit) => v.outcome === 'Booked' && !v.locked;
+  /** Selected visits still in this week and still movable. */
+  const selection = visits.filter((v) => picked.has(v.id) && movable(v));
+  const selected = new Set(selection.map((v) => v.id));
+  const busy = moveVisit.isPending || moveVisits.isPending;
+
+  /** Shift every selected visit by the same days and minutes; optionally give them all to one engineer. */
+  const moveGroup = (group: ScheduleVisit[], dayDelta: number, minDelta: number, engineerId: number | null) => {
+    const moves: BulkMove[] = [];
+    for (const g of group) {
+      const start = toMin(g.startTime) + minDelta;
+      const end = toMin(g.endTime) + minDelta;
+      if (start < 0 || end > 24 * 60) {
+        toast(`Job ${g.job.jobNumber} would run past midnight. Nothing was moved`, { warn: true });
+        return;
+      }
+      const m: BulkMove = {
+        id: g.id,
+        date: addDays(g.date, dayDelta),
+        startTime: toHm(start),
+        endTime: toHm(end),
+        ...(engineerId !== null && engineerId !== g.engineerId ? { engineerId } : {}),
+      };
+      const off = offAt(m.engineerId ?? g.engineerId, m.date!, m.startTime!, m.endTime!);
+      if (off) {
+        toast(
+          `${nameOf(m.engineerId ?? g.engineerId)} is off on ${dayLabel(m.date!)} (${absenceLabel(off)}), so job ${g.job.jobNumber} can't go there. Nothing was moved`,
+          { warn: true },
+        );
+        return;
+      }
+      moves.push(m);
+    }
+    if (!moves.length) return;
+    moveVisits.mutate(moves, {
+      onSuccess: (r) => toast(`${r.moved} visit${r.moved === 1 ? '' : 's'} moved`),
+      onError: (e) => toast(`Couldn't move the visits: ${e.message}. Nothing was moved`, { warn: true }),
+    });
+  };
+
+  const daysBetween = (a: string, b: string) =>
+    Math.round((Date.parse(`${b}T12:00:00`) - Date.parse(`${a}T12:00:00`)) / 864e5);
+
+  // Escape clears the selection.
+  useEffect(() => {
+    if (!picked.size) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('.modal.show, .menu')) setPicked(new Set());
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [picked]);
+
   const dropAt = (engineerId: number, date: string, startMins: number | null) => {
     const v = held?.v;
     setHeld(null);
     if (!v) return;
+    if (selected.has(v.id) && selection.length > 1) {
+      moveGroup(
+        selection,
+        daysBetween(v.date, date),
+        startMins === null ? 0 : startMins - toMin(v.startTime),
+        engineerId !== v.engineerId ? engineerId : null,
+      );
+      return;
+    }
     const dur = toMin(v.endTime) - toMin(v.startTime);
     const startTime = startMins === null ? v.startTime : toHm(startMins);
     const endTime = startMins === null ? v.endTime : toHm(startMins + dur);
@@ -158,7 +237,37 @@ export function SchedulePage() {
   };
 
   const actions: DiaryActions = {
-    canDrag: (v) => v.outcome === 'Booked' && !moveVisit.isPending,
+    canDrag: (v) => movable(v) && !busy,
+    selected,
+    toggleSelect: (v) => {
+      if (!movable(v)) {
+        toast(
+          v.locked
+            ? 'This visit is locked. Unlock it to select it'
+            : `A visit that is ${v.outcome.toLowerCase()} can't be moved`,
+          {
+            warn: true,
+          },
+        );
+        return;
+      }
+      const next = new Set(selected);
+      if (next.has(v.id)) next.delete(v.id);
+      else next.add(v.id);
+      setPicked(next);
+    },
+    selectGroup: (list) => {
+      const ids = list.filter(movable).map((v) => v.id);
+      if (!ids.length) return toast('No visits that can be moved there', { warn: true });
+      const next = new Set(selected);
+      const allIn = ids.every((id) => next.has(id));
+      for (const id of ids) {
+        if (allIn) next.delete(id);
+        else next.add(id);
+      }
+      setPicked(next);
+    },
+    openMenu: (v, x, y) => setMenu({ v, x, y }),
     dragging: held,
     startDrag: (v, grabPx) => setHeld({ v, grabPx }),
     endDrag: () => setHeld(null),
@@ -397,6 +506,39 @@ export function SchedulePage() {
                   </div>
                 </div>
               )}
+              {selection.length > 0 && (
+                <div className="spbulk2" role="status">
+                  <div className="grow">
+                    <b>
+                      {selection.length} visit{selection.length === 1 ? '' : 's'} selected
+                    </b>
+                    <small>
+                      Drag one to move them all, or hold it over a name on the left to give them to someone else.
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={busy}
+                    onClick={() => moveGroup(selection, -1, 0, null)}
+                  >
+                    <Icon name="left" />
+                    Day earlier
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={busy}
+                    onClick={() => moveGroup(selection, 1, 0, null)}
+                  >
+                    Day later
+                    <Icon name="right" />
+                  </button>
+                  <button type="button" className="btn sm ghost" onClick={() => setPicked(new Set())}>
+                    Clear
+                  </button>
+                </div>
+              )}
               {schedule.isError && (
                 <p className="spmsg err">Couldn&rsquo;t load the schedule: {schedule.error.message}</p>
               )}
@@ -405,6 +547,64 @@ export function SchedulePage() {
           </div>
         </section>
       </DiaryActionsProvider>
+      {menu && (
+        <VisitMenu
+          key={`${menu.v.id}-${menu.x}-${menu.y}`}
+          at={menu}
+          selected={selected.has(menu.v.id)}
+          onClose={() => setMenu(null)}
+          onSelect={() => actions.toggleSelect(menu.v)}
+          onNote={() => setNoteFor(menu.v)}
+          onLock={() => {
+            const v = menu.v;
+            editVisit.mutate(
+              { visit: v, patch: { locked: !v.locked } },
+              {
+                onSuccess: () => toast(v.locked ? 'Visit unlocked' : 'Visit locked. It stays put until you unlock it'),
+                onError: (e) => toast(`Couldn't change the lock: ${e.message}`, { warn: true }),
+              },
+            );
+            if (!v.locked && selected.has(v.id)) {
+              const next = new Set(selected);
+              next.delete(v.id);
+              setPicked(next);
+            }
+          }}
+          onRemove={() => {
+            const v = menu.v;
+            if (
+              !window.confirm(
+                `Remove ${nameOf(v.engineerId)}'s visit to job ${v.job.jobNumber} on ${dayLabel(v.date)} (${v.startTime} to ${v.endTime})? It comes off the schedule and the job.`,
+              )
+            )
+              return;
+            deleteVisit.mutate(v, {
+              onSuccess: () => toast('Removed from the schedule'),
+              onError: (e) => toast(`Couldn't remove the visit: ${e.message}`, { warn: true }),
+            });
+          }}
+        />
+      )}
+      {noteFor && (
+        <VisitNoteModal
+          visit={noteFor}
+          engineerName={nameOf(noteFor.engineerId)}
+          busy={editVisit.isPending}
+          onClose={() => setNoteFor(null)}
+          onSave={(note) =>
+            editVisit.mutate(
+              { visit: noteFor, patch: { scheduleNote: note } },
+              {
+                onSuccess: () => {
+                  toast(note ? 'Note saved' : 'Note removed');
+                  setNoteFor(null);
+                },
+                onError: (e) => toast(`Couldn't save the note: ${e.message}`, { warn: true }),
+              },
+            )
+          }
+        />
+      )}
       {timeOff && (
         <TimeOffModal start={timeOff} engineers={engineers} visits={visits} onClose={() => setTimeOff(null)} />
       )}

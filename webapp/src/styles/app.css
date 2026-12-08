@@ -131,3 +131,22 @@
   height: 8px;
   border-radius: 50%;
 }
+
+/* Schedule: visit right-click menu and multi-select. */
+.spmenu .spmi {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.spmenu .spmi.danger {
+  color: #a92f2f;
+}
+.spage .sphd[role='button'],
+.spage .spwh[role='button'] {
+  cursor: pointer;
+}
+.spage .spbulk2 {
+  border-radius: 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--limeLine, var(--line));
+}

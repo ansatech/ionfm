@@ -274,6 +274,10 @@ model JobVisit {
   endTime          String    @default("11:00")
   outcome          String    @default("Booked")
   isReturn         Boolean   @default(false)
+  /// Locked visits stay put on the schedule (no dragging or moving).
+  locked           Boolean   @default(false)
+  /// Office note shown on the visit in the schedule diary.
+  scheduleNote     String?
   travelStartedAt  String?
   arrivedAt        String?
   leftAt           String?

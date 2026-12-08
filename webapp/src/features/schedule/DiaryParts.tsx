@@ -67,6 +67,13 @@ export type DiaryActions = {
   addTimeOff: (engineerId: number, date: string, mins: number | null) => void;
   /** A dragged visit held over an engineer on the left. */
   hoverEngineer: (engineerId: number | null) => void;
+  /** Visits picked for moving together. */
+  selected: Set<number>;
+  toggleSelect: (v: ScheduleVisit) => void;
+  /** Select every movable visit in a column or day, or clear them if all are selected. */
+  selectGroup: (visits: ScheduleVisit[]) => void;
+  /** Right-click on a visit. */
+  openMenu: (v: ScheduleVisit, x: number, y: number) => void;
 };
 const ActionsContext = createContext<DiaryActions | null>(null);
 export const DiaryActionsProvider = ActionsContext.Provider;
@@ -90,12 +97,23 @@ function VisitTile({
   const actions = useActions();
   const open = () => navigate(`/jobs/${v.job.jobNumber}`);
   const drag = !!actions?.canDrag(v);
-  const moving = actions?.dragging?.v.id === v.id;
+  const moving =
+    !!actions?.dragging &&
+    (actions.dragging.v.id === v.id || (actions.selected.has(v.id) && actions.selected.has(actions.dragging.v.id)));
+  const cls = [className, moving && 'spdragging', v.locked && 'locked', actions?.selected.has(v.id) && 'spsel']
+    .filter(Boolean)
+    .join(' ');
+  const tip = v.locked
+    ? `${tipFor(v)}. Locked: unlock it from the right-click menu to move it`
+    : drag
+      ? `${tipFor(v)}, or drag to move it. Ctrl-click to select several. Right-click for more`
+      : tipFor(v);
   return (
     <div
-      className={moving ? `${className} spdragging` : className}
+      className={cls}
       style={style}
-      title={drag ? `${tipFor(v)}, or drag to move it` : tipFor(v)}
+      title={tip}
+      aria-selected={actions?.selected.has(v.id) || undefined}
       draggable={drag}
       onDragStart={(e) => {
         if (!drag || !actions) return;
@@ -107,12 +125,36 @@ function VisitTile({
       role="link"
       tabIndex={0}
       data-visit={v.id}
-      onClick={open}
+      onClick={(e) => {
+        if (actions && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+          e.preventDefault();
+          actions.toggleSelect(v);
+        } else open();
+      }}
+      onContextMenu={(e) => {
+        if (!actions) return;
+        e.preventDefault();
+        e.stopPropagation();
+        actions.openMenu(v, e.clientX, e.clientY);
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') open();
+        else if (e.key === ' ' && actions) {
+          e.preventDefault();
+          actions.toggleSelect(v);
+        } else if ((e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) && actions) {
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          actions.openMenu(v, r.left + 12, r.top + 12);
+        }
       }}
     >
       {children}
+      {v.locked && (
+        <span className="dlock" aria-label="Locked">
+          <Icon name="lock" />
+        </span>
+      )}
     </div>
   );
 }
@@ -201,7 +243,20 @@ export function DiaryGrid({
           <div className="dhd stk" style={grid}>
             <div />
             {cols.map((c) => (
-              <div key={c.key} className={c.today ? 'tday sphd' : 'sphd'}>
+              <div
+                key={c.key}
+                className={c.today ? 'tday sphd' : 'sphd'}
+                title="Select all visits"
+                role="button"
+                tabIndex={0}
+                onClick={() =>
+                  actions?.selectGroup(visits.filter((v) => v.engineerId === c.engineerId && v.date === c.date))
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter')
+                    actions?.selectGroup(visits.filter((v) => v.engineerId === c.engineerId && v.date === c.date));
+                }}
+              >
                 <span className="sphn">{c.head}</span>
               </div>
             ))}
@@ -278,6 +333,12 @@ export function DiaryGrid({
                       </div>
                       <span className={`dtty ${typeCls(v)}`}>{typeLabel(v)}</span>
                       <span className="dtn">{v.job.name}</span>
+                      {v.scheduleNote && ['Booked', 'On site', 'Travelling'].includes(v.outcome) && (
+                        <span className="dnote">
+                          <Icon name="doc" />
+                          {v.scheduleNote}
+                        </span>
+                      )}
                       <span className="dts">{v.job.client.name}</span>
                       <span className="dts">{v.job.site.name}</span>
                       {v.job.site.postcode && <span className="dts">{v.job.site.postcode}</span>}
@@ -424,7 +485,16 @@ export function WeekBoard({
       <div className="spwk">
         <div className="spwh" />
         {days.map((d) => (
-          <div key={d} className={dayCls('spwh', d)}>
+          <div
+            key={d}
+            className={dayCls('spwh', d)}
+            title="Select all visits"
+            role="button"
+            tabIndex={0}
+            onClick={() =>
+              actions?.selectGroup(visits.filter((v) => v.date === d && engineers.some((e) => e.id === v.engineerId)))
+            }
+          >
             {dayLabel(d)}
           </div>
         ))}

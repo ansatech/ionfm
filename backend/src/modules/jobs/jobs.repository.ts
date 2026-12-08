@@ -206,6 +206,8 @@ export class JobsRepository {
           endTime: true,
           outcome: true,
           isReturn: true,
+          locked: true,
+          scheduleNote: true,
           job: {
             select: {
               id: true,
@@ -265,6 +267,18 @@ export class JobsRepository {
       where: { engineerId, date },
       include: { engineer: { select: { name: true } } },
     });
+  }
+
+  findVisitsByIds(ids: number[]) {
+    return this.prisma.jobVisit.findMany({
+      where: { id: { in: ids } },
+      include: { engineer: { select: { id: true, name: true } }, job: { select: { id: true, status: true } } },
+    });
+  }
+
+  /** Apply several visit moves in one transaction. */
+  moveVisits(moves: { id: number; data: Prisma.JobVisitUncheckedUpdateInput }[]) {
+    return this.prisma.$transaction(moves.map((m) => this.prisma.jobVisit.update({ where: { id: m.id }, data: m.data })));
   }
 
   findVisitById(id: number) {

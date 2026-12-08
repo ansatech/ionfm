@@ -9,7 +9,7 @@ import { UpdateJobAssetDto } from './dto/job-asset.dto';
 import { JobQueryDto } from './dto/job-query.dto';
 import { RaisePoDto } from './dto/raise-po.dto';
 import { UpdateJobDto } from './dto/update-job.dto';
-import { CreateVisitDto, UpdateVisitDto } from './dto/visit.dto';
+import { CreateVisitDto, MoveVisitsDto, UpdateVisitDto } from './dto/visit.dto';
 import { JobsRepository } from './jobs.repository';
 
 const OPEN_STATUSES: JobStatus[] = ['NEW', 'ALLOCATED', 'PROGRESS', 'PARTS'];
@@ -626,6 +626,73 @@ export class JobsService {
     else if (total === 0) await this.repo.update(jobId, { scheduledAt: null });
   }
 
+  /**
+   * Move several booked visits together (the schedule's multi-select). Every move is checked
+   * first (exists, booked, not locked, times valid, engineer not off); if any fails nothing moves.
+   */
+  async moveVisits(dto: MoveVisitsDto, actorName: string) {
+    const ids = dto.moves.map((m) => m.id);
+    if (new Set(ids).size !== ids.length) throw new BadRequestException('Each visit can only be moved once');
+    const visits = await this.repo.findVisitsByIds(ids);
+    const byId = new Map(visits.map((v) => [v.id, v]));
+    const toMin = (t: string) => {
+      const [h, m] = t.split(':').map(Number);
+      return h * 60 + m;
+    };
+    const plan: { v: (typeof visits)[number]; engineerId: number; date: string; startTime: string; endTime: string }[] = [];
+    for (const m of dto.moves) {
+      const v = byId.get(m.id);
+      if (!v) throw new NotFoundException(`Visit ${m.id} not found`);
+      if (v.outcome !== 'Booked') throw new BadRequestException(`A visit that is ${v.outcome.toLowerCase()} can't be moved`);
+      if (v.locked) throw new BadRequestException(`${v.engineer.name}'s visit on ${v.date} is locked. Unlock it to move it`);
+      const next = {
+        v,
+        engineerId: m.engineerId ?? v.engineerId,
+        date: m.date ?? v.date,
+        startTime: m.startTime ?? v.startTime,
+        endTime: m.endTime ?? v.endTime,
+      };
+      if (toMin(next.endTime) <= toMin(next.startTime)) {
+        throw new BadRequestException('A visit must finish after it starts, on the same day');
+      }
+      await this.assertNotOff(next.engineerId, next.date, next.startTime, next.endTime);
+      plan.push(next);
+    }
+    const changed = plan.filter(
+      (p) =>
+        p.engineerId !== p.v.engineerId || p.date !== p.v.date || p.startTime !== p.v.startTime || p.endTime !== p.v.endTime,
+    );
+    if (!changed.length) return { moved: 0 };
+
+    await this.repo.moveVisits(
+      changed.map((p) => ({
+        id: p.v.id,
+        data: { engineerId: p.engineerId, date: p.date, startTime: p.startTime, endTime: p.endTime },
+      })),
+    );
+    const names = new Map<number, string>();
+    for (const p of changed) {
+      if (p.engineerId !== p.v.engineerId) {
+        await this.repo.ensureAssignment(p.v.jobId, p.engineerId);
+        if (!names.has(p.engineerId)) {
+          const [moved] = await this.repo.findVisitsByIds([p.v.id]);
+          names.set(p.engineerId, moved?.engineer.name ?? 'another engineer');
+        }
+      }
+      const when = `${p.date} (${p.startTime}–${p.endTime})`;
+      await this.repo.createActivity(
+        p.v.jobId,
+        actorName,
+        'visit',
+        p.engineerId !== p.v.engineerId
+          ? `Visit moved from ${p.v.engineer.name} to ${names.get(p.engineerId)}, ${when}`
+          : `${p.v.engineer.name}'s visit moved to ${when}`,
+      );
+    }
+    for (const jobId of new Set(changed.map((p) => p.v.jobId))) await this.syncScheduledAt(jobId);
+    return { moved: changed.length };
+  }
+
   /** Refuse a booking that overlaps the engineer's leave, sickness, training or other time off. */
   private async assertNotOff(engineerId: number, date: string, start: string, end: string) {
     const toMin = (t: string) => {
@@ -762,6 +829,9 @@ export class JobsService {
       (dto.startTime !== undefined && dto.startTime !== visit.startTime) ||
       (dto.endTime !== undefined && dto.endTime !== visit.endTime)
     ) {
+      if (visit.locked && dto.locked !== false) {
+        throw new BadRequestException('This visit is locked. Unlock it to move it');
+      }
       await this.assertNotOff(
         dto.engineerId ?? visit.engineerId,
         dto.date ?? visit.date,
@@ -777,6 +847,8 @@ export class JobsService {
       ...(dto.endTime !== undefined ? { endTime: dto.endTime } : {}),
       ...(dto.outcome !== undefined ? { outcome: dto.outcome } : {}),
       ...(dto.isReturn !== undefined ? { isReturn: dto.isReturn } : {}),
+      ...(dto.locked !== undefined ? { locked: dto.locked } : {}),
+      ...(dto.scheduleNote !== undefined ? { scheduleNote: dto.scheduleNote?.trim() || null } : {}),
       ...(dto.travelMins !== undefined ? { travelMins: dto.travelMins } : {}),
       ...(dto.onSiteMins !== undefined ? { onSiteMins: dto.onSiteMins } : {}),
       ...(dto.workCarriedOut !== undefined ? { workCarriedOut: dto.workCarriedOut } : {}),

@@ -13,7 +13,7 @@ import { JobQueryDto } from './dto/job-query.dto';
 import { ParseWoDto } from './dto/parse-wo.dto';
 import { RaisePoDto } from './dto/raise-po.dto';
 import { UpdateJobDto } from './dto/update-job.dto';
-import { CreateVisitDto, UpdateVisitDto } from './dto/visit.dto';
+import { CreateVisitDto, MoveVisitsDto, UpdateVisitDto } from './dto/visit.dto';
 import { JobsService } from './jobs.service';
 
 @UseGuards(JwtAuthGuard)
@@ -40,6 +40,11 @@ export class JobsController {
     @Query('unreviewed') unreviewed?: string,
   ) {
     return this.jobs.listVisits({ date, from, to, engineerId, unreviewed });
+  }
+
+  @Post('visits/move')
+  moveVisits(@Body() dto: MoveVisitsDto, @CurrentUser() user: AuthUser) {
+    return this.jobs.moveVisits(dto, user.name);
   }
 
   @Post('parse-wo')
