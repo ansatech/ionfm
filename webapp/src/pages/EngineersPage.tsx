@@ -5,8 +5,10 @@ import {
   Calendar,
   Check,
   Clock,
+  Download,
   FileText,
   Lock,
+  Mail,
   MoreHorizontal,
   Package,
   Plus,
@@ -19,7 +21,7 @@ import {
 import { Layout } from '../components/Layout';
 import { AlphaJumpBar } from '../components/records/AlphaJumpBar';
 import { DocumentsTab } from '../components/records/DocumentsTab';
-import { Avatar, Button, EmptyState, Modal, SearchInput } from '../components/ui';
+import { Avatar, Button, Dropdown, EmptyState, Modal, SearchInput } from '../components/ui';
 import { api } from '../lib/api';
 import { formatGBP } from '../lib/constants';
 import { exportToCsv } from '../lib/csv';
@@ -72,8 +74,8 @@ interface StaffRow {
   poLimit: number;
   annualLeaveAllowance: number;
   isActive: boolean;
-  qualsJson?: { name: string; number?: string; expires?: string; showInApp?: boolean }[] | null;
-  kitJson?: { name: string; serial?: string; calDue?: string; carries?: boolean; showInApp?: boolean }[] | null;
+  qualsJson?: { name: string; number?: string; expires?: string; docs?: string[]; showInApp?: boolean }[] | null;
+  kitJson?: { name: string; serial?: string; calDue?: string; carries?: boolean; docs?: string[]; showInApp?: boolean }[] | null;
   permissionsJson?: (Record<string, unknown> & { _hr?: HrExtras }) | null;
   absences: { id: number; date: string; type: string; note?: string | null }[];
   stockItems?: StockItemRow[];
@@ -141,6 +143,9 @@ export function EngineersPage() {
   const [vanItemName, setVanItemName] = useState('');
   const [vanQty, setVanQty] = useState('1');
   const [vanCost, setVanCost] = useState('0');
+  const [vanAddOpen, setVanAddOpen] = useState(false);
+  const [vanQ, setVanQ] = useState('');
+  const [vanHistTab, setVanHistTab] = useState<'used' | 'pos' | 'adj'>('used');
 
   async function loadList() {
     const rows = await api<StaffRow[]>('/engineers?subcontractors=false');
@@ -962,296 +967,731 @@ export function EngineersPage() {
           {/* TAB 5: LICENCES */}
           {tab === 'quals' && (
             <section className="ion-card p-6 space-y-4 text-xs">
-              <div>
-                <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">Licences and qualifications</h3>
-                <p className="m-0 mt-0.5 text-[var(--muted)]">
-                  Cards and tickets with their expiry. Ticked ones show in the engineer&apos;s app.
-                </p>
-              </div>
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!qualName.trim()) return;
-                  const next = [
-                    ...(detail.qualsJson || []),
-                    { name: qualName.trim(), number: qualNo.trim() || undefined, expires: qualExp || undefined, showInApp: true },
-                  ];
-                  await saveDetail({ qualsJson: next });
-                  setQualName('');
-                  setQualNo('');
-                  setQualExp('');
-                }}
-                className="flex flex-wrap gap-2"
-              >
-                <input
-                  required
-                  value={qualName}
-                  onChange={(e) => setQualName(e.target.value)}
-                  placeholder="Qualification (e.g. IPAF 3a/3b, ECS Gold Card)"
-                  className="flex-1 h-10 px-3 rounded-[12px] border border-[var(--line)]"
-                />
-                <input
-                  value={qualNo}
-                  onChange={(e) => setQualNo(e.target.value)}
-                  placeholder="Number"
-                  className="w-32 h-10 px-3 rounded-[12px] border border-[var(--line)] num"
-                />
-                <input
-                  type="date"
-                  value={qualExp}
-                  onChange={(e) => setQualExp(e.target.value)}
-                  className="h-10 px-3 rounded-[12px] border border-[var(--line)]"
-                />
-                <Button type="submit" size="sm" className="h-10">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">Licences and qualifications</h3>
+                  <p className="m-0 mt-0.5 text-[var(--muted)]">
+                    Cards and tickets with their expiry. Ticked ones show in the engineer&apos;s app, and go on works documents when a client asks for them.
+                  </p>
+                </div>
+                <Button
+                  onClick={() => {
+                    const next = [
+                      ...(detail.qualsJson || []),
+                      { name: '', number: '', expires: '', docs: [], showInApp: true },
+                    ];
+                    setDetail({ ...detail, qualsJson: next });
+                    saveDetail({ qualsJson: next });
+                  }}
+                >
                   <Plus className="w-3.5 h-3.5" /> Add qualification
                 </Button>
-              </form>
+              </div>
 
-              <table className="ion-table text-xs">
-                <thead>
-                  <tr>
-                    <th>Qualification</th>
-                    <th>Number</th>
-                    <th>Expires</th>
-                    <th className="text-right">Remove</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(detail.qualsJson || []).map((ql, idx) => (
-                    <tr key={idx}>
-                      <td className="font-bold text-[var(--head)]">{ql.name}</td>
-                      <td className="num">{ql.number || '—'}</td>
-                      <td className="num">{ql.expires || 'No expiry'}</td>
-                      <td className="text-right">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            saveDetail({ qualsJson: (detail.qualsJson || []).filter((_, i) => i !== idx) })
-                          }
-                          className="p-1 text-[var(--redInk)] cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead className="border-b border-[var(--line2)] text-[var(--muted)] text-[11px] font-semibold">
+                    <tr>
+                      <th className="py-2 pr-3">Qualification</th>
+                      <th className="py-2 px-2 w-32">Number</th>
+                      <th className="py-2 px-2 w-40">Expires</th>
+                      <th className="py-2 px-2 w-32" />
+                      <th className="py-2 px-2 w-52">Documents</th>
+                      <th className="py-2 px-2 w-24 text-center">Show in app</th>
+                      <th className="py-2 pl-2 w-12" />
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--line2)]">
+                    {(detail.qualsJson || []).length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-8 text-center text-[var(--muted)]">
+                          No licences or qualifications added yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      (detail.qualsJson || []).map((ql, idx) => {
+                        const dLeft = daysUntil(ql.expires);
+                        const stBadge =
+                          dLeft === null
+                            ? null
+                            : dLeft < 0
+                              ? { label: 'Expired', dot: '#D64545', bg: '#FCEBEA', ink: '#A92F2F' }
+                              : dLeft <= 30
+                                ? { label: `Due in ${dLeft} days`, dot: '#E39B2D', bg: '#FFF2DD', ink: '#8A5208' }
+                                : { label: 'In date', dot: '#2E9A5B', bg: '#E3F4EA', ink: '#1C6B3D' };
+
+                        return (
+                          <tr key={idx}>
+                            <td className="py-2.5 pr-3">
+                              <input
+                                value={ql.name || ''}
+                                placeholder="Qualification name"
+                                onChange={(e) => {
+                                  const next = (detail.qualsJson || []).map((r, i) =>
+                                    i === idx ? { ...r, name: e.target.value } : r,
+                                  );
+                                  setDetail({ ...detail, qualsJson: next });
+                                }}
+                                onBlur={() => saveDetail({ qualsJson: detail.qualsJson || [] })}
+                                className="w-full h-9 px-3 rounded-[10px] border border-[var(--line)] text-[12.5px] text-[var(--head)]"
+                              />
+                            </td>
+                            <td className="py-2.5 px-2">
+                              <input
+                                value={ql.number || ''}
+                                placeholder="Number"
+                                onChange={(e) => {
+                                  const next = (detail.qualsJson || []).map((r, i) =>
+                                    i === idx ? { ...r, number: e.target.value } : r,
+                                  );
+                                  setDetail({ ...detail, qualsJson: next });
+                                }}
+                                onBlur={() => saveDetail({ qualsJson: detail.qualsJson || [] })}
+                                className="w-full h-9 px-3 rounded-[10px] border border-[var(--line)] text-[12.5px] num"
+                              />
+                            </td>
+                            <td className="py-2.5 px-2">
+                              <input
+                                type="date"
+                                value={ql.expires || ''}
+                                onChange={(e) => {
+                                  const next = (detail.qualsJson || []).map((r, i) =>
+                                    i === idx ? { ...r, expires: e.target.value } : r,
+                                  );
+                                  setDetail({ ...detail, qualsJson: next });
+                                  saveDetail({ qualsJson: next });
+                                }}
+                                className="w-full h-9 px-2.5 rounded-[10px] border border-[var(--line)] text-[12.5px]"
+                              />
+                            </td>
+                            <td className="py-2.5 px-2 whitespace-nowrap">
+                              {stBadge && (
+                                <span
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold"
+                                  style={{ backgroundColor: stBadge.bg, color: stBadge.ink }}
+                                >
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full"
+                                    style={{ backgroundColor: stBadge.dot }}
+                                  />
+                                  {stBadge.label}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-2">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {(ql.docs || []).map((docName, di) => (
+                                  <span
+                                    key={di}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--line)] bg-[var(--soft)]/60 text-[11px] font-medium text-[var(--head)]"
+                                  >
+                                    <FileText className="w-3 h-3 text-[var(--muted)]" />
+                                    <span className="max-w-[110px] truncate">{docName}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const next = (detail.qualsJson || []).map((r, i) =>
+                                          i === idx
+                                            ? { ...r, docs: (r.docs || []).filter((_, j) => j !== di) }
+                                            : r,
+                                        );
+                                        setDetail({ ...detail, qualsJson: next });
+                                        saveDetail({ qualsJson: next });
+                                      }}
+                                      className="text-[var(--redInk)] hover:opacity-75 cursor-pointer ml-0.5"
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                ))}
+                                <label
+                                  title="Attach document"
+                                  className="w-7 h-7 rounded-full border border-[var(--line)] bg-white hover:bg-[var(--soft)] inline-flex items-center justify-center text-[var(--head)] cursor-pointer"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                  <input
+                                    type="file"
+                                    hidden
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (!f) return;
+                                      const next = (detail.qualsJson || []).map((r, i) =>
+                                        i === idx ? { ...r, docs: [...(r.docs || []), f.name] } : r,
+                                      );
+                                      setDetail({ ...detail, qualsJson: next });
+                                      saveDetail({ qualsJson: next });
+                                    }}
+                                  />
+                                </label>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-2 text-center">
+                              <input
+                                type="checkbox"
+                                checked={ql.showInApp !== false}
+                                onChange={(e) => {
+                                  const next = (detail.qualsJson || []).map((r, i) =>
+                                    i === idx ? { ...r, showInApp: e.target.checked } : r,
+                                  );
+                                  setDetail({ ...detail, qualsJson: next });
+                                  saveDetail({ qualsJson: next });
+                                }}
+                                className="w-4 h-4 accent-[var(--lime)] rounded cursor-pointer"
+                              />
+                            </td>
+                            <td className="py-2.5 pl-2 text-right">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  saveDetail({ qualsJson: (detail.qualsJson || []).filter((_, i) => i !== idx) })
+                                }
+                                title="Remove qualification"
+                                className="w-7 h-7 rounded-full border border-[var(--line)] bg-white hover:bg-[#FCEBEA] hover:text-[#A92F2F] inline-flex items-center justify-center text-[var(--muted)] cursor-pointer"
+                              >
+                                ×
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </section>
           )}
 
           {/* TAB 6: VAN EQUIPMENT */}
           {tab === 'kit' && (
             <section className="ion-card p-6 space-y-4 text-xs">
-              <div>
-                <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">Van equipment</h3>
-                <p className="m-0 mt-0.5 text-[var(--muted)]">
-                  Test equipment and calibration due dates carried by this engineer.
-                </p>
-              </div>
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!kitName.trim()) return;
-                  const next = [
-                    ...(detail.kitJson || []),
-                    { name: kitName.trim(), serial: kitSerial.trim() || undefined, calDue: kitDue || undefined },
-                  ];
-                  await saveDetail({ kitJson: next });
-                  setKitName('');
-                  setKitSerial('');
-                  setKitDue('');
-                }}
-                className="flex flex-wrap gap-2"
-              >
-                <input
-                  required
-                  value={kitName}
-                  onChange={(e) => setKitName(e.target.value)}
-                  placeholder="Equipment item"
-                  className="flex-1 h-10 px-3 rounded-[12px] border border-[var(--line)]"
-                />
-                <input
-                  value={kitSerial}
-                  onChange={(e) => setKitSerial(e.target.value)}
-                  placeholder="Serial no."
-                  className="w-36 h-10 px-3 rounded-[12px] border border-[var(--line)]"
-                />
-                <input
-                  type="date"
-                  value={kitDue}
-                  onChange={(e) => setKitDue(e.target.value)}
-                  className="h-10 px-3 rounded-[12px] border border-[var(--line)]"
-                />
-                <Button type="submit" size="sm" className="h-10">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">Van equipment</h3>
+                  <p className="m-0 mt-0.5 text-[var(--muted)]">
+                    What this engineer carries. Untick anything they don&apos;t hold. Calibration and inspection dates flag 30 days before they are due.
+                  </p>
+                </div>
+                <Button
+                  onClick={() => {
+                    const next = [
+                      ...(detail.kitJson || []),
+                      { name: '', calDue: '', carries: true, docs: [], showInApp: true },
+                    ];
+                    setDetail({ ...detail, kitJson: next });
+                    saveDetail({ kitJson: next });
+                  }}
+                >
                   <Plus className="w-3.5 h-3.5" /> Add equipment
                 </Button>
-              </form>
+              </div>
 
-              <table className="ion-table text-xs">
-                <thead>
-                  <tr>
-                    <th>Equipment</th>
-                    <th>Serial</th>
-                    <th>Calibration due</th>
-                    <th className="text-right">Remove</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(detail.kitJson || []).map((k, idx) => (
-                    <tr key={idx}>
-                      <td className="font-bold">{k.name}</td>
-                      <td className="num">{k.serial || '—'}</td>
-                      <td className="num">{k.calDue || '—'}</td>
-                      <td className="text-right">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            saveDetail({ kitJson: (detail.kitJson || []).filter((_, i) => i !== idx) })
-                          }
-                          className="p-1 text-[var(--redInk)] cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead className="border-b border-[var(--line2)] text-[var(--muted)] text-[11px] font-semibold">
+                    <tr>
+                      <th className="py-2 px-2 w-16 text-center">Carries</th>
+                      <th className="py-2 pr-3">Equipment</th>
+                      <th className="py-2 px-2 w-44">Calibration or check due</th>
+                      <th className="py-2 px-2 w-32" />
+                      <th className="py-2 px-2 w-52">Documents</th>
+                      <th className="py-2 px-2 w-24 text-center">Show in app</th>
+                      <th className="py-2 pl-2 w-12" />
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--line2)]">
+                    {(detail.kitJson || []).length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-8 text-center text-[var(--muted)]">
+                          No van equipment added yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      (detail.kitJson || []).map((k, idx) => {
+                        const carried = k.carries !== false;
+                        const dLeft = daysUntil(k.calDue);
+                        const stBadge =
+                          !carried
+                            ? null
+                            : dLeft === null
+                              ? null
+                              : dLeft < 0
+                                ? { label: 'Overdue', dot: '#D64545', bg: '#FCEBEA', ink: '#A92F2F' }
+                                : dLeft <= 30
+                                  ? { label: `Due in ${dLeft} days`, dot: '#E39B2D', bg: '#FFF2DD', ink: '#8A5208' }
+                                  : { label: 'In date', dot: '#2E9A5B', bg: '#E3F4EA', ink: '#1C6B3D' };
+
+                        return (
+                          <tr key={idx} className={carried ? '' : 'opacity-55'}>
+                            <td className="py-2.5 px-2 text-center">
+                              <input
+                                type="checkbox"
+                                checked={carried}
+                                onChange={(e) => {
+                                  const next = (detail.kitJson || []).map((r, i) =>
+                                    i === idx ? { ...r, carries: e.target.checked } : r,
+                                  );
+                                  setDetail({ ...detail, kitJson: next });
+                                  saveDetail({ kitJson: next });
+                                }}
+                                className="w-4 h-4 accent-[var(--lime)] rounded cursor-pointer"
+                              />
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <input
+                                value={k.name || ''}
+                                placeholder="Equipment name"
+                                onChange={(e) => {
+                                  const next = (detail.kitJson || []).map((r, i) =>
+                                    i === idx ? { ...r, name: e.target.value } : r,
+                                  );
+                                  setDetail({ ...detail, kitJson: next });
+                                }}
+                                onBlur={() => saveDetail({ kitJson: detail.kitJson || [] })}
+                                className="w-full h-9 px-3 rounded-[10px] border border-[var(--line)] text-[12.5px] text-[var(--head)]"
+                              />
+                            </td>
+                            <td className="py-2.5 px-2">
+                              <input
+                                type="date"
+                                value={k.calDue || ''}
+                                onChange={(e) => {
+                                  const next = (detail.kitJson || []).map((r, i) =>
+                                    i === idx ? { ...r, calDue: e.target.value } : r,
+                                  );
+                                  setDetail({ ...detail, kitJson: next });
+                                  saveDetail({ kitJson: next });
+                                }}
+                                className="w-full h-9 px-2.5 rounded-[10px] border border-[var(--line)] text-[12.5px]"
+                              />
+                            </td>
+                            <td className="py-2.5 px-2 whitespace-nowrap">
+                              {!carried ? null : stBadge ? (
+                                <span
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold"
+                                  style={{ backgroundColor: stBadge.bg, color: stBadge.ink }}
+                                >
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full"
+                                    style={{ backgroundColor: stBadge.dot }}
+                                  />
+                                  {stBadge.label}
+                                </span>
+                              ) : (
+                                <span className="text-[var(--muted)]">No date needed</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-2">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {(k.docs || []).map((docName, di) => (
+                                  <span
+                                    key={di}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--line)] bg-[var(--soft)]/60 text-[11px] font-medium text-[var(--head)]"
+                                  >
+                                    <FileText className="w-3 h-3 text-[var(--muted)]" />
+                                    <span className="max-w-[100px] truncate">{docName}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const next = (detail.kitJson || []).map((r, i) =>
+                                          i === idx
+                                            ? { ...r, docs: (r.docs || []).filter((_, j) => j !== di) }
+                                            : r,
+                                        );
+                                        setDetail({ ...detail, kitJson: next });
+                                        saveDetail({ kitJson: next });
+                                      }}
+                                      className="text-[var(--redInk)] hover:opacity-75 cursor-pointer ml-0.5"
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                ))}
+                                <label className="h-7 px-3 rounded-full border border-[var(--line)] bg-white hover:bg-[var(--soft)] text-[11.5px] font-semibold text-[var(--head)] inline-flex items-center gap-1 cursor-pointer">
+                                  <Plus className="w-3 h-3" /> Upload
+                                  <input
+                                    type="file"
+                                    hidden
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (!f) return;
+                                      const next = (detail.kitJson || []).map((r, i) =>
+                                        i === idx ? { ...r, docs: [...(r.docs || []), f.name] } : r,
+                                      );
+                                      setDetail({ ...detail, kitJson: next });
+                                      saveDetail({ kitJson: next });
+                                    }}
+                                  />
+                                </label>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-2 text-center">
+                              <input
+                                type="checkbox"
+                                checked={k.showInApp !== false}
+                                onChange={(e) => {
+                                  const next = (detail.kitJson || []).map((r, i) =>
+                                    i === idx ? { ...r, showInApp: e.target.checked } : r,
+                                  );
+                                  setDetail({ ...detail, kitJson: next });
+                                  saveDetail({ kitJson: next });
+                                }}
+                                className="w-4 h-4 accent-[var(--lime)] rounded cursor-pointer"
+                              />
+                            </td>
+                            <td className="py-2.5 pl-2 text-right">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  saveDetail({ kitJson: (detail.kitJson || []).filter((_, i) => i !== idx) })
+                                }
+                                title="Remove equipment"
+                                className="w-7 h-7 rounded-full border border-[var(--line)] bg-white hover:bg-[#FCEBEA] hover:text-[#A92F2F] inline-flex items-center justify-center text-[var(--muted)] cursor-pointer"
+                              >
+                                ×
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </section>
           )}
 
           {/* TAB 7: VAN STOCK */}
           {tab === 'stock' && (
-            <section className="ion-card p-6 space-y-4 text-xs">
-              <form onSubmit={addVanStock} className="grid sm:grid-cols-5 gap-2">
-                <input
-                  required
-                  value={vanSku}
-                  onChange={(e) => setVanSku(e.target.value)}
-                  placeholder="SKU"
-                  className="h-10 px-3 rounded-[12px] border border-[var(--line)]"
-                />
-                <input
-                  required
-                  value={vanItemName}
-                  onChange={(e) => setVanItemName(e.target.value)}
-                  placeholder="Part name"
-                  className="sm:col-span-2 h-10 px-3 rounded-[12px] border border-[var(--line)]"
-                />
-                <input
-                  type="number"
-                  value={vanQty}
-                  onChange={(e) => setVanQty(e.target.value)}
-                  placeholder="Qty"
-                  className="h-10 px-3 rounded-[12px] border border-[var(--line)] num"
-                />
-                <div className="flex gap-2">
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={vanCost}
-                    onChange={(e) => setVanCost(e.target.value)}
-                    placeholder="£"
-                    className="flex-1 h-10 px-3 rounded-[12px] border border-[var(--line)] num"
-                  />
-                  <Button type="submit" size="sm" className="h-10">
-                    Add
-                  </Button>
-                </div>
-              </form>
+            (() => {
+              const items = detail.stockItems || [];
+              const stockVal = items.reduce((s, it) => s + Number(it.qty || 0) * Number(it.unitCost || 0), 0);
+              const vq = vanQ.trim().toLowerCase();
+              const visItems = vq
+                ? items.filter((it) => `${it.sku} ${it.name}`.toLowerCase().includes(vq))
+                : items;
+              const firstName = detail.name.split(' ')[0] || detail.name;
+              return (
+                <div className="space-y-4 text-xs">
+                  <section className="ion-card p-6 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-[11px] text-[var(--muted)]">Stock value, {firstName}</div>
+                        <div className="text-[18px] font-extrabold text-[var(--head)] num">
+                          {formatGBP(stockVal)}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <SearchInput value={vanQ} onChange={setVanQ} placeholder="" className="w-52" />
+                        <Button
+                          variant="secondary"
+                          onClick={() =>
+                            exportToCsv(
+                              `ionfm-van-stock-${detail.code}.csv`,
+                              ['SKU', 'Item', 'Qty', 'Unit Cost'],
+                              visItems.map((it) => [it.sku, it.name, it.qty, it.unitCost.toFixed(2)]),
+                            )
+                          }
+                        >
+                          <Download className="w-3.5 h-3.5" /> Export
+                        </Button>
+                        <Button onClick={() => setVanAddOpen((v) => !v)}>
+                          <Plus className="w-3.5 h-3.5" /> Add stock
+                        </Button>
+                      </div>
+                    </div>
 
-              <table className="ion-table text-xs">
-                <thead>
-                  <tr>
-                    <th>SKU</th>
-                    <th>Item</th>
-                    <th>Unit cost</th>
-                    <th className="text-right">Qty on van</th>
-                    <th className="text-right">Adjust</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(detail.stockItems || []).map((item) => (
-                    <tr key={item.id}>
-                      <td className="num text-[var(--muted)]">{item.sku}</td>
-                      <td className="font-bold text-[var(--head)]">{item.name}</td>
-                      <td className="num">{formatGBP(item.unitCost)}</td>
-                      <td className="text-right num font-extrabold">{item.qty}</td>
-                      <td className="text-right space-x-1">
-                        <button
-                          type="button"
-                          onClick={() => adjustVanStock(item.id, -1)}
-                          className="px-2.5 py-1 rounded-full border border-[var(--line)] font-bold cursor-pointer"
-                        >
-                          -1
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => adjustVanStock(item.id, 1)}
-                          className="px-2.5 py-1 rounded-full border border-[var(--line)] font-bold cursor-pointer"
-                        >
-                          +1
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
+                    {vanAddOpen && (
+                      <form
+                        onSubmit={async (e) => {
+                          await addVanStock(e);
+                          setVanAddOpen(false);
+                        }}
+                        className="p-4 rounded-[14px] border border-[var(--line)] bg-[var(--soft)]/50 grid sm:grid-cols-5 gap-2"
+                      >
+                        <input
+                          required
+                          value={vanSku}
+                          onChange={(e) => setVanSku(e.target.value)}
+                          placeholder="SKU"
+                          className="h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white"
+                        />
+                        <input
+                          required
+                          value={vanItemName}
+                          onChange={(e) => setVanItemName(e.target.value)}
+                          placeholder="Part name"
+                          className="sm:col-span-2 h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white"
+                        />
+                        <input
+                          type="number"
+                          value={vanQty}
+                          onChange={(e) => setVanQty(e.target.value)}
+                          placeholder="Qty"
+                          className="h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white num"
+                        />
+                        <div className="flex gap-2">
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={vanCost}
+                            onChange={(e) => setVanCost(e.target.value)}
+                            placeholder="£"
+                            className="flex-1 h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white num"
+                          />
+                          <Button type="submit" size="sm" className="h-10">
+                            Save
+                          </Button>
+                        </div>
+                      </form>
+                    )}
+
+                    {visItems.length === 0 ? (
+                      <div className="py-10 text-center space-y-1">
+                        <div className="font-bold text-[13.5px] text-[var(--head)]">
+                          Nothing on {detail.name}&apos;s van
+                        </div>
+                        <div className="text-[var(--muted)]">
+                          Add stock, or move unused parts here from a job&apos;s costs.
+                        </div>
+                      </div>
+                    ) : (
+                      <table className="ion-table text-xs">
+                        <thead>
+                          <tr>
+                            <th>SKU</th>
+                            <th>Item</th>
+                            <th>Unit cost</th>
+                            <th className="text-right">Qty on van</th>
+                            <th className="text-right">Adjust</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {visItems.map((item) => (
+                            <tr key={item.id}>
+                              <td className="num text-[var(--muted)]">{item.sku}</td>
+                              <td className="font-bold text-[var(--head)]">{item.name}</td>
+                              <td className="num">{formatGBP(item.unitCost)}</td>
+                              <td className="text-right num font-extrabold">{item.qty}</td>
+                              <td className="text-right space-x-1">
+                                <button
+                                  type="button"
+                                  onClick={() => adjustVanStock(item.id, -1)}
+                                  className="px-2.5 py-1 rounded-full border border-[var(--line)] font-bold cursor-pointer"
+                                >
+                                  -1
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => adjustVanStock(item.id, 1)}
+                                  className="px-2.5 py-1 rounded-full border border-[var(--line)] font-bold cursor-pointer"
+                                >
+                                  +1
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </section>
+
+                  <section className="ion-card p-6 space-y-3">
+                    <div className="flex items-center gap-2.5">
+                      <Avatar initials={detail.code} color={detail.avatarColor} size="sm" />
+                      <h3 className="m-0 text-[15px] font-bold text-[var(--head)]">Stock history</h3>
+                    </div>
+
+                    <div className="seg" role="group" aria-label="Stock history">
+                      <button
+                        type="button"
+                        onClick={() => setVanHistTab('used')}
+                        className={vanHistTab === 'used' ? 'on' : ''}
+                      >
+                        Used on jobs <span className="segc num">0</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVanHistTab('pos')}
+                        className={vanHistTab === 'pos' ? 'on' : ''}
+                      >
+                        Purchase orders <span className="segc num">0</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVanHistTab('adj')}
+                        className={vanHistTab === 'adj' ? 'on' : ''}
+                      >
+                        Adjustments <span className="segc num">0</span>
+                      </button>
+                    </div>
+
+                    <div className="text-[var(--muted)] pt-1">
+                      {vanHistTab === 'used'
+                        ? 'Nothing booked out to a job yet from this van.'
+                        : vanHistTab === 'pos'
+                          ? 'No purchase orders received into this van yet.'
+                          : 'No stock adjustments recorded yet.'}
+                    </div>
+                  </section>
+                </div>
+              );
+            })()
           )}
 
           {/* TAB 8: PERMISSIONS */}
           {tab === 'perms' && (
-            <section className="ion-card p-6 space-y-4 text-xs">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">What they can do in the app</h3>
-                  <p className="m-0 mt-0.5 text-[var(--muted)]">Permissions for the ION Engineer app.</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[var(--muted)]">PO approval limit (£)</span>
-                  <input
-                    type="number"
-                    value={detail.poLimit}
-                    onChange={(e) => setDetail({ ...detail, poLimit: Number(e.target.value) })}
-                    onBlur={() => saveDetail({ poLimit: Number(detail.poLimit) || 150 })}
-                    className="w-24 h-9 px-2.5 rounded-[10px] border border-[var(--line)] num font-bold"
+            (() => {
+              const p = (detail.permissionsJson || {}) as Record<string, unknown>;
+              const roleVal = String(p.appRole || 'Engineer');
+              const canLogin = p.canLogin !== false;
+              const canPo = Boolean(p.po);
+              const poNoLimit = p.poNoLimit !== false;
+              const seeValues = Boolean(p.values);
+
+              const Toggle = ({
+                checked,
+                onChange,
+              }: {
+                checked: boolean;
+                onChange: (next: boolean) => void;
+              }) => (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={checked}
+                  onClick={() => onChange(!checked)}
+                  className={`w-10 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
+                    checked ? 'bg-[var(--lime)]' : 'bg-[#D6D9D1]'
+                  }`}
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                      checked ? 'translate-x-4' : 'translate-x-0'
+                    }`}
                   />
+                </button>
+              );
+
+              return (
+                <div className="grid lg:grid-cols-2 gap-4 items-start text-xs">
+                  {/* Left: App access */}
+                  <section className="ion-card p-6 space-y-4">
+                    <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">App access</h3>
+
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-[var(--muted)] mb-1">Role</label>
+                        <Dropdown
+                          value={roleVal}
+                          options={[
+                            { value: 'Engineer', label: 'Engineer' },
+                            { value: 'Lead engineer', label: 'Lead engineer' },
+                            { value: 'Office', label: 'Office' },
+                            { value: 'Director', label: 'Director' },
+                          ]}
+                          onChange={(val) =>
+                            saveDetail({ permissionsJson: { ...p, appRole: val } })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-[var(--muted)] mb-1">Login email</label>
+                        <input
+                          value={detail.email || ''}
+                          onChange={(e) => setDetail({ ...detail, email: e.target.value })}
+                          onBlur={() => saveDetail({ email: detail.email || undefined })}
+                          className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] text-[13px] text-[var(--head)]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <div className="flex items-center gap-2.5">
+                        <Toggle
+                          checked={canLogin}
+                          onChange={(val) => saveDetail({ permissionsJson: { ...p, canLogin: val } })}
+                        />
+                        <span className="font-semibold text-[var(--head)]">Can sign in to the engineer app</span>
+                      </div>
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setSavedNotice(true);
+                          window.setTimeout(() => setSavedNotice(false), 2000);
+                        }}
+                      >
+                        <Mail className="w-3.5 h-3.5" /> Send password reset
+                      </Button>
+                    </div>
+                  </section>
+
+                  {/* Right: What they can do in the app */}
+                  <section className="ion-card p-6 space-y-4">
+                    <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">What they can do in the app</h3>
+
+                    <div className="divide-y divide-[var(--line2)]">
+                      <div className="py-3 flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-[180px] flex-1">
+                          <div className="font-bold text-[var(--head)]">Raise purchase orders</div>
+                          <div className="text-[11px] text-[var(--muted)]">
+                            {poNoLimit
+                              ? 'Order parts from the app. No approval needed.'
+                              : 'Order parts from the app. Anything over the limit waits for the office to approve.'}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          {canPo && (
+                            <div className="flex items-center gap-2.5">
+                              <label className="inline-flex items-center gap-1.5 font-semibold text-[var(--head)] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={poNoLimit}
+                                  onChange={(e) =>
+                                    saveDetail({ permissionsJson: { ...p, poNoLimit: e.target.checked } })
+                                  }
+                                  className="w-4 h-4 accent-[var(--lime)] rounded cursor-pointer"
+                                />
+                                <span>No approval limit</span>
+                              </label>
+                              {!poNoLimit && (
+                                <div className="inline-flex items-center gap-1">
+                                  <span className="text-[var(--muted)]">£</span>
+                                  <input
+                                    type="number"
+                                    value={detail.poLimit}
+                                    onChange={(e) => setDetail({ ...detail, poLimit: Number(e.target.value) })}
+                                    onBlur={() => saveDetail({ poLimit: Number(detail.poLimit) || 150 })}
+                                    className="w-20 h-8 px-2 rounded-[10px] border border-[var(--line)] num font-bold"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          <Toggle
+                            checked={canPo}
+                            onChange={(val) => saveDetail({ permissionsJson: { ...p, po: val } })}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="py-3 flex items-center justify-between gap-3">
+                        <div>
+                          <div className="font-bold text-[var(--head)]">See job values</div>
+                          <div className="text-[11px] text-[var(--muted)]">
+                            Show prices and totals on jobs. Off hides all money.
+                          </div>
+                        </div>
+                        <Toggle
+                          checked={seeValues}
+                          onChange={(val) => saveDetail({ permissionsJson: { ...p, values: val } })}
+                        />
+                      </div>
+                    </div>
+                  </section>
                 </div>
-              </div>
-              <div className="grid sm:grid-cols-2 gap-3">
-                {(
-                  [
-                    ['po', 'Raise purchase orders'],
-                    ['values', 'View job sell values'],
-                    ['assets', 'Add / edit site assets in app'],
-                    ['stock', 'Issue materials from van stock'],
-                    ['diaries', 'View other engineers diaries'],
-                  ] as const
-                ).map(([k, label]) => {
-                  const checked = Boolean((detail.permissionsJson || {})[k]);
-                  return (
-                    <label
-                      key={k}
-                      className="flex items-center justify-between p-4 rounded-[14px] border border-[var(--line)] bg-[var(--soft)] font-bold text-[var(--head)] cursor-pointer"
-                    >
-                      <span>{label}</span>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) =>
-                          saveDetail({
-                            permissionsJson: { ...(detail.permissionsJson || {}), [k]: e.target.checked },
-                          })
-                        }
-                        className="accent-[var(--limeDeep)]"
-                      />
-                    </label>
-                  );
-                })}
-              </div>
-            </section>
+              );
+            })()
           )}
 
           {/* TAB 9: HISTORY */}
