@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Req, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { AuthUser } from '../../common/types/auth-user.type';
@@ -18,29 +19,50 @@ function extractMeta(req: { headers: Record<string, string | string[] | undefine
   return { ipAddress, userAgent };
 }
 
+function setSessionCookie(
+  res: Response,
+  req: { secure?: boolean; headers: Record<string, string | string[] | undefined> },
+  token: string,
+) {
+  const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  res.cookie('ionfm_session', token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: Boolean(isSecure),
+    path: '/api',
+    maxAge: 7 * 24 * 3600 * 1000,
+  });
+}
+
 @Controller('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Post('register')
-  register(@Body() dto: RegisterDto, @Req() req: any) {
-    return this.auth.register(dto, extractMeta(req));
+  async register(@Body() dto: RegisterDto, @Req() req: any, @Res({ passthrough: true }) res: Response) {
+    const result = await this.auth.register(dto, extractMeta(req));
+    setSessionCookie(res, req, result.access_token);
+    return result;
   }
 
   @Post('login')
-  login(@Body() dto: LoginDto, @Req() req: any) {
-    return this.auth.login(dto.email, dto.password, extractMeta(req));
+  async login(@Body() dto: LoginDto, @Req() req: any, @Res({ passthrough: true }) res: Response) {
+    const result = await this.auth.login(dto.email, dto.password, extractMeta(req));
+    setSessionCookie(res, req, result.access_token);
+    return result;
   }
 
   @UseGuards(JwtAuthGuard)
   @Post('logout')
-  logout(@CurrentUser() user: AuthUser) {
+  async logout(@CurrentUser() user: AuthUser, @Res({ passthrough: true }) res: Response) {
+    res.clearCookie('ionfm_session', { path: '/api' });
     return this.auth.logout(user.sid);
   }
 
   @UseGuards(JwtAuthGuard)
   @Post('logout-all')
-  logoutAll(@CurrentUser() user: AuthUser) {
+  async logoutAll(@CurrentUser() user: AuthUser, @Res({ passthrough: true }) res: Response) {
+    res.clearCookie('ionfm_session', { path: '/api' });
     return this.auth.logoutAll(user.id);
   }
 

@@ -1,122 +1,160 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useCallback, useEffect, useState } from 'react';
+import {
+  authApi,
+  fetchBootstrapData,
+  onUnauthorized,
+  type AuthUser,
+} from './api/client';
+import ionLogo from './assets/ion-logo.png';
+import { LoginScreen } from './components/LoginScreen';
+import { hydrateFromBackend, initPrototypeApp, setBackendSession } from './prototype/engine';
 
-function App() {
-  const [count, setCount] = useState(0)
+export function App() {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [checkingAuth, setCheckingAuth] = useState<boolean>(true);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await authApi.logout();
+    } finally {
+      setUser(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    onUnauthorized(() => {
+      setUser(null);
+    });
+    const onLogoutClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('[data-logout]')) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        void handleLogout();
+      }
+    };
+    window.addEventListener('click', onLogoutClick, true);
+    return () => {
+      window.removeEventListener('click', onLogoutClick, true);
+    };
+  }, [handleLogout]);
+
+  useEffect(() => {
+    let cancelled = false;
+    authApi
+      .me()
+      .then((me) => {
+        if (!cancelled) setUser(me);
+      })
+      .catch(() => {
+        if (!cancelled) setUser(null);
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingAuth(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    initPrototypeApp();
+    setBackendSession(user, () => {
+      void handleLogout();
+    });
+
+    let cancelled = false;
+    fetchBootstrapData().then((payload) => {
+      if (!cancelled) {
+        hydrateFromBackend(payload);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, handleLogout]);
+
+  if (checkingAuth) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'var(--ground)',
+          color: 'var(--muted)',
+          fontWeight: 600,
+        }}
+      >
+        Connecting to IonFM API…
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <LoginScreen onSuccess={(u) => setUser(u)} />;
+  }
 
   return (
     <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+      <div className="app">
+        <aside className="side" aria-label="Main navigation">
+          <div className="logo">
+            <img alt="ION Group" src={ionLogo} />
+          </div>
+          <nav className="nav" id="nav" />
+          <button
+            type="button"
+            className="phbtn"
+            id="phoneBtn"
+            data-tip="Engineer app"
+            aria-label="Open the engineer app"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="ico"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+              <path d="M10.5 18.5h3" />
+            </svg>
+            <span>App</span>
+          </button>
+          <div className="today">
+            <small>Today, Monday 2 November</small>
+            <div>
+              <span>Visits booked</span>
+              <b className="num" id="tdVisits">
+                9
+              </b>
+            </div>
+            <div>
+              <span>Engineers out</span>
+              <b className="num">5 of 5</b>
+            </div>
+            <div>
+              <span>Due for service this week</span>
+              <b className="num">14</b>
+            </div>
+          </div>
+        </aside>
 
-      <div className="ticks"></div>
+        <main id="main" />
+      </div>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
+      <div className="scrim" id="scrim" />
+      <aside className="drawer" id="notif" aria-label="Notifications" aria-hidden="true" />
+      <div className="modal" id="modal" aria-hidden="true" />
+      <div className="toast" id="toast" role="status" />
     </>
-  )
+  );
 }
 
-export default App
+export default App;
