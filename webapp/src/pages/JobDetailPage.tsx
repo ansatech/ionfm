@@ -25,6 +25,8 @@ import {
 import { Layout } from '../components/Layout';
 import { ServiceSheetModal } from '../components/jobs/ServiceSheetModal';
 import { ScheduleJobModal } from '../components/jobs/ScheduleJobModal';
+import { JobActivityPanel } from '../components/jobs/JobActivityPanel';
+import { EmailClientModal } from '../components/jobs/EmailClientModal';
 import { Avatar, Button, Modal, StatusBadge, TypeBadge } from '../components/ui';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { api, type Engineer, type Job, type JobAssetItem, type JobCostLine } from '../lib/api';
@@ -729,7 +731,7 @@ export function JobDetailPage() {
 
         {/* SUB-TAB 1: JOB OVERVIEW (Matches Prototype Screenshot) */}
         {tab === 'job' && (
-          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_330px] gap-4 items-start">
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
             {/* Left Main Stack */}
             <div className="space-y-4 min-w-0">
               {/* Card 1: Works description, RAMS, Notes for engineer, Internal notes */}
@@ -1335,91 +1337,18 @@ export function JobDetailPage() {
               })()}
             </div>
 
-            {/* Right Sticky Activity Sidebar */}
-            <aside className="ion-card p-5 space-y-3 xl:sticky xl:top-5">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="m-0 text-[18px] font-bold text-[var(--head)]">Activity</h2>
-                <button
-                  type="button"
-                  onClick={() => setEmailOpen(true)}
-                  className="ion-btn ion-btn-go ion-btn-sm"
-                >
-                  <Mail className="w-3.5 h-3.5" />
-                  <span>Email client</span>
-                </button>
-              </div>
-
-              <div className="rounded-[14px] border border-[var(--line)] bg-white p-2.5 space-y-2">
-                <textarea
-                  rows={2}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      addNote();
-                    }
-                  }}
-                  placeholder="Add a note for the office. Enter to add"
-                  className="w-full text-[13px] resize-none focus:outline-none"
-                />
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => addNote()}
-                    disabled={!note.trim()}
-                    className="ion-btn ion-btn-go ion-btn-sm h-8 px-3.5 disabled:opacity-50"
-                  >
-                    Add note
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <select
-                  value={actFilter}
-                  onChange={(e) => setActFilter(e.target.value)}
-                  className="flex-1 h-9 px-3 rounded-[10px] border border-[var(--line)] bg-white text-xs font-bold text-[var(--head)]"
-                >
-                  <option value="all">All activity</option>
-                  <option value="notes">Notes</option>
-                  <option value="visits">Visits &amp; forms</option>
-                  <option value="money">Costs &amp; POs</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() => setActNewest((v) => !v)}
-                  className="ion-btn ion-btn-sm h-9 px-3"
-                >
-                  <ArrowUpDown className="w-3.5 h-3.5 text-[var(--muted)]" />
-                  <span>{actNewest ? 'Newest' : 'Oldest'}</span>
-                </button>
-              </div>
-
-              <div className="space-y-3 max-h-[540px] overflow-y-auto pt-1">
-                {activities.length === 0 ? (
-                  <div className="text-xs text-[var(--muted)] py-4 text-center">
-                    No activity recorded yet.
-                  </div>
-                ) : (
-                  activities.map((a) => (
-                    <div key={a.id} className="flex items-start gap-2.5 text-xs">
-                      <span className="w-7 h-7 rounded-full bg-[var(--soft)] text-[var(--muted)] flex items-center justify-center shrink-0 mt-0.5">
-                        <FileText className="w-3.5 h-3.5" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="font-semibold text-[var(--head)] leading-snug">
-                          {a.message}
-                        </div>
-                        <div className="text-[11px] text-[var(--muted)] mt-0.5">
-                          {a.actorName}, {formatDateTime(a.createdAt)}
-                        </div>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </aside>
+            {/* Right Sticky Activity Sidebar (prototype .jact) */}
+            <JobActivityPanel
+              activities={job.activities || []}
+              onEmailClient={() => setEmailOpen(true)}
+              onAddNote={async (text) => {
+                await api(`/jobs/${job.id}/activities`, {
+                  method: 'POST',
+                  body: JSON.stringify({ message: text }),
+                });
+                await load();
+              }}
+            />
           </div>
         )}
 
@@ -1712,53 +1641,18 @@ export function JobDetailPage() {
         </div>
       </Modal>
 
-      {/* Email Client Modal */}
-      <Modal open={emailOpen} onClose={() => setEmailOpen(false)} title="Email client">
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            await api('/gmail/send', {
-              method: 'POST',
-              body: JSON.stringify({ to: emailTo.trim(), subject: emailSubj.trim(), body: emailBody }),
-            }).catch(() => null);
-            await api(`/jobs/${job.id}/activities`, {
-              method: 'POST',
-              body: JSON.stringify({ message: `Emailed ${emailTo.trim()}: ${emailSubj.trim()}` }),
-            });
-            setEmailOpen(false);
-            load();
-          }}
-          className="space-y-3 text-xs"
-        >
-          <input
-            type="email"
-            required
-            value={emailTo}
-            onChange={(e) => setEmailTo(e.target.value)}
-            placeholder="client@company.co.uk"
-            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
-          />
-          <input
-            required
-            value={emailSubj}
-            onChange={(e) => setEmailSubj(e.target.value)}
-            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
-          />
-          <textarea
-            rows={4}
-            required
-            value={emailBody}
-            onChange={(e) => setEmailBody(e.target.value)}
-            className="w-full p-3 rounded-[12px] border border-[var(--line)]"
-          />
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" type="button" onClick={() => setEmailOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit">Send email</Button>
-          </div>
-        </form>
-      </Modal>
+      {/* Email Client Modal (prototype style) */}
+      <EmailClientModal
+        open={emailOpen}
+        job={job}
+        onClose={() => setEmailOpen(false)}
+        onSent={(msg) => {
+          setEmailOpen(false);
+          setSchedMsg(msg);
+          window.setTimeout(() => setSchedMsg(''), 3500);
+          load();
+        }}
+      />
 
       {/* Document / Photo Preview Modal */}
       <Modal

@@ -231,6 +231,7 @@ export interface Job {
     accessNotes?: string | null;
     contactName?: string | null;
     contactPhone?: string | null;
+    contactEmail?: string | null;
   };
   assignments: { id: number; engineerId: number; engineer: Engineer }[];
   visits?: JobVisit[];
