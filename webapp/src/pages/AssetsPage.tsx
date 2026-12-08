@@ -88,6 +88,21 @@ export function AssetsPage() {
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const [open, setOpen] = useState(false);
+  const [editingAsset, setEditingAsset] = useState(false);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    assetTag: '',
+    category: CATEGORIES[0],
+    location: '',
+    manufacturer: '',
+    model: '',
+    ppmIntervalDays: '180',
+    condition: 'Good',
+    installDate: '',
+    warrantyUntil: '',
+    replacementDue: '',
+    serialNumber: '',
+  });
   const [photoPreview, setPhotoPreview] = useState('');
   const photoRef = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState({
@@ -149,6 +164,7 @@ export function AssetsPage() {
       setAssetDocs([]);
       return;
     }
+    setEditingAsset(false);
     setShPage(0);
     setJbPage(0);
     setJobSearch('');
@@ -341,22 +357,210 @@ export function AssetsPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={openAddModal} className="ion-btn ion-btn-sm h-10 px-4">
-                  <Edit3 className="w-3.5 h-3.5 text-[var(--muted)]" />
-                  <span>Edit</span>
-                </button>
-                <button type="button" onClick={() => navigate('/quotes?new=1')} className="ion-btn ion-btn-sm h-10 px-4">
-                  <FileText className="w-3.5 h-3.5 text-[var(--muted)]" />
-                  <span>Create quote</span>
-                </button>
-                <button type="button" onClick={() => logPpm(activeAsset.id)} className="ion-btn ion-btn-go ion-btn-sm h-10 px-4">
-                  <Plus className="w-4 h-4" />
-                  <span>Create job</span>
-                </button>
+                {editingAsset ? (
+                  <>
+                    <button type="button" onClick={() => setEditingAsset(false)} className="ion-btn ion-btn-sm h-10 px-4">
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          await api(`/assets/${activeAsset.id}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({
+                              name: editForm.name.trim() || activeAsset.name,
+                              assetTag: editForm.assetTag.trim() || activeAsset.assetTag,
+                              category: editForm.category,
+                              location: editForm.location.trim() || null,
+                              manufacturer: editForm.manufacturer.trim() || null,
+                              model: editForm.model.trim() || null,
+                              ppmIntervalDays: Number(editForm.ppmIntervalDays) || 180,
+                              condition: editForm.condition,
+                              installDate: editForm.installDate ? new Date(editForm.installDate).toISOString() : null,
+                              warrantyUntil: editForm.warrantyUntil ? new Date(editForm.warrantyUntil).toISOString() : null,
+                              serialNumber: editForm.serialNumber.trim() || null,
+                            }),
+                          });
+                          const fresh = await api<AssetRow>(`/assets/${activeAsset.id}`);
+                          setAssetDetail(fresh);
+                          setEditingAsset(false);
+                          setBanner({ type: 'ok', text: 'Asset updated' });
+                          await load();
+                        } catch (err) {
+                          setBanner({ type: 'err', text: err instanceof Error ? err.message : 'Failed to save asset' });
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      className="ion-btn ion-btn-go ion-btn-sm h-10 px-4"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>{busy ? 'Saving…' : 'Save'}</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditForm({
+                          name: activeAsset.name,
+                          assetTag: activeAsset.assetTag,
+                          category: activeAsset.category,
+                          location: activeAsset.location || '',
+                          manufacturer: activeAsset.manufacturer || '',
+                          model: activeAsset.model || '',
+                          ppmIntervalDays: String(activeAsset.ppmIntervalDays || 180),
+                          condition: activeAsset.condition || 'Good',
+                          installDate: activeAsset.installDate ? activeAsset.installDate.slice(0, 10) : '',
+                          warrantyUntil: activeAsset.warrantyUntil ? activeAsset.warrantyUntil.slice(0, 10) : '',
+                          replacementDue: activeAsset.warrantyUntil ? activeAsset.warrantyUntil.slice(0, 10) : '',
+                          serialNumber: activeAsset.serialNumber || '',
+                        });
+                        setEditingAsset(true);
+                      }}
+                      className="ion-btn ion-btn-sm h-10 px-4"
+                    >
+                      <Edit3 className="w-3.5 h-3.5 text-[var(--muted)]" />
+                      <span>Edit</span>
+                    </button>
+                    <button type="button" onClick={() => navigate('/quotes?new=1')} className="ion-btn ion-btn-sm h-10 px-4">
+                      <FileText className="w-3.5 h-3.5 text-[var(--muted)]" />
+                      <span>Create quote</span>
+                    </button>
+                    <button type="button" onClick={() => logPpm(activeAsset.id)} className="ion-btn ion-btn-go ion-btn-sm h-10 px-4">
+                      <Plus className="w-4 h-4" />
+                      <span>Create job</span>
+                    </button>
+                  </>
+                )}
               </div>
             </section>
 
-            {/* Details + QR Card */}
+            {/* Details + QR Card (or Edit details card) */}
+            {editingAsset ? (
+              <section className="ion-card p-6 space-y-4 border-2 border-[var(--lime)]">
+                <div>
+                  <h3 className="m-0 text-[18px] font-bold text-[var(--head)]">Edit details</h3>
+                  <p className="m-0 mt-0.5 text-xs text-[var(--muted)]">Changes save to the asset everywhere it&apos;s used.</p>
+                </div>
+
+                <div className="grid sm:grid-cols-3 gap-4 text-xs">
+                  <div className="space-y-1">
+                    <label className="block font-bold text-[var(--head)]">Name</label>
+                    <input
+                      value={editForm.name}
+                      onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                      className="w-full h-[42px] px-3 rounded-[12px] border border-[var(--line)] text-[13.5px]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-bold text-[var(--head)]">Asset number</label>
+                    <input
+                      value={editForm.assetTag}
+                      onChange={(e) => setEditForm({ ...editForm, assetTag: e.target.value })}
+                      className="w-full h-[42px] px-3 rounded-[12px] border border-[var(--line)] text-[13.5px] num"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-bold text-[var(--head)]">Asset type</label>
+                    <Dropdown
+                      value={editForm.category}
+                      options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+                      onChange={(val) => setEditForm({ ...editForm, category: val })}
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block font-bold text-[var(--head)]">Location</label>
+                    <input
+                      value={editForm.location}
+                      onChange={(e) => setEditForm({ ...editForm, location: e.target.value })}
+                      className="w-full h-[42px] px-3 rounded-[12px] border border-[var(--line)] text-[13.5px]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-bold text-[var(--head)]">Manufacturer</label>
+                    <input
+                      value={editForm.manufacturer}
+                      onChange={(e) => setEditForm({ ...editForm, manufacturer: e.target.value })}
+                      className="w-full h-[42px] px-3 rounded-[12px] border border-[var(--line)] text-[13.5px]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-bold text-[var(--head)]">Model</label>
+                    <input
+                      value={editForm.model}
+                      onChange={(e) => setEditForm({ ...editForm, model: e.target.value })}
+                      className="w-full h-[42px] px-3 rounded-[12px] border border-[var(--line)] text-[13.5px]"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block font-bold text-[var(--head)]">Service interval</label>
+                    <Dropdown
+                      value={editForm.ppmIntervalDays}
+                      options={[
+                        { value: '30', label: 'Monthly' },
+                        { value: '90', label: 'Quarterly' },
+                        { value: '180', label: '6-monthly' },
+                        { value: '365', label: 'Annual' },
+                      ]}
+                      onChange={(val) => setEditForm({ ...editForm, ppmIntervalDays: val })}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-bold text-[var(--head)]">Condition</label>
+                    <Dropdown
+                      value={editForm.condition}
+                      options={Object.keys(CONDITION_META).map((c) => ({ value: c, label: c }))}
+                      onChange={(val) => setEditForm({ ...editForm, condition: val })}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-bold text-[var(--head)]">Replacement due</label>
+                    <input
+                      type="date"
+                      value={editForm.replacementDue}
+                      onChange={(e) => setEditForm({ ...editForm, replacementDue: e.target.value })}
+                      className="w-full h-[42px] px-3 rounded-[12px] border border-[var(--line)] text-[13.5px]"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block font-bold text-[var(--head)]">Date installed</label>
+                    <input
+                      type="date"
+                      value={editForm.installDate}
+                      onChange={(e) => setEditForm({ ...editForm, installDate: e.target.value })}
+                      className="w-full h-[42px] px-3 rounded-[12px] border border-[var(--line)] text-[13.5px]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-bold text-[var(--head)]">Warranty expires</label>
+                    <input
+                      type="date"
+                      value={editForm.warrantyUntil}
+                      onChange={(e) => setEditForm({ ...editForm, warrantyUntil: e.target.value })}
+                      className="w-full h-[42px] px-3 rounded-[12px] border border-[var(--line)] text-[13.5px]"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1 text-xs">
+                  <label className="block font-bold text-[var(--head)]">Description</label>
+                  <textarea
+                    rows={3}
+                    value={editForm.serialNumber}
+                    onChange={(e) => setEditForm({ ...editForm, serialNumber: e.target.value })}
+                    className="w-full p-3 rounded-[12px] border border-[var(--line)] text-[13.5px]"
+                  />
+                </div>
+              </section>
+            ) : (
             <section className="ion-card p-6">
               <div className="grid lg:grid-cols-[minmax(0,1fr)_190px] gap-6 items-start">
                 <div className="space-y-5">
@@ -429,6 +633,8 @@ export function AssetsPage() {
                 </div>
               </div>
             </section>
+
+            )}
 
             {/* Service Card */}
             <section className="ion-card p-6 space-y-4">

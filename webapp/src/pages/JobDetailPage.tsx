@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowDown,
@@ -30,6 +30,7 @@ import { ScheduleJobModal } from '../components/jobs/ScheduleJobModal';
 import { JobActivityPanel } from '../components/jobs/JobActivityPanel';
 import { EmailClientModal } from '../components/jobs/EmailClientModal';
 import { JobCostsTab } from '../components/jobs/JobCostsTab';
+import { JobInvoiceTab, type JobInvoiceRecord } from '../components/jobs/JobInvoiceTab';
 import { JobPurchaseOrdersTab } from '../components/jobs/JobPurchaseOrdersTab';
 import { Avatar, Button, Dropdown, Modal, StatusBadge, TypeBadge } from '../components/ui';
 import { useWorkspace } from '../context/WorkspaceContext';
@@ -45,7 +46,7 @@ import {
   STATUS_ORDER,
 } from '../lib/constants';
 
-type JobTab = 'job' | 'schedule' | 'costs' | 'pos';
+type JobTab = 'job' | 'schedule' | 'costs' | 'invoice' | 'pos';
 
 interface SiteAssetOpt {
   id: number;
@@ -108,6 +109,7 @@ function overdueLabel(job: Job): { text: string; tone: 'red' | 'ok' | 'none' } {
 export function JobDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { openTab, closeTab } = useWorkspace();
   const descRef = useRef<HTMLTextAreaElement>(null);
   const docUploadRef = useRef<HTMLInputElement>(null);
@@ -120,7 +122,11 @@ export function JobDetailPage() {
   const [historyQuery, setHistoryQuery] = useState('');
   const [stockItems, setStockItems] = useState<StockOpt[]>([]);
   const [reportsCount, setReportsCount] = useState(0);
-  const [tab, setTab] = useState<JobTab>('job');
+  const [jobInvoice, setJobInvoice] = useState<JobInvoiceRecord | null>(null);
+  const initialTab = (searchParams.get('tab') as JobTab) || 'job';
+  const [tab, setTab] = useState<JobTab>(
+    ['job', 'schedule', 'costs', 'invoice', 'pos'].includes(initialTab) ? initialTab : 'job',
+  );
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
 
@@ -229,6 +235,12 @@ export function JobDetailPage() {
       .then((res) => {
         const list = Array.isArray(res) ? res : res.items || [];
         setSiteHistory(list.filter((x) => x.siteId === j.siteId && x.id !== j.id));
+      })
+      .catch(() => {});
+    api<{ items: (JobInvoiceRecord & { job?: { id: number } | null })[] }>('/invoices')
+      .then((res) => {
+        const match = (res.items || []).find((inv) => inv.job?.id === j.id) || null;
+        setJobInvoice(match);
       })
       .catch(() => {});
   }, [id, openTab]);
@@ -498,6 +510,22 @@ export function JobDetailPage() {
       label: 'Costs',
       icon: <Receipt className="w-3.5 h-3.5" />,
       badge: formatGBP(displayValue),
+    },
+    {
+      key: 'invoice',
+      label: 'Invoice',
+      icon: <FileText className="w-3.5 h-3.5" />,
+      badge: jobInvoice
+        ? jobInvoice.status === 'DRAFT'
+          ? 'Draft'
+          : jobInvoice.status === 'OVERDUE'
+            ? 'Overdue'
+            : jobInvoice.status === 'PAID'
+              ? 'Paid'
+              : jobInvoice.status === 'CREDITED'
+                ? 'Credited'
+                : 'Sent'
+        : undefined,
     },
     {
       key: 'pos',
@@ -1624,7 +1652,33 @@ export function JobDetailPage() {
           </div>
         )}
 
-        {/* SUB-TAB 4: PURCHASE ORDERS */}
+        {/* SUB-TAB 4: INVOICE */}
+        {tab === 'invoice' && (
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
+            <JobInvoiceTab
+              job={job}
+              invoice={jobInvoice}
+              onReload={load}
+              onToast={(msg) => {
+                setSchedMsg(msg);
+                window.setTimeout(() => setSchedMsg(''), 3500);
+              }}
+            />
+            <JobActivityPanel
+              activities={job.activities || []}
+              onEmailClient={() => setEmailOpen(true)}
+              onAddNote={async (text) => {
+                await api(`/jobs/${job.id}/activities`, {
+                  method: 'POST',
+                  body: JSON.stringify({ message: text }),
+                });
+                await load();
+              }}
+            />
+          </div>
+        )}
+
+        {/* SUB-TAB 5: PURCHASE ORDERS */}
         {tab === 'pos' && (
           <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
             <JobPurchaseOrdersTab

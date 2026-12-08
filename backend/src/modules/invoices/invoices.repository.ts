@@ -20,7 +20,16 @@ export class InvoicesRepository {
       where,
       include: {
         client: { select: { id: true, name: true, paymentTermsDays: true, invoiceEmail: true } },
-        job: { select: { id: true, jobNumber: true, name: true } },
+        job: {
+          select: {
+            id: true,
+            jobNumber: true,
+            name: true,
+            type: true,
+            orderRef: true,
+            site: { select: { id: true, name: true, postcode: true } },
+          },
+        },
         lines: true,
         creditNotes: { orderBy: { createdAt: 'desc' } },
       },
