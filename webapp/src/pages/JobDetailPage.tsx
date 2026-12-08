@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { ServiceSheetModal } from '../components/jobs/ServiceSheetModal';
+import { ScheduleJobModal } from '../components/jobs/ScheduleJobModal';
 import { Avatar, Button, Modal, StatusBadge, TypeBadge } from '../components/ui';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { api, type Engineer, type Job, type JobAssetItem, type JobCostLine } from '../lib/api';
@@ -158,7 +159,10 @@ export function JobDetailPage() {
     dataUrl: string;
   } | null>(null);
 
-  // Visit booking form (inline on Job tab or Schedule tab)
+  // Schedule job popup (diary), opened from the Schedule tab like the prototype
+  const [schedOpen, setSchedOpen] = useState(false);
+  const [schedMsg, setSchedMsg] = useState('');
+  // Visit booking form (legacy inline form, kept for compatibility)
   const [quickBookOpen, setQuickBookOpen] = useState(false);
   const [vEngIds, setVEngIds] = useState<number[]>([]);
   const [vDate, setVDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -533,6 +537,11 @@ export function JobDetailPage() {
       }
     >
       <div className="space-y-4">
+        {schedMsg && (
+          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-[var(--head)] text-white text-[13px] font-semibold shadow-lg">
+            {schedMsg}
+          </div>
+        )}
         {/* Top Prototype Header Card + Sub-tabs */}
         <section className="ion-card overflow-hidden">
           <div className="p-5 pb-4 flex flex-wrap items-start justify-between gap-4">
@@ -698,7 +707,7 @@ export function JobDetailPage() {
                 <button
                   key={t.key}
                   type="button"
-                  onClick={() => setTab(t.key)}
+                  onClick={() => (t.key === 'schedule' ? setSchedOpen(true) : setTab(t.key))}
                   className={`inline-flex items-center gap-2 py-3 text-[13.5px] font-bold border-b-2 transition-colors cursor-pointer ${
                     on
                       ? 'border-[var(--limeDeep)] text-[var(--head)]'
@@ -986,7 +995,7 @@ export function JobDetailPage() {
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <button
                         type="button"
-                        onClick={() => setQuickBookOpen((v) => !v)}
+                        onClick={() => setSchedOpen(true)}
                         className="ion-btn ion-btn-sm"
                       >
                         <Calendar className="w-3.5 h-3.5 text-[var(--muted)]" />
@@ -994,7 +1003,7 @@ export function JobDetailPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setTab('schedule')}
+                        onClick={() => setSchedOpen(true)}
                         className="ion-btn ion-btn-sm"
                       >
                         <FileText className="w-3.5 h-3.5 text-[var(--muted)]" />
@@ -1010,62 +1019,6 @@ export function JobDetailPage() {
                       </button>
                     </div>
                   </div>
-
-                  {quickBookOpen && (
-                    <form onSubmit={bookVisit} className="p-3.5 rounded-[14px] bg-[var(--soft)] border border-[var(--line)] space-y-2.5">
-                      <div className="flex flex-wrap gap-1.5">
-                        {engineers.map((eng) => {
-                          const on = vEngIds.includes(eng.id);
-                          return (
-                            <button
-                              key={eng.id}
-                              type="button"
-                              onClick={() =>
-                                setVEngIds((prev) =>
-                                  on ? prev.filter((x) => x !== eng.id) : [...prev, eng.id],
-                                )
-                              }
-                              className={`px-2.5 py-1 rounded-full text-xs font-bold border cursor-pointer ${
-                                on
-                                  ? 'bg-[var(--limeSoft)] border-[var(--lime)] text-[var(--limeInk)]'
-                                  : 'bg-white border-[var(--line)] text-[var(--head)]'
-                              }`}
-                            >
-                              {eng.code} · {eng.name.split(' ')[0]}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="grid grid-cols-3 gap-2">
-                        <input
-                          type="date"
-                          value={vDate}
-                          onChange={(e) => setVDate(e.target.value)}
-                          className="h-9 px-2.5 rounded-[10px] border border-[var(--line)] bg-white text-xs font-semibold"
-                        />
-                        <input
-                          type="time"
-                          value={vStart}
-                          onChange={(e) => setVStart(e.target.value)}
-                          className="h-9 px-2.5 rounded-[10px] border border-[var(--line)] bg-white text-xs num"
-                        />
-                        <input
-                          type="time"
-                          value={vEnd}
-                          onChange={(e) => setVEnd(e.target.value)}
-                          className="h-9 px-2.5 rounded-[10px] border border-[var(--line)] bg-white text-xs num"
-                        />
-                      </div>
-                      <div className="flex justify-end gap-2">
-                        <Button type="button" size="sm" variant="secondary" onClick={() => setQuickBookOpen(false)}>
-                          Cancel
-                        </Button>
-                        <Button type="submit" size="sm" disabled={vEngIds.length === 0}>
-                          Book visit
-                        </Button>
-                      </div>
-                    </form>
-                  )}
 
                   <div className="flex items-center justify-between text-xs pt-1">
                     <span className="font-bold text-[var(--muted)]">Previous visits</span>
@@ -1468,120 +1421,6 @@ export function JobDetailPage() {
               </div>
             </aside>
           </div>
-        )}
-
-        {/* SUB-TAB 2: SCHEDULE */}
-        {tab === 'schedule' && (
-          <section className="ion-card p-6">
-            <div className="grid lg:grid-cols-[1fr_360px] gap-6">
-              <div className="space-y-3">
-                <div className="text-sm font-bold text-[var(--head)]">
-                  Booked visits ({(job.visits || []).length})
-                </div>
-                {(job.visits || []).length === 0 ? (
-                  <div className="p-8 text-center text-xs text-[var(--muted)] bg-[var(--soft)] rounded-[16px]">
-                    No visits booked yet. Book one on the right.
-                  </div>
-                ) : (
-                  (job.visits || []).map((v) => (
-                    <div
-                      key={v.id}
-                      className="p-4 rounded-[16px] border border-[var(--line)] flex items-center justify-between gap-3 flex-wrap"
-                    >
-                      <div className="flex items-center gap-3">
-                        <Avatar initials={v.engineer.code} color={v.engineer.avatarColor} />
-                        <div>
-                          <div className="text-[13.5px] font-bold text-[var(--head)]">
-                            {v.engineer.name}
-                            {v.isReturn && (
-                              <span className="ml-2 px-2 py-0.5 rounded-full bg-[#E3EEF8] text-[#24527F] text-[10.5px]">
-                                Return
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs text-[var(--muted)] num">
-                            {v.date} · {v.startTime}–{v.endTime} · Outcome: <b>{v.outcome}</b>
-                          </div>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => removeVisit(v.id)}
-                        className="p-2 rounded-full text-[var(--muted)] hover:text-[var(--redInk)] hover:bg-[var(--redSoft)] cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              <form
-                onSubmit={bookVisit}
-                className="p-5 rounded-[18px] bg-[var(--soft)] border border-[var(--line)] space-y-3 h-fit"
-              >
-                <div className="text-sm font-bold text-[var(--head)] flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-[var(--limeInk)]" /> Book visit
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {engineers.map((eng) => {
-                    const on = vEngIds.includes(eng.id);
-                    return (
-                      <button
-                        key={eng.id}
-                        type="button"
-                        onClick={() =>
-                          setVEngIds((prev) =>
-                            on ? prev.filter((x) => x !== eng.id) : [...prev, eng.id],
-                          )
-                        }
-                        className={`px-2.5 py-1 rounded-full text-xs font-bold border cursor-pointer ${
-                          on
-                            ? 'bg-[var(--limeSoft)] border-[var(--lime)] text-[var(--limeInk)]'
-                            : 'bg-white border-[var(--line)] text-[var(--head)]'
-                        }`}
-                      >
-                        {eng.code} · {eng.name.split(' ')[0]}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <input
-                    type="date"
-                    value={vDate}
-                    onChange={(e) => setVDate(e.target.value)}
-                    className="col-span-3 h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-xs font-semibold"
-                  />
-                  <input
-                    type="text"
-                    value={vStart}
-                    onChange={(e) => setVStart(e.target.value)}
-                    placeholder="09:00"
-                    className="h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-xs num"
-                  />
-                  <input
-                    type="text"
-                    value={vEnd}
-                    onChange={(e) => setVEnd(e.target.value)}
-                    placeholder="11:00"
-                    className="h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-xs num"
-                  />
-                  <label className="flex items-center gap-1.5 text-xs font-semibold px-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={vReturn}
-                      onChange={(e) => setVReturn(e.target.checked)}
-                    />
-                    Return
-                  </label>
-                </div>
-                <Button type="submit" className="w-full" disabled={vEngIds.length === 0}>
-                  Book visit
-                </Button>
-              </form>
-            </div>
-          </section>
         )}
 
         {/* SUB-TAB 3: COSTS */}
@@ -2064,6 +1903,20 @@ export function JobDetailPage() {
           </div>
         </form>
       </Modal>
+
+      {/* Schedule job popup (diary) */}
+      <ScheduleJobModal
+        open={schedOpen}
+        job={job}
+        engineers={engineers}
+        onClose={() => setSchedOpen(false)}
+        onBooked={(msg) => {
+          setSchedOpen(false);
+          setSchedMsg(msg);
+          window.setTimeout(() => setSchedMsg(''), 3500);
+          load();
+        }}
+      />
 
       {/* BS Service Sheet Modal */}
       <ServiceSheetModal
