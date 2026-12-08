@@ -249,6 +249,10 @@ export interface Job {
     total: number;
     status: string;
     deliveryType?: string;
+    raisedBy?: string;
+    notes?: string | null;
+    fromApp?: boolean;
+    createdAt?: string;
     lines?: { id: number; description: string; code?: string | null; qty: number; receivedQty: number; unitCost: number }[];
   }[];
   attachments?: {

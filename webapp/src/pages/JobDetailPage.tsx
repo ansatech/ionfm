@@ -28,6 +28,7 @@ import { ScheduleJobModal } from '../components/jobs/ScheduleJobModal';
 import { JobActivityPanel } from '../components/jobs/JobActivityPanel';
 import { EmailClientModal } from '../components/jobs/EmailClientModal';
 import { JobCostsTab } from '../components/jobs/JobCostsTab';
+import { JobPurchaseOrdersTab } from '../components/jobs/JobPurchaseOrdersTab';
 import { Avatar, Button, Modal, StatusBadge, TypeBadge } from '../components/ui';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { api, type Engineer, type Job, type JobAssetItem, type JobCostLine } from '../lib/api';
@@ -1380,49 +1381,27 @@ export function JobDetailPage() {
 
         {/* SUB-TAB 4: PURCHASE ORDERS */}
         {tab === 'pos' && (
-          <section className="ion-card p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="text-sm font-bold text-[var(--head)]">
-                Purchase orders ({(job.purchaseOrders || []).length})
-              </div>
-              <Button size="sm" onClick={() => setPoModal(true)}>
-                <Plus className="w-3.5 h-3.5" /> Raise PO
-              </Button>
-            </div>
-
-            {(job.purchaseOrders || []).length === 0 ? (
-              <div className="p-8 text-center text-xs text-[var(--muted)] bg-[var(--soft)] rounded-[16px]">
-                No purchase orders raised for this job.
-              </div>
-            ) : (
-              <table className="ion-table text-xs">
-                <thead>
-                  <tr>
-                    <th>PO #</th>
-                    <th>Supplier</th>
-                    <th>Description</th>
-                    <th>Status</th>
-                    <th className="text-right">Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(job.purchaseOrders || []).map((p) => (
-                    <tr key={p.id}>
-                      <td className="font-bold num text-[var(--head)]">{p.poNumber}</td>
-                      <td>{p.supplier}</td>
-                      <td>{p.description}</td>
-                      <td>
-                        <span className="px-2.5 py-0.5 rounded-full bg-[var(--soft)] text-[var(--head)] font-bold">
-                          {p.status}
-                        </span>
-                      </td>
-                      <td className="text-right font-bold num">{formatGBP(p.total)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </section>
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
+            <JobPurchaseOrdersTab
+              job={job}
+              onReload={load}
+              onNotify={(msg) => {
+                setSchedMsg(msg);
+                window.setTimeout(() => setSchedMsg(''), 3500);
+              }}
+            />
+            <JobActivityPanel
+              activities={job.activities || []}
+              onEmailClient={() => setEmailOpen(true)}
+              onAddNote={async (text) => {
+                await api(`/jobs/${job.id}/activities`, {
+                  method: 'POST',
+                  body: JSON.stringify({ message: text }),
+                });
+                await load();
+              }}
+            />
+          </div>
         )}
       </div>
 
