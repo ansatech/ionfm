@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { MoreHorizontal } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { JobAttentionBar, JobFiltersBar, JobStatusTabs } from '../components/jobs';
 import { SlaCell } from '../components/jobs/SlaCell';
-import { Avatar, EmptyState, TypeBadge } from '../components/ui';
+import { Avatar, EmptyState } from '../components/ui';
 import { api, type Client, type Engineer, type Job } from '../lib/api';
 import {
-  formatDateShort,
   formatGBP,
   type JobStatus,
+  type JobType,
   STATUS_META,
   STATUS_ORDER,
   TYPE_META,
@@ -19,6 +20,19 @@ interface JobsResponse {
   items: Job[];
   counts: Record<string, number>;
   attention: { overdue: number; rams: number; awaitingPo: number; unassigned: number };
+}
+
+const TYPE_PILL_STYLE: Record<JobType, string> = {
+  CALL: 'bg-[#FDE9E4] text-[#A8442E]',
+  SERVICE: 'bg-[var(--limeSoft)] text-[var(--limeInk)]',
+  PROJECT: 'bg-[#DFF1EF] text-[#1F6B66]',
+  INSTALL: 'bg-[#F0EBFA] text-[#5A4596]',
+  QUOTE: 'bg-[#FFF2DD] text-[#8A5208]',
+};
+
+function fmtSchedDate(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit' });
 }
 
 export function JobsPage() {
@@ -215,7 +229,7 @@ export function JobsPage() {
             <EmptyState message="No jobs match your current filters" />
           ) : (
             <div className="overflow-x-auto">
-              <table className="ion-table text-[13px] min-w-[1060px]">
+              <table className="ion-table text-[13px] min-w-[1040px]">
                 <thead>
                   <tr>
                     <th className="w-10">
@@ -226,25 +240,25 @@ export function JobsPage() {
                         className="rounded accent-[var(--limeDeep)] cursor-pointer"
                       />
                     </th>
+                    <th>Type</th>
                     <th className="cursor-pointer" onClick={() => toggleSort('jobNumber')}>
                       Job {sort === 'jobNumber' ? (dir === 'asc' ? '↑' : '↓') : ''}
                     </th>
                     <th className="cursor-pointer" onClick={() => toggleSort('client')}>
-                      Client &amp; site {sort === 'client' ? (dir === 'asc' ? '↑' : '↓') : ''}
+                      Client and site {sort === 'client' ? (dir === 'asc' ? '↑' : '↓') : ''}
                     </th>
                     <th>Order no.</th>
-                    <th>Work</th>
-                    <th className="cursor-pointer" onClick={() => toggleSort('targetAt')}>
-                      Priority &amp; target {sort === 'targetAt' ? (dir === 'asc' ? '↑' : '↓') : ''}
-                    </th>
-                    <th>Scheduled</th>
-                    <th>Engineers</th>
-                    <th className="cursor-pointer" onClick={() => toggleSort('status')}>
-                      Status {sort === 'status' ? (dir === 'asc' ? '↑' : '↓') : ''}
-                    </th>
                     <th className="text-right cursor-pointer" onClick={() => toggleSort('value')}>
                       Value {sort === 'value' ? (dir === 'asc' ? '↑' : '↓') : ''}
                     </th>
+                    <th className="text-center cursor-pointer" onClick={() => toggleSort('status')}>
+                      Status {sort === 'status' ? (dir === 'asc' ? '↑' : '↓') : ''}
+                    </th>
+                    <th className="text-center cursor-pointer" onClick={() => toggleSort('targetAt')}>
+                      Priority {sort === 'targetAt' ? (dir === 'asc' ? '↑' : '↓') : ''}
+                    </th>
+                    <th className="text-center">Scheduled</th>
+                    <th className="text-center">Engineer(s)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -271,25 +285,62 @@ export function JobsPage() {
                           />
                         </td>
 
-                        <td className="max-w-[230px]">
-                          <div className="flex items-center gap-1.5 mb-0.5">
-                            <TypeBadge type={j.type} />
-                            <span className="text-[11.5px] font-semibold text-[var(--muted)] truncate">
-                              {j.category}
-                            </span>
-                          </div>
-                          <div className="flex items-baseline gap-1.5 whitespace-nowrap">
-                            <b className="num text-[14px] font-extrabold text-[var(--head)]">#{j.jobNumber}</b>
-                            <span className="text-[var(--faint)]">·</span>
-                            <span className="font-semibold text-[var(--head)] truncate">{j.name}</span>
-                          </div>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <select
+                            value={j.type}
+                            onChange={(e) => patchJob(j.id, { type: e.target.value as JobType })}
+                            className={`h-6 px-2 rounded-md text-[11.5px] font-bold border-0 cursor-pointer ${
+                              TYPE_PILL_STYLE[j.type] || TYPE_PILL_STYLE.CALL
+                            }`}
+                          >
+                            <option value="CALL">Call-out</option>
+                            <option value="SERVICE">PPM</option>
+                            <option value="PROJECT">Project</option>
+                            <option value="INSTALL">Install</option>
+                          </select>
                         </td>
 
-                        <td className="max-w-[180px]">
+                        <td className="max-w-[300px]">
+                          <div className="flex items-baseline gap-2 whitespace-nowrap">
+                            <b className="num text-[13.5px] font-extrabold text-[var(--head)]">{j.jobNumber}</b>
+                            <span className="font-semibold text-[var(--head)] truncate">{j.name}</span>
+                          </div>
+                          {(j.autoLogged || j.awaitingPo || (j.ramsRequired && !j.ramsSent) || j.returnVisit || j.extraWorks) && (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {j.autoLogged && (
+                                <span className="px-2 py-0.5 rounded-[6px] bg-[var(--soft)] text-[var(--muted)] text-[10.5px] font-bold">
+                                  Auto-logged
+                                </span>
+                              )}
+                              {j.awaitingPo && (
+                                <span className="px-2 py-0.5 rounded-[6px] bg-[var(--amberSoft)] text-[var(--amberInk)] text-[10.5px] font-bold">
+                                  Awaiting PO
+                                </span>
+                              )}
+                              {j.ramsRequired && !j.ramsSent && (
+                                <span className="px-2 py-0.5 rounded-[6px] bg-[var(--redSoft)] text-[var(--redInk)] text-[10.5px] font-bold">
+                                  RAMS needed
+                                </span>
+                              )}
+                              {j.returnVisit && (
+                                <span className="px-2 py-0.5 rounded-[6px] bg-[#E3EEF8] text-[#24527F] text-[10.5px] font-bold">
+                                  Return visit
+                                </span>
+                              )}
+                              {j.extraWorks && (
+                                <span className="px-2 py-0.5 rounded-[6px] bg-[#F0EBFA] text-[#5A4596] text-[10.5px] font-bold">
+                                  Extras
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="max-w-[200px]">
                           <div className="font-bold text-[var(--head)] truncate">{j.client.name}</div>
-                          <div className="text-[12px] text-[var(--muted)] truncate">
+                          <div className="text-[11.5px] text-[var(--muted)] truncate">
                             {j.site.name}
-                            {j.site.postcode ? ` · ${j.site.postcode}` : ''}
+                            {j.site.postcode ? `, ${j.site.postcode}` : ''}
                           </div>
                         </td>
 
@@ -299,32 +350,28 @@ export function JobsPage() {
                           </span>
                         </td>
 
-                        <td className="max-w-[240px]">
-                          <div className="text-[12.5px] text-[var(--ink)] truncate">
-                            {j.description || j.name}
-                          </div>
-                          <div className="flex flex-wrap gap-1 mt-1">
-                            {j.awaitingPo && (
-                              <span className="px-2 py-0.5 rounded-[7px] bg-[var(--amberSoft)] text-[var(--amberInk)] text-[11px] font-bold">
-                                PO required
-                              </span>
-                            )}
-                            {j.ramsRequired && !j.ramsSent && (
-                              <span className="px-2 py-0.5 rounded-[7px] bg-[var(--redSoft)] text-[var(--redInk)] text-[11px] font-bold">
-                                RAMS needed
-                              </span>
-                            )}
-                            {j.returnVisit && (
-                              <span className="px-2 py-0.5 rounded-[7px] bg-[#E3EEF8] text-[#24527F] text-[11px] font-bold">
-                                Return visit
-                              </span>
-                            )}
-                            {j.extraWorks && (
-                              <span className="px-2 py-0.5 rounded-[7px] bg-[#F0EBFA] text-[#5A4596] text-[11px] font-bold">
-                                Extras
-                              </span>
-                            )}
-                          </div>
+                        <td className="text-right font-semibold text-[var(--head)] num whitespace-nowrap">
+                          {formatGBP(j.value)}
+                        </td>
+
+                        <td className="text-center" onClick={(e) => e.stopPropagation()}>
+                          <select
+                            value={j.status}
+                            onChange={(e) =>
+                              patchJob(j.id, { status: e.target.value as JobStatus, subStatus: null })
+                            }
+                            className="h-[30px] px-3 rounded-full text-[12px] font-bold border border-transparent hover:border-current cursor-pointer"
+                            style={{ background: st.bg, color: st.ink }}
+                          >
+                            {STATUS_ORDER.map((s) => (
+                              <option key={s} value={s}>
+                                {STATUS_META[s].label}
+                              </option>
+                            ))}
+                          </select>
+                          {j.subStatus && (
+                            <div className="text-[10.5px] text-[var(--muted)] mt-0.5">{j.subStatus}</div>
+                          )}
                         </td>
 
                         <td>
@@ -338,34 +385,28 @@ export function JobsPage() {
                           />
                         </td>
 
-                        <td className="whitespace-nowrap">
+                        <td className="text-center whitespace-nowrap">
                           {nextVisit ? (
                             <div>
-                              <b className="block text-[13px] text-[var(--head)]">
-                                {formatDateShort(nextVisit.date)}
+                              <b className="block text-[12.5px] text-[var(--head)] num">
+                                {fmtSchedDate(nextVisit.date)}
                               </b>
-                              <small className="text-[11.5px] text-[var(--muted)] num">
-                                {nextVisit.startTime}–{nextVisit.endTime}
-                              </small>
+                              <small className="text-[11px] text-[var(--muted)] num">{nextVisit.startTime}</small>
                             </div>
                           ) : j.scheduledAt ? (
-                            <div>
-                              <b className="block text-[13px] text-[var(--head)]">
-                                {formatDateShort(j.scheduledAt)}
-                              </b>
-                            </div>
+                            <b className="text-[12.5px] text-[var(--head)] num">
+                              {fmtSchedDate(j.scheduledAt)}
+                            </b>
                           ) : (
-                            <span className="text-[12.5px] font-semibold text-[var(--faint)]">
-                              Not scheduled
-                            </span>
+                            <span className="text-[12px] text-[var(--faint)]">—</span>
                           )}
                         </td>
 
                         <td>
-                          {bookedStaff.length === 0 ? (
-                            <span className="text-[12px] text-[var(--faint)]">Unassigned</span>
-                          ) : (
-                            <div className="flex items-center gap-2">
+                          <div className="flex items-center justify-center gap-2">
+                            {bookedStaff.length === 0 ? (
+                              <span className="text-[11.5px] text-[var(--faint)]">—</span>
+                            ) : (
                               <div className="flex -space-x-2">
                                 {bookedStaff.slice(0, 3).map((eng) => (
                                   <Avatar
@@ -377,55 +418,9 @@ export function JobsPage() {
                                   />
                                 ))}
                               </div>
-                              {bookedStaff.length === 1 && (
-                                <span className="text-[12.5px] font-semibold text-[var(--head)] whitespace-nowrap">
-                                  {bookedStaff[0].name.split(' ')[0]}
-                                </span>
-                              )}
-                              {bookedStaff.length > 3 && (
-                                <span className="text-xs font-bold text-[var(--muted)]">
-                                  +{bookedStaff.length - 3}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </td>
-
-                        <td onClick={(e) => e.stopPropagation()}>
-                          <div className="space-y-1">
-                            <select
-                              value={j.status}
-                              onChange={(e) =>
-                                patchJob(j.id, { status: e.target.value as JobStatus, subStatus: null })
-                              }
-                              className="h-[30px] px-2.5 rounded-full text-[12px] font-bold border border-transparent hover:border-current cursor-pointer"
-                              style={{ background: st.bg, color: st.ink }}
-                            >
-                              {STATUS_ORDER.map((s) => (
-                                <option key={s} value={s}>
-                                  {STATUS_META[s].label}
-                                </option>
-                              ))}
-                            </select>
-                            {st.subs && (
-                              <select
-                                value={j.subStatus || ''}
-                                onChange={(e) => patchJob(j.id, { subStatus: e.target.value || null })}
-                                className="block w-full px-2 py-0.5 rounded-lg text-[11px] border border-[var(--line2)] bg-white text-[var(--ink)]"
-                              >
-                                <option value="">—</option>
-                                {st.subs.map((sub) => (
-                                  <option key={sub} value={sub}>
-                                    {sub}
-                                  </option>
-                                ))}
-                              </select>
                             )}
+                            <MoreHorizontal className="w-4 h-4 text-[var(--muted)] shrink-0" />
                           </div>
-                        </td>
-
-                        <td className="text-right font-bold text-[var(--head)] num whitespace-nowrap">
-                          {formatGBP(j.value)}
                         </td>
                       </tr>
                     );
@@ -433,12 +428,13 @@ export function JobsPage() {
                 </tbody>
                 <tfoot className="bg-[var(--soft)] border-t border-[var(--line)]">
                   <tr>
-                    <td colSpan={9} className="px-5 py-3 text-xs font-bold text-[var(--head)]">
+                    <td colSpan={5} className="px-5 py-3 text-xs font-bold text-[var(--head)]">
                       {data.items.length} jobs shown
                     </td>
                     <td className="px-5 py-3 text-right text-xs font-extrabold text-[var(--head)] num whitespace-nowrap">
                       {formatGBP(totalValue)}
                     </td>
+                    <td colSpan={4} />
                   </tr>
                 </tfoot>
               </table>

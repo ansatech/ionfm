@@ -13,43 +13,61 @@ export function JobAttentionBar({
   const items = [
     {
       k: 'overdue',
-      label: 'Overdue',
-      sub: 'Past priority deadline',
+      label: 'Jobs overdue',
+      sub: 'Past their priority deadline and not yet complete',
       n: attention?.overdue ?? 0,
       tone: 'red',
     },
     {
       k: 'rams',
       label: 'RAMS outstanding',
-      sub: 'Needed before attend',
+      sub: 'RAMS needed before the engineer can attend',
       n: attention?.rams ?? 0,
       tone: 'amber',
     },
     {
       k: 'po',
       label: 'Awaiting PO',
-      sub: 'Order ref needed',
+      sub: 'Order ref needed before invoicing',
       n: attention?.awaitingPo ?? 0,
-      tone: 'amber',
+      tone: 'neutral',
     },
-  ];
+  ] as const;
 
   return (
-    <section className="attn">
+    <section className="flex flex-wrap items-center gap-2.5">
       {items.map((a) => {
         const on = attn === a.k;
+        const boxCls =
+          a.n === 0
+            ? 'bg-[var(--soft)] text-[var(--muted)]'
+            : a.tone === 'red'
+              ? 'bg-[var(--redSoft)] text-[var(--redInk)]'
+              : a.tone === 'amber'
+                ? 'bg-[var(--amberSoft)] text-[var(--amberInk)]'
+                : 'bg-[var(--limeSoft)] text-[var(--limeInk)]';
+
         return (
           <button
             key={a.k}
             type="button"
             onClick={() => onToggle(on ? '' : a.k)}
-            className={`att ${a.tone} ${on ? 'on' : ''}`}
+            className={`flex items-center gap-3 rounded-[16px] bg-white border px-3.5 py-2.5 text-left cursor-pointer transition-all ${
+              on
+                ? 'border-[var(--head)] ring-1 ring-[var(--head)]'
+                : 'border-[var(--line2)] hover:border-[var(--line)]'
+            }`}
           >
-            <span className="bar" />
-            <span className="n num">{a.n}</span>
-            <span className="l">
-              {a.label}
-              <small>{a.sub}</small>
+            <span
+              className={`min-w-[40px] h-9 px-2 rounded-[10px] text-[15px] font-extrabold flex items-center justify-center shrink-0 num ${boxCls}`}
+            >
+              {a.n}
+            </span>
+            <span className="leading-tight min-w-0">
+              <strong className="block text-[13px] font-bold text-[var(--head)]">{a.label}</strong>
+              <small className="block text-[11.5px] text-[var(--muted)] mt-0.5 truncate max-w-[230px]">
+                {a.sub}
+              </small>
             </span>
           </button>
         );

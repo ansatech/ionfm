@@ -3,11 +3,11 @@ import type { Client, Engineer } from '../../lib/api';
 import { SearchInput } from '../ui';
 
 const TYPE_OPTIONS = [
-  ['ALL', 'All'],
-  ['CALL', 'Call-out'],
+  ['ALL', 'All types'],
+  ['CALL', 'Call-outs'],
   ['SERVICE', 'PPM'],
-  ['PROJECT', 'Project'],
-  ['INSTALL', 'Install'],
+  ['PROJECT', 'Projects'],
+  ['INSTALL', 'Installations'],
 ];
 
 export function JobFiltersBar({
