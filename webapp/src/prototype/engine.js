@@ -163,8 +163,8 @@ const NOTIFS = [
 const NK = {wa:{i:'wa',bg:'#E3F6EA',c:'#17713E'},sla:{i:'clock',bg:'var(--amberSoft)',c:'var(--amberInk)'},mail:{i:'mail',bg:'var(--soft)',c:'var(--head)'},over:{i:'alert',bg:'var(--redSoft)',c:'var(--redInk)'},po:{i:'po',bg:'var(--limeSoft)',c:'var(--limeInk)'},done:{i:'check',bg:'var(--limeSoft)',c:'var(--limeInk)'},cert:{i:'shield',bg:'var(--amberSoft)',c:'var(--amberInk)'}};
 
 const NAV = [
- {h:null,items:[['dashboard','Dashboard','dash'],['inbox','Inbox','inbox',5],['jobs','Jobs','jobs'],['jreports','Job reports','form'],['schedule','Schedule','cal'],['quotes','Quotes','quote']]},
- {h:'Compliance',items:[['assets','Assets & PPM','asset',14],['forms','Forms','form']]},
+ {h:null,items:[['dashboard','Dashboard','dash'],['inbox','Inbox','inbox'],['jobs','Jobs','jobs'],['jreports','Job reports','form'],['schedule','Schedule','cal'],['quotes','Quotes','quote']]},
+ {h:'Compliance',items:[['assets','Assets & PPM','asset'],['forms','Forms','form']]},
  {h:'Purchasing',items:[['pos','Purchase orders','po'],['suppliers','Suppliers','sup'],['stock','Van stock','stock']]},
  {h:'Money',items:[['invoices','Invoices','inv'],['reports','Reports','dash']]},
  {h:'People',items:[['engineers','Engineers','eng'],['subs','Subcontractors','sup'],['tracker','Tracker','van'],['clients','Clients','client'],['sites','Sites','pin']]}
@@ -224,7 +224,7 @@ const ATTN = [
 function renderNav(){
   document.getElementById('nav').innerHTML = NAV.map(g=>
     (g.h?`<div class="navh">${g.h}</div>`:'')+g.items.map(([k,l,i,b])=>{
-      const badge = k==='inbox'&&window.INBOX? INBOX.filter(m=>!m.done).length : k==='quotes'? JOBS.filter(j=>isQ(j)&&j.qst==='sent').length : k==='invoices'&&window.INBOX? ivRows().filter(r=>r.st==='overdue').length : k==='jobs'? JOBS.filter(isOpen).length : k==='pos'&&window._poReady? poAll().filter(r=>poNeedsAppr(r.p)).length : k==='jreports'? (window._repReady?repQueue().filter(g=>!repSt(g).sent).length:0) : b;
+      const badge = k==='inbox'&&window.INBOX? INBOX.filter(m=>!m.done).length : k==='quotes'? JOBS.filter(j=>isQ(j)&&j.qst==='sent').length : k==='invoices'&&window.INBOX? ivRows().filter(r=>r.st==='overdue').length : k==='jobs'? JOBS.filter(isOpen).length : k==='assets'? Object.values(ASSETS).flat().filter(a=>a&&a.next&&a.next<NOW).length : k==='pos'&&window._poReady? poAll().filter(r=>poNeedsAppr(r.p)).length : k==='jreports'? (window._repReady?repQueue().filter(g=>!repSt(g).sent).length:0) : 0;
       const qctx=(S.page==='job'&&isQ(JOBS.find(x=>x.no===S.jobNo)))||(S.page==='newjob'&&NJ&&NJ.q);return `<button class="${(S.page===k&&!(k==='newjob'))||(k==='jobs'&&S.page==='job'&&!qctx)||(k==='quotes'&&qctx)?'on':''}" data-nav="${k}" data-tip="${esc(l)}${badge?` (${badge})`:''}" aria-label="${esc(l)}" ${S.page===k?'aria-current="page"':''}>${ic(i)}<span>${l}</span>${badge?`<span class="badge ${k==='inbox'?'hot':''}">${badge}</span>`:''}</button>`;
     }).join('')
   ).join('');
@@ -2257,7 +2257,7 @@ function spClashPairs(all,inRange){const out=[];const ids=new Set(inRange.map(o=
   Object.values(by).forEach(a=>{for(let i=0;i<a.length;i++)for(let k=i+1;k<a.length;k++){const x=a[i],y=a[k];if((ids.has(x.v.id)||ids.has(y.v.id))&&toMin(x.v.start)<toMin(y.v.end)&&toMin(y.v.start)<toMin(x.v.end))out.push([x,y]);}});return out;}
 function renderSched(){
   const all=spAll(),clash=spClashes(all.filter(o=>o.v.outcome!=='Completed'));
-  if(!SP.eng||!ENG[SP.eng])SP.eng='JM';
+  if(!SP.eng||!ENG[SP.eng])SP.eng=Object.keys(ENG)[0]||'';
   const wk=wkMon(SP.day),days=[0,1,2,3,4,5,6].map(i=>addD(wk,i));
   if(!['week','oneday','day','allweek'].includes(SP.view))SP.view='week';const team=SP.view==='day'||SP.view==='allweek';const isWk=SP.view==='week'||SP.view==='allweek';const range=isWk?days:[SP.day];
   const inRange=all.filter(o=>range.some(d=>d.toDateString()===o.v.date.toDateString())&&(team||o.v.eng===SP.eng));
@@ -2277,7 +2277,7 @@ function renderSched(){
       </div>
       <div class="sbr">
         <div class="sbnav2 spnav2 ${team?'team':''}">
-          <div class="spvw"><div class="spv seg"><button class="${!team?'on':''}" data-spwho="one">${team?`${ic('user')}One engineer`:`<span class="av sm ${e.sub?'subav':''}" style="background:${e.c}">${SP.eng}</span>${esc(e.name)}'s diary`}</button><button class="${team?'on':''} allb" data-spwho="all">${ic('users')}All engineers</button></div>${team?`<label class="ecv spsubs ${SP.subs?'on':''}"><input type="checkbox" data-spsubs="1" ${SP.subs?'checked':''}><span class="bx">${ic('check')}</span>Sub-contractors</label>`:''}
+          <div class="spvw"><div class="spv seg"><button class="${!team?'on':''}" data-spwho="one">${team||!e?`${ic('user')}One engineer`:`<span class="av sm ${e.sub?'subav':''}" style="background:${e.c}">${SP.eng}</span>${esc(e.name)}'s diary`}</button><button class="${team?'on':''} allb" data-spwho="all">${ic('users')}All engineers</button></div>${team?`<label class="ecv spsubs ${SP.subs?'on':''}"><input type="checkbox" data-spsubs="1" ${SP.subs?'checked':''}><span class="bx">${ic('check')}</span>Sub-contractors</label>`:''}
 </div>
           <div class="wkn"><button type="button" class="iconb" data-spnav="-1" aria-label="Previous">${ic('up').replace('M6 15l6-6 6 6','M15 6l-6 6 6 6')}</button><b>${label}</b><button type="button" class="iconb" data-spnav="1" aria-label="Next">${ic('up').replace('M6 15l6-6 6 6','M9 6l6 6-6 6')}</button></div>
           <div class="spnr">${pairs.length?`<button class="spclash" data-spclash="1">${ic('alert')}${pairs.length===1?'1 clash':pairs.length+' clashes'}</button>`:''}<div class="seg spper"><button class="${!isWk?'on':''}" data-spper="day">Day</button><button class="${isWk?'on':''}" data-spper="week">Week</button></div></div>
@@ -8145,6 +8145,34 @@ window.__ionBackendBridge = {
           if (j.name) NAMES[j.jobNumber] = j.name;
           if (schedDate) SCHED[j.jobNumber] = schedDate;
           if (assignCodes.length > 1) MULTI[j.jobNumber] = assignCodes;
+        });
+      }
+      if (Array.isArray(payload.suppliers)) {
+        Object.keys(SUPPLIERS).forEach(k => delete SUPPLIERS[k]);
+        payload.suppliers.forEach(sp => {
+          SUPPLIERS[sp.name] = {
+            acc: sp.accountNo || '',
+            email: sp.email || '',
+            phone: sp.phone || '',
+            branch: sp.branch || '',
+          };
+        });
+      }
+      if (Array.isArray(payload.stock)) {
+        Object.keys(VANS).forEach(k => delete VANS[k]);
+        const engIdToCode = {};
+        Object.entries(ENG).forEach(([code, info]) => {
+          if (info.id) engIdToCode[info.id] = code;
+        });
+        payload.stock.forEach(st => {
+          const key = (st.engineerId && engIdToCode[st.engineerId]) || 'WAREHOUSE';
+          if (!VANS[key]) VANS[key] = [];
+          VANS[key].push({
+            id: st.id,
+            d: st.name,
+            qty: st.qty || 0,
+            cost: st.unitCost || 0,
+          });
         });
       }
       if (Array.isArray(payload.assets)) {
