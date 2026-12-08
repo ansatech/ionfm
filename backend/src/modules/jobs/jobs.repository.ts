@@ -248,6 +248,19 @@ export class JobsRepository {
     return this.prisma.jobVisit.delete({ where: { id } });
   }
 
+  /** The next booked visit (earliest date and start), if any; and whether the job has visits at all. */
+  async visitScheduleInfo(jobId: number) {
+    const [next, total] = await Promise.all([
+      this.prisma.jobVisit.findFirst({
+        where: { jobId, outcome: 'Booked' },
+        orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+        select: { date: true, startTime: true },
+      }),
+      this.prisma.jobVisit.count({ where: { jobId } }),
+    ]);
+    return { next, total };
+  }
+
   listCostLines(jobId: number) {
     return this.prisma.jobCostLine.findMany({
       where: { jobId },

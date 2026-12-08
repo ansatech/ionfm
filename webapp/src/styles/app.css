@@ -35,3 +35,20 @@
   grid-template-columns: minmax(0, 1fr) 112px 62px 76px;
   cursor: default;
 }
+
+/* Job page schedule card: remove button sits at the right of a booked row; booking form spacing. */
+.bkr2.bk3 .bs4 {
+  justify-content: flex-end;
+  width: auto;
+}
+.bkl .visf,
+.njc > .visf {
+  margin: 8px 0;
+}
+.visf .ecv {
+  align-self: flex-start;
+  margin-left: 0;
+}
+.visf .pofoot .grow {
+  flex: 1;
+}

@@ -202,7 +202,7 @@ export function JobPage() {
           {tab === 'job' ? (
             <>
               <JobWorksCard draft={draft} change={change} />
-              <JobVisitsCard visits={job.visits} />
+              <JobVisitsCard job={job} />
             </>
           ) : tab === 'costs' ? (
             <JobCostsCard

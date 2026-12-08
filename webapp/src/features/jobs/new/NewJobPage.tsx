@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Avatar } from '../../../components/ui/Avatar';
 import { Dropdown } from '../../../components/ui/Dropdown';
 import { Icon } from '../../../components/ui/Icon';
 import { useToast } from '../../../components/ui/toastContext';
 import { Field } from '../form/Field';
+import { engineerOptions } from '../form/engineerOptions';
 import { ClientSiteFields } from '../form/ClientSiteFields';
 import { useCreateJob, type CreateJobBody } from '../form/formApi';
 import {
@@ -142,19 +142,6 @@ export function NewJobPage() {
     </>
   );
 
-  const active = (engineers.data ?? []).filter((e) => e.isActive);
-  const staff = active.filter((e) => !e.isSubcontractor);
-  const subs = active.filter((e) => e.isSubcontractor);
-  const engineerOptions = [
-    ...staff.map((e, i) => ({ e, group: i === 0 ? 'Engineers' : undefined })),
-    ...subs.map((e, i) => ({ e, group: i === 0 ? 'Subcontractors' : undefined })),
-  ].map(({ e, group }) => ({
-    value: String(e.id),
-    label: e.name,
-    group,
-    pre: <Avatar initials={e.code} color={e.avatarColor} size="sm" />,
-  }));
-
   return (
     <>
       <WorkspaceTabs activeNew />
@@ -287,7 +274,7 @@ export function NewJobPage() {
                   multi
                   value={form.visit.engineerIds.map(String)}
                   onChange={(ids) => set({ visit: { ...form.visit, engineerIds: ids.map(Number) } })}
-                  options={engineerOptions}
+                  options={engineerOptions(engineers.data)}
                   placeholder={engineers.isPending ? 'Loading engineers…' : 'Choose engineers'}
                   search
                   ariaLabel="Engineers"

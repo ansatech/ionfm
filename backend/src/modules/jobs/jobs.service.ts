@@ -582,14 +582,13 @@ export class JobsService {
       created.push(v);
     }
 
-    const patch: Prisma.JobUpdateInput = {
-      scheduledAt: new Date(`${dto.date}T${dto.startTime || '09:00'}:00`),
-    };
+    const patch: Prisma.JobUpdateInput = {};
     if (job.status === 'NEW' && !job.awaitingPo) {
       patch.status = 'ALLOCATED';
     }
     if (dto.isReturn) patch.returnVisit = true;
-    await this.repo.update(job.id, patch);
+    if (Object.keys(patch).length) await this.repo.update(job.id, patch);
+    await this.syncScheduledAt(job.id);
 
     await this.repo.createActivity(
       job.id,
@@ -598,6 +597,16 @@ export class JobsService {
       `Booked visit on ${dto.date} (${dto.startTime || '09:00'}–${dto.endTime || '11:00'}) for ${created.map((c) => c.engineer.name).join(', ')}`,
     );
     return created;
+  }
+
+  /**
+   * The job's "Scheduled" date follows its next booked visit. With none booked it keeps
+   * the last value (the visit that happened), unless the job has no visits at all.
+   */
+  private async syncScheduledAt(jobId: number) {
+    const { next, total } = await this.repo.visitScheduleInfo(jobId);
+    if (next) await this.repo.update(jobId, { scheduledAt: new Date(`${next.date}T${next.startTime}:00`) });
+    else if (total === 0) await this.repo.update(jobId, { scheduledAt: null });
   }
 
   async updateVisit(idOrNo: number, visitId: number, dto: UpdateVisitDto, actorName: string) {
@@ -732,6 +741,24 @@ export class JobsService {
     if (dto.engineerId) {
       await this.repo.ensureAssignment(job.id, dto.engineerId);
     }
+
+    const moved =
+      (dto.date !== undefined && dto.date !== visit.date) ||
+      (dto.startTime !== undefined && dto.startTime !== visit.startTime) ||
+      (dto.endTime !== undefined && dto.endTime !== visit.endTime);
+    const reassigned = dto.engineerId !== undefined && dto.engineerId !== visit.engineerId;
+    if (moved || reassigned) {
+      const when = `${updated.date} (${updated.startTime}–${updated.endTime})`;
+      await this.repo.createActivity(
+        job.id,
+        actorName,
+        'visit',
+        reassigned
+          ? `Visit on ${when} moved from ${visit.engineer.name} to ${updated.engineer?.name ?? 'another engineer'}`
+          : `${visit.engineer.name}'s visit moved to ${when}`,
+      );
+      await this.syncScheduledAt(job.id);
+    }
     return updated;
   }
 
@@ -746,6 +773,7 @@ export class JobsService {
       'visit',
       `Removed visit on ${visit.date} (${visit.engineer.name})`,
     );
+    await this.syncScheduledAt(job.id);
     return { ok: true };
   }
 
