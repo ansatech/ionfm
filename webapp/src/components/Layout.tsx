@@ -1,13 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  BarChart3,
   Bell,
-  Briefcase,
+  Box,
   Building2,
   Calendar,
+  ClipboardCheck,
   ExternalLink,
-  FileSpreadsheet,
   FileText,
   Inbox,
   LayoutDashboard,
@@ -15,11 +14,11 @@ import {
   MapPin,
   Menu,
   Receipt,
-  ShieldCheck,
-  ShoppingCart,
+  ReceiptText,
   Smartphone,
   Store,
   Truck,
+  User,
   UserCog,
   Users,
   X,
@@ -46,7 +45,7 @@ const RAIL_ITEMS: RailItem[] = [
     key: 'dashboard',
     label: 'Dashboard',
     path: '/',
-    icon: <LayoutDashboard className="w-[18px] h-[18px]" />,
+    icon: <LayoutDashboard className="w-[19px] h-[19px]" />,
     draft: true,
     matchPaths: ['/'],
   },
@@ -54,80 +53,80 @@ const RAIL_ITEMS: RailItem[] = [
     key: 'jobs',
     label: 'Jobs',
     path: '/jobs',
-    icon: <Briefcase className="w-[18px] h-[18px]" />,
+    icon: <ClipboardCheck className="w-[19px] h-[19px]" />,
     matchPaths: ['/jobs'],
-  },
-  {
-    key: 'schedule',
-    label: 'Schedule',
-    path: '/schedule',
-    icon: <Calendar className="w-[18px] h-[18px]" />,
-    matchPaths: ['/schedule'],
   },
   {
     key: 'quotes',
     label: 'Quotes',
     path: '/quotes',
-    icon: <FileSpreadsheet className="w-[18px] h-[18px]" />,
+    icon: <FileText className="w-[19px] h-[19px]" />,
     matchPaths: ['/quotes'],
+  },
+  {
+    key: 'schedule',
+    label: 'Schedule',
+    path: '/schedule',
+    icon: <Calendar className="w-[19px] h-[19px]" />,
+    matchPaths: ['/schedule'],
   },
   {
     key: 'assets',
     label: 'Assets & PPM',
     path: '/assets',
-    icon: <ShieldCheck className="w-[18px] h-[18px]" />,
+    icon: <Box className="w-[19px] h-[19px]" />,
     matchPaths: ['/assets'],
-  },
-  {
-    key: 'pos',
-    label: 'Purchase orders',
-    path: '/purchase-orders',
-    icon: <ShoppingCart className="w-[18px] h-[18px]" />,
-    matchPaths: ['/purchase-orders'],
   },
   {
     key: 'invoices',
     label: 'Invoices',
     path: '/invoices',
-    icon: <Receipt className="w-[18px] h-[18px]" />,
+    icon: <Receipt className="w-[19px] h-[19px]" />,
     matchPaths: ['/invoices'],
   },
   {
-    key: 'reports',
-    label: 'Reports',
-    path: '/reports',
-    icon: <BarChart3 className="w-[18px] h-[18px]" />,
-    draft: true,
-    matchPaths: ['/reports'],
+    key: 'pos',
+    label: 'Purchase orders',
+    path: '/purchase-orders',
+    icon: <ReceiptText className="w-[19px] h-[19px]" />,
+    matchPaths: ['/purchase-orders'],
   },
   {
     key: 'team',
     label: 'Team and suppliers',
-    icon: <Users className="w-[18px] h-[18px]" />,
+    icon: <User className="w-[19px] h-[19px]" />,
     isTeamFlyout: true,
     matchPaths: ['/engineers', '/subcontractors', '/suppliers', '/stock', '/users'],
-  },
-  {
-    key: 'tracker',
-    label: 'Tracker',
-    path: '/tracker',
-    icon: <Truck className="w-[18px] h-[18px]" />,
-    draft: true,
-    matchPaths: ['/tracker'],
   },
   {
     key: 'clients',
     label: 'Clients',
     path: '/clients',
-    icon: <Building2 className="w-[18px] h-[18px]" />,
+    icon: <Building2 className="w-[19px] h-[19px]" />,
     matchPaths: ['/clients'],
   },
   {
     key: 'sites',
     label: 'Sites',
     path: '/sites',
-    icon: <MapPin className="w-[18px] h-[18px]" />,
+    icon: <MapPin className="w-[19px] h-[19px]" />,
     matchPaths: ['/sites'],
+  },
+  {
+    key: 'tracker',
+    label: 'Tracker',
+    path: '/tracker',
+    icon: <Truck className="w-[19px] h-[19px]" />,
+    draft: true,
+    matchPaths: ['/tracker'],
+  },
+  {
+    key: 'reports',
+    label: 'Reports',
+    path: '/reports',
+    icon: <LayoutDashboard className="w-[19px] h-[19px]" />,
+    draft: true,
+    matchPaths: ['/reports'],
   },
 ];
 
@@ -175,6 +174,7 @@ export function Layout({
   const [notifOpen, setNotifOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [reportsCount, setReportsCount] = useState(0);
+  const [railCounts, setRailCounts] = useState<Record<string, number>>({});
   const [activities, setActivities] = useState<
     { id: number; actorName: string; kind: string; message: string; createdAt: string; job: { jobNumber: number; name: string } }[]
   >([]);
@@ -189,14 +189,29 @@ export function Layout({
 
   useEffect(() => {
     api<{
-      kpis?: { overdueCount?: number };
+      kpis?: { openCount?: number; overdueCount?: number };
       recentActivities?: { id: number; actorName: string; kind: string; message: string; createdAt: string; job: { jobNumber: number; name: string } }[];
-      rev15?: { queues?: { reportsToReview?: number } };
+      rev15?: {
+        queues?: {
+          reportsToReview?: number;
+          quotesAwaiting?: { count?: number };
+          assetsOverdue?: number;
+          invoicesOverdue?: { count?: number };
+          posToReceive?: number;
+        };
+      };
     }>('/dashboard/summary')
       .then((res) => {
         setReportsCount(res?.rev15?.queues?.reportsToReview || 0);
         setOverdueCount(res?.kpis?.overdueCount || 0);
         setActivities(res?.recentActivities || []);
+        setRailCounts({
+          jobs: res?.kpis?.openCount || 0,
+          quotes: res?.rev15?.queues?.quotesAwaiting?.count || 0,
+          assets: res?.rev15?.queues?.assetsOverdue || 0,
+          invoices: res?.rev15?.queues?.invoicesOverdue?.count || 0,
+          pos: res?.rev15?.queues?.posToReceive || 0,
+        });
       })
       .catch(() => {});
   }, [location.pathname]);
@@ -238,18 +253,19 @@ export function Layout({
           phoneOpen ? 'xl:mr-[412px]' : ''
         }`}
       >
-        {/* Floating 76px Icon-Only Left Rail (Desktop) */}
+        {/* Floating 76px Pill-Rounded Icon-Only Left Rail (Desktop) */}
         <aside
           aria-label="Main navigation"
-          className="hidden lg:flex w-[76px] shrink-0 sticky top-5 bg-white rounded-[24px] pt-5 pb-3.5 px-2.5 flex-col items-center gap-3 h-[calc(100vh-40px)] z-30"
+          className="hidden lg:flex w-[76px] shrink-0 sticky top-5 bg-white rounded-[38px] pt-6 pb-4 px-2.5 flex-col items-center gap-3 h-[calc(100vh-40px)] z-30"
         >
           <Link to="/" className="block pb-1" title="ION Group Dashboard">
-            <img src={ION_LOGO_DATA_URI} alt="ION Group" className="w-[52px] h-auto block" />
+            <img src={ION_LOGO_DATA_URI} alt="ION Group" className="w-[54px] h-auto block" />
           </Link>
 
-          <nav className="flex flex-col gap-0.5 items-center flex-1 overflow-y-auto overflow-x-visible w-full py-0.5">
+          <nav className="flex flex-col gap-1 items-center flex-1 overflow-y-auto overflow-x-visible w-full py-0.5">
             {RAIL_ITEMS.map((item) => {
               const active = isItemActive(item, location.pathname);
+              const badgeCount = railCounts[item.key] || 0;
               if (item.isTeamFlyout) {
                 return (
                   <button
@@ -262,9 +278,9 @@ export function Layout({
                     onMouseLeave={scheduleCloseFlyout}
                     onClick={() => (flyOpen ? setFlyOpen(false) : openFlyout())}
                     data-tip={flyOpen ? '' : item.label}
-                    className={`nav-rail-btn w-12 h-11 rounded-[12px] flex items-center justify-center shrink-0 border-0 transition-colors cursor-pointer ${
+                    className={`nav-rail-btn w-12 h-12 rounded-[16px] flex items-center justify-center shrink-0 border-0 transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[var(--limeSoft)] text-[var(--limeInk)]'
+                        ? 'bg-[#EEF6E2] text-[#3F6614]'
                         : 'bg-transparent text-[var(--muted)] hover:bg-[var(--soft)] hover:text-[var(--head)]'
                     }`}
                   >
@@ -278,14 +294,22 @@ export function Layout({
                   type="button"
                   onClick={() => item.path && navigate(item.path)}
                   aria-label={item.label}
-                  data-tip={item.label}
-                  className={`nav-rail-btn relative w-12 h-11 rounded-[12px] flex items-center justify-center shrink-0 border-0 transition-colors cursor-pointer ${
+                  data-tip={badgeCount > 0 ? `${item.label} (${badgeCount})` : item.label}
+                  className={`nav-rail-btn relative w-12 h-12 rounded-[16px] flex items-center justify-center shrink-0 border-0 transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[var(--limeSoft)] text-[var(--limeInk)]'
+                      ? 'bg-[#EEF6E2] text-[#3F6614]'
                       : 'bg-transparent text-[var(--muted)] hover:bg-[var(--soft)] hover:text-[var(--head)]'
                   }`}
                 >
                   {item.icon}
+                  {badgeCount > 0 && (
+                    <span
+                      className="absolute top-0.5 right-0.5 min-w-[20px] h-[18px] px-1.5 rounded-full bg-[#F5F6F3] text-[#545454] text-[10.5px] font-extrabold flex items-center justify-center num ring-2 ring-white"
+                      aria-hidden="true"
+                    >
+                      {badgeCount}
+                    </span>
+                  )}
                   {item.draft && (
                     <span
                       className="absolute top-[7px] right-[9px] w-[7px] h-[7px] rounded-full bg-[#E9A93A] ring-2 ring-white"
@@ -302,10 +326,10 @@ export function Layout({
             onClick={() => setPhoneOpen((v) => !v)}
             title="Engineer app"
             aria-label="Open the engineer app"
-            className={`w-[52px] py-2 rounded-[14px] border text-[10.5px] font-extrabold flex flex-col items-center gap-0.5 cursor-pointer transition-colors shrink-0 ${
+            className={`w-[52px] py-2.5 rounded-[14px] border border-[var(--lime)] text-[11px] font-extrabold flex flex-col items-center gap-1 cursor-pointer transition-colors shrink-0 mt-auto ${
               phoneOpen
-                ? 'bg-[var(--lime)] border-[var(--lime)] text-[#1F340A]'
-                : 'bg-[var(--limeSoft)] border-[var(--limeLine)] text-[var(--limeInk)] hover:bg-[#E2F0CE]'
+                ? 'bg-[#7DB03A] text-white'
+                : 'bg-[var(--lime)] text-white hover:bg-[#82B53A]'
             }`}
           >
             <Smartphone className="w-[18px] h-[18px]" />
