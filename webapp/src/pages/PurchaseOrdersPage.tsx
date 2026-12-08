@@ -4,7 +4,7 @@ import { Check, Download, Eye, FileText, Plus, Smartphone, X } from 'lucide-reac
 import { Layout } from '../components/Layout';
 import { AlertBanner, Avatar, Button, Dropdown, EmptyState, Modal, SearchInput } from '../components/ui';
 import { api } from '../lib/api';
-import { formatGBP, JobType, TYPE_META } from '../lib/constants';
+import { formatGBP, type JobStatus, type JobType, STATUS_META, TYPE_META } from '../lib/constants';
 import { exportToCsv } from '../lib/csv';
 
 interface PoLineRow {
@@ -1288,26 +1288,34 @@ export function PurchaseOrdersPage() {
               ? 'Raise PO, not for a job'
               : `Raise PO · Job #${jobsList.find((j) => String(j.id) === raiseJobId)?.jobNumber || ''}`
         }
+        maxWidth={raiseMode === 'job-pick' ? 'max-w-[920px]' : 'max-w-[680px]'}
         onClose={() => setRaiseModal(false)}
       >
         {raiseMode === 'job-pick' ? (
           <div className="space-y-3 text-xs">
-            <p className="m-0 -mt-1 text-[var(--muted)]">Choose the job the order is for.</p>
+            <p className="m-0 -mt-2 text-[var(--muted)]">Choose the job the order is for.</p>
             <SearchInput
               value={jobPickQ}
               onChange={setJobPickQ}
               placeholder="Search by job number, name, client, site or order number"
               className="w-full"
             />
-            <div className="max-h-[380px] overflow-y-auto border border-[var(--line2)] rounded-[14px]">
-              <table className="w-full text-left border-collapse">
+            <div className="max-h-[420px] overflow-y-auto border border-[var(--line2)] rounded-[14px]">
+              <table className="w-full text-left border-collapse table-fixed">
+                <colgroup>
+                  <col style={{ width: '15%' }} />
+                  <col style={{ width: '28%' }} />
+                  <col style={{ width: '25%' }} />
+                  <col style={{ width: '14%' }} />
+                  <col style={{ width: '18%' }} />
+                </colgroup>
                 <thead className="sticky top-0 bg-[var(--soft)] text-[var(--muted)] border-b border-[var(--line2)] text-[11px]">
                   <tr>
-                    <th className="px-3 py-2">Job</th>
-                    <th className="px-3 py-2">Job name</th>
-                    <th className="px-3 py-2">Client and site</th>
-                    <th className="px-3 py-2">Status</th>
-                    <th className="px-3 py-2">Engineer, visit</th>
+                    <th className="px-3 py-2.5">Job</th>
+                    <th className="px-3 py-2.5">Job name</th>
+                    <th className="px-3 py-2.5">Client and site</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5">Engineer, visit</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--line2)]">
@@ -1321,6 +1329,7 @@ export function PurchaseOrdersPage() {
                     })
                     .map((j) => {
                       const tm = j.type ? TYPE_META[j.type] : null;
+                      const stMeta = STATUS_META[(j.status || 'NEW') as JobStatus] || STATUS_META.NEW;
                       const firstVisit = j.visits?.[0];
                       return (
                         <tr
@@ -1344,28 +1353,37 @@ export function PurchaseOrdersPage() {
                             </div>
                           </td>
                           <td className="px-3 py-2.5">
-                            <div className="font-semibold text-[var(--head)]">{j.name}</div>
-                            <div className="text-[11px] text-[var(--muted)]">
+                            <div className="font-semibold text-[var(--head)] truncate">{j.name}</div>
+                            <div className="text-[11px] text-[var(--muted)] truncate">
                               {j.orderRef ? `Order no. ${j.orderRef}` : j.category || ''}
                             </div>
                           </td>
                           <td className="px-3 py-2.5">
-                            <div className="font-semibold text-[var(--head)]">{j.client?.name}</div>
+                            <div className="font-semibold text-[var(--head)] truncate">{j.client?.name}</div>
                             {j.site?.name && (
-                              <div className="text-[11px] text-[var(--muted)]">
+                              <div className="text-[11px] text-[var(--muted)] truncate">
                                 {[j.site.name, j.site.postcode].filter(Boolean).join(', ')}
                               </div>
                             )}
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--soft)] text-[var(--head)] text-[11px] font-semibold">
-                              {(j.status || 'NEW').replace('_', ' ')}
+                            <span
+                              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold"
+                              style={{ backgroundColor: stMeta.bg, color: stMeta.ink }}
+                            >
+                              <span
+                                className="w-1.5 h-1.5 rounded-full"
+                                style={{ backgroundColor: stMeta.color }}
+                              />
+                              {stMeta.label}
                             </span>
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap text-[var(--muted)]">
                             {firstVisit?.engineer?.name ? (
                               <div>
-                                <div className="font-medium text-[var(--head)]">{firstVisit.engineer.name}</div>
+                                <div className="font-medium text-[var(--head)] truncate">
+                                  {firstVisit.engineer.name}
+                                </div>
                                 {firstVisit.scheduledDate && (
                                   <div className="text-[11px] num">{dmyShort(firstVisit.scheduledDate)}</div>
                                 )}
