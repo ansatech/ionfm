@@ -8053,257 +8053,42 @@ window.__ionBackendBridge = {
     __backendLogout = onLogout || null;
     try { render(); } catch (e) {}
   },
-  hydrate(payload) {
-    if (!payload) return;
+  hydrate(mapped) {
+    if (!mapped) return;
     __backendHydrated = true;
     try {
-      const siteById = {};
-      (payload.sites || []).forEach(s => {
-        const label = s.postcode ? `${s.name}, ${s.postcode}` : s.name;
-        siteById[s.id] = { ...s, label };
+      const clearObj = obj => { if (obj && typeof obj === 'object') Object.keys(obj).forEach(k => delete obj[k]); };
+      [CLIENTS, CLIENT_INFO, CONTACTS, SITE_CONTACTS, ENG, SUPPLIERS, VANS, NAMES, SCHED, MULTI, ASSETS, JX].forEach(clearObj);
+      if (typeof RX === 'object' && RX) Object.keys(RX).forEach(t => clearObj(RX[t]));
+      [JOBS, NOTIFS, INBOX, GENPO, ABSL].forEach(arr => { if (Array.isArray(arr)) arr.length = 0; });
+
+      Object.assign(CLIENTS, mapped.clients || {});
+      Object.assign(ENG, mapped.engineers || {});
+      Object.assign(SUPPLIERS, mapped.suppliers || {});
+      Object.assign(VANS, mapped.vans || {});
+      Object.assign(ASSETS, mapped.assets || {});
+      Object.assign(NAMES, mapped.names || {});
+      Object.assign(SCHED, mapped.sched || {});
+      Object.assign(MULTI, mapped.multi || {});
+
+      (mapped.jobs || []).forEach(j => JOBS.push(j));
+      (mapped.generalPos || []).forEach(po => GENPO.push(po));
+      (mapped.jobPos || []).forEach(({ jobId, po }) => {
+        const jobMatch = JOBS.find(j => j.id === jobId);
+        if (jobMatch) jx(jobMatch).pos.push(po);
       });
-      if (Array.isArray(payload.clients)) {
-        Object.keys(CLIENTS).forEach(k => delete CLIENTS[k]);
-        Object.keys(CLIENT_INFO).forEach(k => delete CLIENT_INFO[k]);
-        Object.keys(CONTACTS).forEach(k => delete CONTACTS[k]);
-        Object.keys(SITE_CONTACTS).forEach(k => delete SITE_CONTACTS[k]);
-        const clientById = {};
-        payload.clients.forEach(c => {
-          clientById[c.id] = c.name;
-          CLIENTS[c.name] = [];
-        });
-        (payload.sites || []).forEach(s => {
-          const cn = clientById[s.clientId];
-          if (cn) {
-            const label = s.postcode ? `${s.name}, ${s.postcode}` : s.name;
-            if (!CLIENTS[cn].includes(label)) CLIENTS[cn].push(label);
-          }
-        });
-      }
-      if (Array.isArray(payload.engineers)) {
-        Object.keys(ENG).forEach(k => delete ENG[k]);
-        payload.engineers.forEach(e => {
-          const key = e.code || ('E' + e.id);
-          ENG[key] = {
-            id: e.id,
-            name: e.name,
-            c: e.avatarColor || '#4E7A1C',
-            sub: !!e.isSubcontractor,
-          };
-        });
-      }
-      if (Array.isArray(payload.jobs)) {
-        const engIdToCode = {};
-        Object.entries(ENG).forEach(([code, info]) => {
-          if (info.id) engIdToCode[info.id] = code;
-        });
-        JOBS.length = 0;
-        NOTIFS.length = 0;
-        if (Array.isArray(INBOX)) INBOX.length = 0;
-        if (Array.isArray(GENPO)) GENPO.length = 0;
-        if (Array.isArray(ABSL)) ABSL.length = 0;
-        if (typeof RX === 'object' && RX) {
-          Object.keys(RX).forEach(t => {
-            if (RX[t]) Object.keys(RX[t]).forEach(k => delete RX[t][k]);
-          });
-        }
-        Object.keys(SUPPLIERS).forEach(k => delete SUPPLIERS[k]);
-        Object.keys(VANS).forEach(k => delete VANS[k]);
-        Object.keys(NAMES).forEach(k => delete NAMES[k]);
-        Object.keys(SCHED).forEach(k => delete SCHED[k]);
-        Object.keys(MULTI).forEach(k => delete MULTI[k]);
-        if (typeof JX === 'object' && JX) Object.keys(JX).forEach(k => delete JX[k]);
-        payload.jobs.forEach(j => {
-          const siteLabel = j.site
-            ? (j.site.postcode ? `${j.site.name}, ${j.site.postcode}` : j.site.name)
-            : (siteById[j.siteId]?.label || 'Main site');
-          const assignCodes = (j.assignments || [])
-            .map(a => a.engineer?.code || engIdToCode[a.engineerId])
-            .filter(Boolean);
-          const schedDate = j.scheduledAt ? new Date(j.scheduledAt) : null;
-          const jobObj = {
-            id: j.id,
-            no: j.jobNumber,
-            cl: j.client?.name || 'Unknown',
-            site: siteLabel,
-            ref: j.orderRef || '',
-            type: (j.type || 'CALL').toLowerCase(),
-            name: j.name || undefined,
-            cat: j.category || 'Fire alarm',
-            d: j.description || j.name || '',
-            pri: Math.min(7, Math.max(1, Number(j.priority) || 3)),
-            cpri: j.clientPriority || null,
-            c: j.createdAt ? new Date(j.createdAt) : new Date(),
-            t: j.targetAt ? new Date(j.targetAt) : new Date(Date.now() + 86400000),
-            st: (j.status || 'NEW').toLowerCase(),
-            sub: j.subStatus || null,
-            val: Number(j.value) || 0,
-            eng: assignCodes[0] || null,
-            engs: assignCodes,
-            sched: schedDate,
-            done: j.completedAt ? new Date(j.completedAt) : undefined,
-            awaitPO: !!j.awaitingPo,
-            rams: !!j.ramsRequired,
-            ramsDone: !!j.ramsSent,
-            wa: !!j.whatsappGroup,
-            po: j.poNumber || undefined,
-            inv: j.invoiceNumber || undefined,
-          };
-          JOBS.push(jobObj);
-          if (j.name) NAMES[j.jobNumber] = j.name;
-          if (schedDate) SCHED[j.jobNumber] = schedDate;
-          if (assignCodes.length > 1) MULTI[j.jobNumber] = assignCodes;
-        });
-      }
-      if (Array.isArray(payload.suppliers)) {
-        Object.keys(SUPPLIERS).forEach(k => delete SUPPLIERS[k]);
-        payload.suppliers.forEach(sp => {
-          SUPPLIERS[sp.name] = {
-            acc: sp.accountNo || '',
-            email: sp.email || '',
-            phone: sp.phone || '',
-            branch: sp.branch || '',
-          };
-        });
-      }
-      if (Array.isArray(payload.stock)) {
-        Object.keys(VANS).forEach(k => delete VANS[k]);
-        const engIdToCode = {};
-        Object.entries(ENG).forEach(([code, info]) => {
-          if (info.id) engIdToCode[info.id] = code;
-        });
-        payload.stock.forEach(st => {
-          const key = (st.engineerId && engIdToCode[st.engineerId]) || 'WAREHOUSE';
-          if (!VANS[key]) VANS[key] = [];
-          VANS[key].push({
-            id: st.id,
-            d: st.name,
-            qty: st.qty || 0,
-            cost: st.unitCost || 0,
-          });
-        });
-      }
-      if (Array.isArray(payload.purchaseOrders)) {
-        payload.purchaseOrders.forEach(po => {
-          const item = {
-            no: po.poNumber || `PO-${po.id}`,
-            sup: po.supplier || '',
-            type: po.deliveryType || 'Collection',
-            status: po.status || 'Raised',
-            by: po.raisedBy || 'Office',
-            d: po.createdAt ? new Date(po.createdAt) : new Date(),
-            notes: po.notes || '',
-            items: (po.lines || []).map(l => ({ d: l.description, code: l.code || '', qty: l.qty || 1, cost: l.unitCost || 0 })),
-          };
-          const jobMatch = po.jobId && JOBS.find(j => j.id === po.jobId);
-          if (jobMatch) {
-            jx(jobMatch).pos.push(item);
-          } else {
-            item.gen = 'General';
-            GENPO.push(item);
-          }
-        });
-      }
-      if (Array.isArray(payload.assets)) {
-        Object.keys(ASSETS).forEach(k => delete ASSETS[k]);
-        payload.assets.forEach(a => {
-          const siteLabel = siteById[a.siteId]?.label || 'Main site';
-          if (!ASSETS[siteLabel]) ASSETS[siteLabel] = [];
-          ASSETS[siteLabel].push({
-            id: String(a.id),
-            no: a.assetTag || `AST-${a.id}`,
-            name: a.name,
-            type: a.category || 'Fire alarm',
-            site: siteLabel,
-            loc: a.location || '',
-            make: a.manufacturer || '',
-            model: a.model || '',
-            serial: a.serialNumber || '',
-            freq: a.ppmIntervalDays ? `${a.ppmIntervalDays}d` : '12-month',
-            last: a.lastServiceAt ? new Date(a.lastServiceAt) : null,
-            next: a.nextServiceDueAt ? new Date(a.nextServiceDueAt) : new Date(Date.now() + 30 * 86400000),
-          });
-        });
-      }
-      if (Array.isArray(payload.quotes)) {
-        payload.quotes.forEach(q => {
-          const siteLabel = q.site ? (q.site.postcode ? `${q.site.name}, ${q.site.postcode}` : q.site.name) : (siteById[q.siteId]?.label || 'Main site');
-          JOBS.push({
-            id: q.id,
-            no: q.quoteNumber || q.id,
-            cl: q.client?.name || 'Unknown',
-            site: siteLabel,
-            ref: q.reference || '',
-            type: 'quote',
-            name: q.title || q.description || 'Quote',
-            cat: q.category || 'Fire alarm',
-            d: q.description || q.title || '',
-            pri: 4,
-            c: q.createdAt ? new Date(q.createdAt) : new Date(),
-            t: q.validUntil ? new Date(q.validUntil) : new Date(Date.now() + 14 * 86400000),
-            st: (q.status || 'draft').toLowerCase(),
-            qst: (q.status || 'draft').toLowerCase(),
-            val: Number(q.total || q.subtotal) || 0,
-            eng: null,
-            engs: [],
-          });
-        });
-      }
-      if (Array.isArray(payload.visits)) {
-        const engIdToCode = {};
-        Object.entries(ENG).forEach(([code, info]) => {
-          if (info.id) engIdToCode[info.id] = code;
-        });
-        payload.visits.forEach(v => {
-          const jobMatch = JOBS.find(j => j.id === v.jobId);
-          if (!jobMatch) return;
-          const x = jx(jobMatch);
-          x.visits.push({
-            id: String(v.id),
-            eng: engIdToCode[v.engineerId] || '',
-            date: v.date ? new Date(v.date + 'T12:00:00') : new Date(),
-            start: v.startTime || '09:00',
-            end: v.endTime || '11:00',
-            outcome: v.outcome || 'Booked',
-            ret: !!v.isReturn,
-            trav: v.travelStartedAt || null,
-            arr: v.arrivedAt || null,
-            left: v.leftAt || null,
-            note: v.workCarriedOut || '',
-            enote: v.officeOnlyNote || '',
-          });
-        });
-      }
-      if (Array.isArray(payload.invoices)) {
-        payload.invoices.forEach(iv => {
-          const jobMatch = iv.jobId && JOBS.find(j => j.id === iv.jobId);
-          if (jobMatch) {
-            const x = jx(jobMatch);
-            x.inv = {
-              no: iv.invoiceNumber || `ION-${iv.id}`,
-              status: iv.status || 'Draft',
-              sent: iv.issuedAt ? new Date(iv.issuedAt) : null,
-              due: iv.dueAt ? new Date(iv.dueAt) : null,
-              po: iv.poNumber || '',
-              total: Number(iv.totalAmount) || 0,
-            };
-          }
-        });
-      }
-      if (Array.isArray(payload.inbox) && Array.isArray(INBOX)) {
-        payload.inbox.forEach(m => {
-          INBOX.push({
-            id: m.id,
-            from: m.fromEmail || m.fromName || 'Inbox',
-            sub: m.subject || '(No subject)',
-            body: m.snippet || m.bodyText || '',
-            d: m.receivedAt ? new Date(m.receivedAt) : new Date(),
-            done: m.status === 'PROCESSED' || m.status === 'ARCHIVED',
-          });
-        });
-      }
-      window.__backendForms = Array.isArray(payload.forms) ? payload.forms : [];
-      window.__backendPings = Array.isArray(payload.pings) ? payload.pings : [];
+      (mapped.visits || []).forEach(({ jobId, visit }) => {
+        const jobMatch = JOBS.find(j => j.id === jobId);
+        if (jobMatch) jx(jobMatch).visits.push(visit);
+      });
+      (mapped.invoices || []).forEach(({ jobId, inv }) => {
+        const jobMatch = JOBS.find(j => j.id === jobId);
+        if (jobMatch) jx(jobMatch).inv = inv;
+      });
+      (mapped.inbox || []).forEach(m => { if (Array.isArray(INBOX)) INBOX.push(m); });
+
+      window.__backendForms = mapped.forms || [];
+      window.__backendPings = mapped.pings || [];
       JOBS.forEach(j => jx(j));
       render();
       toast(`Synced ${JOBS.length} jobs from IonFM API`);

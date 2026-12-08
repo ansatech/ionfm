@@ -1,24 +1,27 @@
-import { fetchBootstrapData, type AuthUser } from '../api/client';
-import {
-  hydrateFromBackend,
-  initWorkspaceApp,
-  setBackendSession,
-} from '../engine/workspaceEngine';
+import { fetchBootstrapData } from '../api/records.api';
+import { mapBackendPayload } from './backendMapper';
+import type { AuthUser } from '../types';
 
-/** Initializes the UI engine, binds the session, and hydrates from the IonFM API. */
+/** Dynamically loads the workspace engine chunk, binds the session, and hydrates from the IonFM API. */
 export function startAndHydrateApp(
   user: AuthUser,
   onLogout: () => void,
 ): () => void {
   let cancelled = false;
-  initWorkspaceApp();
-  setBackendSession(user, onLogout);
 
-  fetchBootstrapData().then((payload) => {
-    if (!cancelled) {
-      hydrateFromBackend(payload);
-    }
-  });
+  void (async () => {
+    const engine = await import('../engine/workspaceEngine');
+    if (cancelled) return;
+
+    engine.initWorkspaceApp();
+    engine.setBackendSession(user, onLogout);
+
+    const payload = await fetchBootstrapData();
+    if (cancelled) return;
+
+    const mapped = mapBackendPayload(payload);
+    engine.hydrateFromBackend(mapped);
+  })();
 
   return () => {
     cancelled = true;
