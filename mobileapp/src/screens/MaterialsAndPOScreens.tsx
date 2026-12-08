@@ -10,15 +10,23 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { COLORS } from '../theme';
-import { MaterialLine, PurchaseOrder, PurchaseOrderItem, VanItem } from '../types';
-import { CATALOGUE, SUPPLIERS } from '../data/prototypeData';
+import {
+  MaterialLine,
+  PurchaseOrder,
+  PurchaseOrderItem,
+  Supplier,
+  VanItem,
+} from '../types';
 import { SubScreenHeader } from '../components/Common';
 
 export const MaterialsScreen: React.FC<{
   vanItems: VanItem[];
   engineerName: string;
   onBack: () => void;
-  onSave: (lines: Omit<MaterialLine, 'id'>[], vanDeductions: Record<string, number>) => void;
+  onSave: (
+    lines: Omit<MaterialLine, 'id'>[],
+    vanDeductions: Record<string, number>,
+  ) => void;
 }> = ({ vanItems, engineerName, onBack, onSave }) => {
   const [tab, setTab] = useState<'van' | 'other'>('van');
   const [qtys, setQtys] = useState<Record<string, number>>({});
@@ -100,44 +108,48 @@ export const MaterialsScreen: React.FC<{
 
         {tab === 'van' ? (
           <View style={styles.card}>
-            {vanItems
-              .filter((v) => v.qty > 0)
-              .map((v) => {
-                const count = qtys[v.id] || 0;
-                return (
-                  <View key={v.id} style={styles.vanRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.itemTitle}>{v.desc}</Text>
-                      <Text style={styles.mutedText}>{v.qty} on the van</Text>
+            {vanItems.filter((v) => v.qty > 0).length === 0 ? (
+              <Text style={styles.mutedText}>No van stock available.</Text>
+            ) : (
+              vanItems
+                .filter((v) => v.qty > 0)
+                .map((v) => {
+                  const count = qtys[v.id] || 0;
+                  return (
+                    <View key={v.id} style={styles.vanRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.itemTitle}>{v.desc}</Text>
+                        <Text style={styles.mutedText}>{v.qty} on the van</Text>
+                      </View>
+                      <View style={styles.stepper}>
+                        <TouchableOpacity
+                          style={styles.stepBtn}
+                          onPress={() =>
+                            setQtys((prev) => ({
+                              ...prev,
+                              [v.id]: Math.max(0, (prev[v.id] || 0) - 1),
+                            }))
+                          }
+                        >
+                          <Text style={styles.stepBtnText}>−</Text>
+                        </TouchableOpacity>
+                        <Text style={styles.stepVal}>{count}</Text>
+                        <TouchableOpacity
+                          style={styles.stepBtn}
+                          onPress={() =>
+                            setQtys((prev) => ({
+                              ...prev,
+                              [v.id]: Math.min(v.qty, (prev[v.id] || 0) + 1),
+                            }))
+                          }
+                        >
+                          <Text style={styles.stepBtnText}>+</Text>
+                        </TouchableOpacity>
+                      </View>
                     </View>
-                    <View style={styles.stepper}>
-                      <TouchableOpacity
-                        style={styles.stepBtn}
-                        onPress={() =>
-                          setQtys((prev) => ({
-                            ...prev,
-                            [v.id]: Math.max(0, (prev[v.id] || 0) - 1),
-                          }))
-                        }
-                      >
-                        <Text style={styles.stepBtnText}>−</Text>
-                      </TouchableOpacity>
-                      <Text style={styles.stepVal}>{count}</Text>
-                      <TouchableOpacity
-                        style={styles.stepBtn}
-                        onPress={() =>
-                          setQtys((prev) => ({
-                            ...prev,
-                            [v.id]: Math.min(v.qty, (prev[v.id] || 0) + 1),
-                          }))
-                        }
-                      >
-                        <Text style={styles.stepBtnText}>+</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                );
-              })}
+                  );
+                })
+            )}
           </View>
         ) : (
           <View style={styles.card}>
@@ -194,33 +206,26 @@ export const MaterialsScreen: React.FC<{
 export const RaisePOScreen: React.FC<{
   jobNo: number;
   engineerName: string;
+  suppliers: Supplier[];
   onBack: () => void;
   onSave: (po: PurchaseOrder) => void;
-}> = ({ jobNo, engineerName, onBack, onSave }) => {
+}> = ({ jobNo, engineerName, suppliers, onBack, onSave }) => {
   const [supplier, setSupplier] = useState('');
   const [poType, setPoType] = useState<'Collection' | 'Delivery'>('Collection');
   const [items, setItems] = useState<PurchaseOrderItem[]>([]);
-  const [query, setQuery] = useState('');
   const [notes, setNotes] = useState('');
   const [showSupModal, setShowSupModal] = useState(false);
   const [err, setErr] = useState(false);
 
-  const filteredCat = CATALOGUE.filter(
-    (c) =>
-      (!supplier || c.sup === supplier || !c.sup) &&
-      (!query.trim() ||
-        c.desc.toLowerCase().includes(query.trim().toLowerCase())),
-  );
-
   const handleSave = () => {
     const validItems = items.filter((i) => i.desc.trim() && i.qty > 0);
-    if (!supplier || validItems.length === 0) {
+    if (!supplier.trim() || validItems.length === 0) {
       setErr(true);
       return;
     }
     onSave({
-      no: 'PO-' + Math.floor(3000 + Math.random() * 6000),
-      supplier,
+      no: 'PO-' + Math.floor(10000 + Math.random() * 89999),
+      supplier: supplier.trim(),
       type: poType,
       items: validItems,
       notes: notes.trim(),
@@ -246,19 +251,29 @@ export const RaisePOScreen: React.FC<{
           onClose={onBack}
         />
 
-        <View style={[styles.card, err && !supplier && styles.errBorder]}>
+        <View style={[styles.card, err && !supplier.trim() && styles.errBorder]}>
           <Text style={styles.secTitle}>
             Supplier <Text style={{ color: COLORS.red }}>*</Text>
           </Text>
-          <TouchableOpacity
-            style={styles.selectBtn}
-            onPress={() => setShowSupModal(true)}
-          >
-            <Text style={supplier ? styles.itemTitle : styles.mutedText}>
-              {supplier || 'Choose a supplier'}
-            </Text>
-            <Feather name="chevron-down" size={16} color={COLORS.muted} />
-          </TouchableOpacity>
+          {suppliers.length > 0 ? (
+            <TouchableOpacity
+              style={styles.selectBtn}
+              onPress={() => setShowSupModal(true)}
+            >
+              <Text style={supplier ? styles.itemTitle : styles.mutedText}>
+                {supplier || 'Choose a supplier'}
+              </Text>
+              <Feather name="chevron-down" size={16} color={COLORS.muted} />
+            </TouchableOpacity>
+          ) : (
+            <TextInput
+              style={styles.input}
+              value={supplier}
+              onChangeText={setSupplier}
+              placeholder="Enter supplier name"
+              placeholderTextColor={COLORS.faint}
+            />
+          )}
           <View style={styles.segRow}>
             {(['Collection', 'Delivery'] as const).map((t) => (
               <TouchableOpacity
@@ -300,9 +315,7 @@ export const RaisePOScreen: React.FC<{
                   placeholderTextColor={COLORS.faint}
                 />
                 <TouchableOpacity
-                  onPress={() =>
-                    setItems(items.filter((_, i) => i !== idx))
-                  }
+                  onPress={() => setItems(items.filter((_, i) => i !== idx))}
                 >
                   <Feather name="x" size={18} color={COLORS.muted} />
                 </TouchableOpacity>
@@ -334,37 +347,6 @@ export const RaisePOScreen: React.FC<{
             </View>
           ))}
 
-          {supplier ? (
-            <>
-              <TextInput
-                style={styles.input}
-                value={query}
-                onChangeText={setQuery}
-                placeholder="Search catalogue"
-                placeholderTextColor={COLORS.faint}
-              />
-              {filteredCat.map((c) => (
-                <TouchableOpacity
-                  key={c.code}
-                  style={styles.catRow}
-                  onPress={() =>
-                    setItems((prev) => [
-                      ...prev,
-                      { desc: c.desc, qty: 1, cost: c.cost },
-                    ])
-                  }
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.itemTitle}>{c.desc}</Text>
-                    <Text style={styles.mutedText}>{c.code}</Text>
-                  </View>
-                  <Text style={styles.itemTitle}>£{c.cost.toFixed(2)}</Text>
-                  <Feather name="plus" size={16} color={COLORS.limeInk} />
-                </TouchableOpacity>
-              ))}
-            </>
-          ) : null}
-
           <TouchableOpacity
             style={styles.smallBtn}
             onPress={() =>
@@ -372,7 +354,7 @@ export const RaisePOScreen: React.FC<{
             }
           >
             <Feather name="plus" size={14} color={COLORS.head} />
-            <Text style={styles.smallBtnText}>Add an item manually</Text>
+            <Text style={styles.smallBtnText}>Add an item</Text>
           </TouchableOpacity>
         </View>
 
@@ -408,7 +390,7 @@ export const RaisePOScreen: React.FC<{
         >
           <View style={styles.sheet}>
             <Text style={styles.sheetTitle}>Choose supplier</Text>
-            {SUPPLIERS.map((s) => (
+            {suppliers.map((s) => (
               <TouchableOpacity
                 key={s.name}
                 style={styles.sheetOpt}
@@ -419,7 +401,9 @@ export const RaisePOScreen: React.FC<{
               >
                 <View style={{ flex: 1 }}>
                   <Text style={styles.itemTitle}>{s.name}</Text>
-                  <Text style={styles.mutedText}>{s.branch}</Text>
+                  {s.branch ? (
+                    <Text style={styles.mutedText}>{s.branch}</Text>
+                  ) : null}
                 </View>
                 {supplier === s.name ? (
                   <Feather name="check" size={16} color={COLORS.limeInk} />
@@ -508,14 +492,6 @@ const styles = StyleSheet.create({
   poItemBox: {
     gap: 8,
     paddingBottom: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.line2,
-  },
-  catRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.line2,
   },

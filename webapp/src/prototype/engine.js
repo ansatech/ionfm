@@ -8061,8 +8061,11 @@ window.__ionBackendBridge = {
         const label = s.postcode ? `${s.name}, ${s.postcode}` : s.name;
         siteById[s.id] = { ...s, label };
       });
-      if (Array.isArray(payload.clients) && payload.clients.length) {
+      if (Array.isArray(payload.clients)) {
         Object.keys(CLIENTS).forEach(k => delete CLIENTS[k]);
+        Object.keys(CLIENT_INFO).forEach(k => delete CLIENT_INFO[k]);
+        Object.keys(CONTACTS).forEach(k => delete CONTACTS[k]);
+        Object.keys(SITE_CONTACTS).forEach(k => delete SITE_CONTACTS[k]);
         const clientById = {};
         payload.clients.forEach(c => {
           clientById[c.id] = c.name;
@@ -8076,7 +8079,7 @@ window.__ionBackendBridge = {
           }
         });
       }
-      if (Array.isArray(payload.engineers) && payload.engineers.length) {
+      if (Array.isArray(payload.engineers)) {
         Object.keys(ENG).forEach(k => delete ENG[k]);
         payload.engineers.forEach(e => {
           const key = e.code || ('E' + e.id);
@@ -8088,15 +8091,20 @@ window.__ionBackendBridge = {
           };
         });
       }
-      if (Array.isArray(payload.jobs) && payload.jobs.length) {
+      if (Array.isArray(payload.jobs)) {
         const engIdToCode = {};
         Object.entries(ENG).forEach(([code, info]) => {
           if (info.id) engIdToCode[info.id] = code;
         });
         JOBS.length = 0;
+        NOTIFS.length = 0;
+        if (Array.isArray(INBOX)) INBOX.length = 0;
+        Object.keys(SUPPLIERS).forEach(k => delete SUPPLIERS[k]);
+        Object.keys(VANS).forEach(k => delete VANS[k]);
         Object.keys(NAMES).forEach(k => delete NAMES[k]);
         Object.keys(SCHED).forEach(k => delete SCHED[k]);
         Object.keys(MULTI).forEach(k => delete MULTI[k]);
+        if (typeof JX === 'object' && JX) Object.keys(JX).forEach(k => delete JX[k]);
         payload.jobs.forEach(j => {
           const siteLabel = j.site
             ? (j.site.postcode ? `${j.site.name}, ${j.site.postcode}` : j.site.name)
@@ -8139,7 +8147,7 @@ window.__ionBackendBridge = {
           if (assignCodes.length > 1) MULTI[j.jobNumber] = assignCodes;
         });
       }
-      if (Array.isArray(payload.assets) && payload.assets.length) {
+      if (Array.isArray(payload.assets)) {
         Object.keys(ASSETS).forEach(k => delete ASSETS[k]);
         payload.assets.forEach(a => {
           const siteLabel = siteById[a.siteId]?.label || 'Main site';

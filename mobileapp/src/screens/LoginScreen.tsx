@@ -13,8 +13,7 @@ import { mobileApi } from '../api/mobileApi';
 
 export const LoginScreen: React.FC<{
   onSuccess: () => void;
-  onDemoMode: () => void;
-}> = ({ onSuccess, onDemoMode }) => {
+}> = ({ onSuccess }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -45,7 +44,7 @@ export const LoginScreen: React.FC<{
           <Text style={styles.brand}>ION Engineer</Text>
         </View>
         <Text style={styles.subtitle}>
-          Sign in with your IonFM account to sync your schedule, visits, and
+          Sign in with your IonFM account to view your schedule, visits, and
           certificates.
         </Text>
 
@@ -63,7 +62,7 @@ export const LoginScreen: React.FC<{
           onChangeText={setEmail}
           autoCapitalize="none"
           keyboardType="email-address"
-          placeholder="engineer@ionfm.uk"
+          placeholder="user@ionfm.uk"
           placeholderTextColor={COLORS.faint}
         />
 
@@ -87,16 +86,6 @@ export const LoginScreen: React.FC<{
           ) : (
             <Text style={styles.primaryBtnText}>Sign in</Text>
           )}
-        </TouchableOpacity>
-
-        <View style={styles.dividerRow}>
-          <View style={styles.divider} />
-          <Text style={styles.dividerText}>or</Text>
-          <View style={styles.divider} />
-        </View>
-
-        <TouchableOpacity style={styles.demoBtn} onPress={onDemoMode}>
-          <Text style={styles.demoBtnText}>Continue in Offline Demo Mode</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -155,21 +144,4 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   primaryBtnText: { fontSize: 15, fontWeight: '800', color: '#21360A' },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginVertical: 4,
-  },
-  divider: { flex: 1, height: 1, backgroundColor: COLORS.line },
-  dividerText: { fontSize: 12, color: COLORS.muted },
-  demoBtn: {
-    backgroundColor: COLORS.soft,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    paddingVertical: 11,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  demoBtnText: { fontSize: 13.5, fontWeight: '700', color: COLORS.head },
 });

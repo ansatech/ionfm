@@ -128,20 +128,27 @@ export function App() {
             <span>App</span>
           </button>
           <div className="today">
-            <small>Today, Monday 2 November</small>
+            <small>
+              Today,{' '}
+              {new Date().toLocaleDateString('en-GB', {
+                weekday: 'long',
+                day: 'numeric',
+                month: 'long',
+              })}
+            </small>
             <div>
               <span>Visits booked</span>
               <b className="num" id="tdVisits">
-                9
+                0
               </b>
             </div>
             <div>
               <span>Engineers out</span>
-              <b className="num">5 of 5</b>
+              <b className="num">0 of 0</b>
             </div>
             <div>
               <span>Due for service this week</span>
-              <b className="num">14</b>
+              <b className="num">0</b>
             </div>
           </div>
         </aside>

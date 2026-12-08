@@ -10,20 +10,24 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { COLORS } from '../theme';
 import { Engineer, VanItem } from '../types';
-import {
-  CLIENT_DOCS,
-  ENGINEERS,
-  STAFF_EQUIPMENT,
-  STAFF_LICENCES,
-} from '../data/prototypeData';
 import { SubScreenHeader } from '../components/Common';
 
-export const ClientsScreen: React.FC = () => {
-  const [selectedClient, setSelectedClient] = useState<string | null>(null);
+export interface LiveClientRow {
+  id: number;
+  name: string;
+  docs: { id: number; name: string; date: string }[];
+}
+
+export const ClientsScreen: React.FC<{
+  clients: LiveClientRow[];
+}> = ({ clients }) => {
+  const [selectedClient, setSelectedClient] = useState<LiveClientRow | null>(
+    null,
+  );
   const [query, setQuery] = useState('');
 
   if (selectedClient) {
-    const docs = CLIENT_DOCS[selectedClient] || [];
+    const docs = selectedClient.docs || [];
     return (
       <ScrollView
         style={styles.scroll}
@@ -31,30 +35,38 @@ export const ClientsScreen: React.FC = () => {
         showsVerticalScrollIndicator={false}
       >
         <SubScreenHeader
-          title={selectedClient}
+          title={selectedClient.name}
           subtitle="Client documents"
           onBack={() => setSelectedClient(null)}
         />
         <View style={styles.card}>
           <Text style={styles.secTitle}>Documents ({docs.length})</Text>
-          {docs.map((d, idx) => (
-            <View key={idx} style={styles.docRow}>
-              <Feather name="file-text" size={16} color={COLORS.muted} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.itemTitle}>{d.name}</Text>
-                <Text style={styles.mutedText}>{d.date}</Text>
+          {docs.length === 0 ? (
+            <Text style={styles.mutedText}>No documents shared yet.</Text>
+          ) : (
+            docs.map((d) => (
+              <View key={d.id} style={styles.docRow}>
+                <Feather name="file-text" size={16} color={COLORS.muted} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.itemTitle}>{d.name}</Text>
+                  <Text style={styles.mutedText}>{d.date}</Text>
+                </View>
+                <Feather name="chevron-right" size={16} color={COLORS.muted} />
               </View>
-              <Feather name="chevron-right" size={16} color={COLORS.muted} />
-            </View>
-          ))}
+            ))
+          )}
         </View>
       </ScrollView>
     );
   }
 
-  const clientNames = Object.keys(CLIENT_DOCS)
-    .filter((c) => !query.trim() || c.toLowerCase().includes(query.trim().toLowerCase()))
-    .sort();
+  const filtered = clients
+    .filter(
+      (c) =>
+        !query.trim() ||
+        c.name.toLowerCase().includes(query.trim().toLowerCase()),
+    )
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <ScrollView
@@ -74,21 +86,21 @@ export const ClientsScreen: React.FC = () => {
         />
       </View>
 
-      {clientNames.length === 0 ? (
+      {filtered.length === 0 ? (
         <View style={styles.card}>
-          <Text style={styles.mutedText}>No client documents yet.</Text>
+          <Text style={styles.mutedText}>No clients found.</Text>
         </View>
       ) : (
-        clientNames.map((c) => (
+        filtered.map((c) => (
           <TouchableOpacity
-            key={c}
+            key={c.id}
             style={styles.clientRow}
             onPress={() => setSelectedClient(c)}
           >
             <Feather name="briefcase" size={17} color={COLORS.muted} />
-            <Text style={styles.clientName}>{c}</Text>
+            <Text style={styles.clientName}>{c.name}</Text>
             <View style={styles.badge}>
-              <Text style={styles.badgeText}>{CLIENT_DOCS[c].length}</Text>
+              <Text style={styles.badgeText}>{c.docs.length}</Text>
             </View>
             <Feather name="chevron-right" size={16} color={COLORS.muted} />
           </TouchableOpacity>
@@ -99,24 +111,23 @@ export const ClientsScreen: React.FC = () => {
 };
 
 export const MeScreen: React.FC<{
-  engineer: Engineer;
+  engineer: Engineer | null;
+  userEmail: string;
+  userName: string;
   vanStock: VanItem[];
-  onSwitchEngineer: (code: string) => void;
-}> = ({ engineer, vanStock, onSwitchEngineer }) => {
-  const [openAcc, setOpenAcc] = useState<'lic' | 'eq' | 'vs' | null>('lic');
-  const licences = STAFF_LICENCES[engineer.code] || [];
-  const equipment = STAFF_EQUIPMENT[engineer.code] || [];
+  onSignOut: () => void;
+}> = ({ engineer, userEmail, userName, vanStock, onSignOut }) => {
+  const [openStock, setOpenStock] = useState(true);
   const activeStock = vanStock.filter((v) => v.qty > 0);
-
-  const toggle = (k: 'lic' | 'eq' | 'vs') =>
-    setOpenAcc((prev) => (prev === k ? null : k));
-
-  const badgeColors = (st: 'ok' | 'warn' | 'bad') =>
-    st === 'bad'
-      ? { bg: COLORS.redSoft, fg: COLORS.redInk }
-      : st === 'warn'
-        ? { bg: COLORS.amberSoft, fg: COLORS.amberInk }
-        : { bg: COLORS.greenSoft, fg: COLORS.greenInk };
+  const displayName = engineer?.name || userName || 'User';
+  const initials =
+    engineer?.code ||
+    displayName
+      .split(' ')
+      .map((p) => p[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase();
 
   return (
     <ScrollView
@@ -125,13 +136,18 @@ export const MeScreen: React.FC<{
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.profileHead}>
-        <View style={[styles.avatar, { backgroundColor: engineer.color }]}>
-          <Text style={styles.avatarText}>{engineer.code}</Text>
+        <View
+          style={[
+            styles.avatar,
+            { backgroundColor: engineer?.color || COLORS.slate },
+          ]}
+        >
+          <Text style={styles.avatarText}>{initials}</Text>
         </View>
         <View>
-          <Text style={styles.profileName}>{engineer.name}</Text>
+          <Text style={styles.profileName}>{displayName}</Text>
           <Text style={styles.mutedText}>
-            Engineer · Van {engineer.van}
+            {engineer ? `Engineer · Van ${engineer.van || '—'}` : 'Office user'}
           </Text>
         </View>
       </View>
@@ -139,121 +155,47 @@ export const MeScreen: React.FC<{
       <View style={styles.card}>
         <Text style={styles.secTitle}>Account</Text>
         <View style={styles.kvRow}>
-          <Text style={styles.mutedText}>Username</Text>
-          <Text style={styles.itemTitle}>{engineer.email}</Text>
+          <Text style={styles.mutedText}>Email</Text>
+          <Text style={styles.itemTitle}>{engineer?.email || userEmail}</Text>
         </View>
-        <View style={styles.kvRow}>
-          <Text style={styles.mutedText}>Phone</Text>
-          <Text style={styles.itemTitle}>{engineer.phone}</Text>
-        </View>
+        {engineer?.phone ? (
+          <View style={styles.kvRow}>
+            <Text style={styles.mutedText}>Phone</Text>
+            <Text style={styles.itemTitle}>{engineer.phone}</Text>
+          </View>
+        ) : null}
         <Text style={styles.mutedText}>The office manages your login.</Text>
       </View>
 
       <View style={styles.card}>
-        <TouchableOpacity style={styles.accHead} onPress={() => toggle('lic')}>
-          <Text style={styles.secTitle}>
-            Licences & qualifications ({licences.length})
-          </Text>
-          <Feather
-            name={openAcc === 'lic' ? 'chevron-up' : 'chevron-down'}
-            size={18}
-            color={COLORS.muted}
-          />
-        </TouchableOpacity>
-        {openAcc === 'lic' &&
-          (licences.length === 0 ? (
-            <Text style={styles.mutedText}>No licences recorded.</Text>
-          ) : (
-            licences.map((l, i) => {
-              const c = badgeColors(l.status);
-              return (
-                <View key={i} style={styles.subItem}>
-                  <Text style={styles.itemTitle}>{l.name}</Text>
-                  <View style={[styles.statusPill, { backgroundColor: c.bg }]}>
-                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: c.fg }}>
-                      {l.exp}
-                    </Text>
-                  </View>
-                </View>
-              );
-            })
-          ))}
-      </View>
-
-      <View style={styles.card}>
-        <TouchableOpacity style={styles.accHead} onPress={() => toggle('eq')}>
-          <Text style={styles.secTitle}>
-            Van equipment ({equipment.length})
-          </Text>
-          <Feather
-            name={openAcc === 'eq' ? 'chevron-up' : 'chevron-down'}
-            size={18}
-            color={COLORS.muted}
-          />
-        </TouchableOpacity>
-        {openAcc === 'eq' &&
-          (equipment.length === 0 ? (
-            <Text style={styles.mutedText}>No equipment recorded.</Text>
-          ) : (
-            equipment.map((q, i) => {
-              const c = badgeColors(q.status);
-              return (
-                <View key={i} style={styles.subItem}>
-                  <Text style={styles.itemTitle}>{q.name}</Text>
-                  <Text style={styles.mutedText}>Serial {q.serial}</Text>
-                  <View style={[styles.statusPill, { backgroundColor: c.bg }]}>
-                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: c.fg }}>
-                      {q.due}
-                    </Text>
-                  </View>
-                </View>
-              );
-            })
-          ))}
-      </View>
-
-      <View style={styles.card}>
-        <TouchableOpacity style={styles.accHead} onPress={() => toggle('vs')}>
+        <TouchableOpacity
+          style={styles.accHead}
+          onPress={() => setOpenStock((s) => !s)}
+        >
           <Text style={styles.secTitle}>Van stock ({activeStock.length})</Text>
           <Feather
-            name={openAcc === 'vs' ? 'chevron-up' : 'chevron-down'}
+            name={openStock ? 'chevron-up' : 'chevron-down'}
             size={18}
             color={COLORS.muted}
           />
         </TouchableOpacity>
-        {openAcc === 'vs' &&
-          activeStock.map((v) => (
-            <View key={v.id} style={styles.kvRow}>
-              <Text style={styles.itemTitle}>{v.desc}</Text>
-              <Text style={styles.itemTitle}>{v.qty}</Text>
-            </View>
+        {openStock &&
+          (activeStock.length === 0 ? (
+            <Text style={styles.mutedText}>No van stock assigned.</Text>
+          ) : (
+            activeStock.map((v) => (
+              <View key={v.id} style={styles.kvRow}>
+                <Text style={styles.itemTitle}>{v.desc}</Text>
+                <Text style={styles.itemTitle}>{v.qty}</Text>
+              </View>
+            ))
           ))}
       </View>
 
-      <View style={styles.card}>
-        <Text style={styles.secTitle}>Switch Engineer (Demo)</Text>
-        <View style={styles.engRow}>
-          {ENGINEERS.map((e) => (
-            <TouchableOpacity
-              key={e.code}
-              style={[
-                styles.engPill,
-                e.code === engineer.code && styles.engPillActive,
-              ]}
-              onPress={() => onSwitchEngineer(e.code)}
-            >
-              <Text
-                style={[
-                  styles.engPillText,
-                  e.code === engineer.code && { color: COLORS.limeInk },
-                ]}
-              >
-                {e.name}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </View>
+      <TouchableOpacity style={styles.signOutBtn} onPress={onSignOut}>
+        <Feather name="log-out" size={16} color={COLORS.redInk} />
+        <Text style={styles.signOutText}>Sign out</Text>
+      </TouchableOpacity>
     </ScrollView>
   );
 };
@@ -334,26 +276,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  subItem: {
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.line2,
-    gap: 4,
-    alignItems: 'flex-start',
-  },
-  statusPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
-  engRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  engPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
+  signOutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.redSoft,
     borderWidth: 1,
-    borderColor: COLORS.line,
-    backgroundColor: COLORS.soft,
+    borderColor: COLORS.redLine,
+    paddingVertical: 12,
+    borderRadius: 12,
   },
-  engPillActive: {
-    backgroundColor: COLORS.limeSoft,
-    borderColor: COLORS.lime,
-  },
-  engPillText: { fontSize: 12.5, fontWeight: '700', color: COLORS.head },
+  signOutText: { fontSize: 14, fontWeight: '800', color: COLORS.redInk },
 });
