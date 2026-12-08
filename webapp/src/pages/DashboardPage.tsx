@@ -97,28 +97,44 @@ export function DashboardPage() {
     }
   }
 
-  const vanRows = engineers.map((eng, i) => {
-    const ping = latestPingByEng.get(eng.id);
-    const ev = (ping?.event || '').toLowerCase();
-    const state = ev.includes('travel')
-      ? 'Moving'
-      : ev.includes('arrive') || ev.includes('clock_on')
-        ? 'On site'
-        : 'Stopped';
-    const color = state === 'Moving' ? '#5E9B1F' : state === 'On site' ? '#E39B2D' : '#8A938A';
-    const xy = MAP_SPOTS[i % MAP_SPOTS.length];
-    return {
-      id: eng.id,
-      code: eng.code,
-      name: eng.name,
-      avatarColor: eng.avatarColor,
-      reg: eng.vanReg || `DK${70 + i} ION`,
-      state,
-      color,
-      xy,
-      sub: ping ? `${ping.event.replace(/_/g, ' ')} · ${new Date(ping.createdAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'No live ping today',
-    };
-  });
+  const vanRows = engineers
+    .map((eng, i) => {
+      const ping = latestPingByEng.get(eng.id);
+      const ev = (ping?.event || '').toLowerCase();
+      const state = ev.includes('travel')
+        ? 'Moving'
+        : ev.includes('arrive') || ev.includes('clock_on')
+          ? 'On site'
+          : 'Stopped';
+      const color = state === 'Moving' ? '#5E9B1F' : state === 'On site' ? '#E39B2D' : '#8A938A';
+      const pingMs = ping ? new Date(ping.createdAt).getTime() : 0;
+      const minsAgo = pingMs ? Math.max(1, Math.round((Date.now() - pingMs) / 60000)) : null;
+      const agoLabel =
+        minsAgo === null ? '' : minsAgo < 60 ? `${minsAgo} min ago` : `${Math.round(minsAgo / 60)}h ago`;
+      return {
+        id: eng.id,
+        code: eng.code,
+        name: eng.name,
+        avatarColor: eng.avatarColor,
+        reg: eng.vanReg || `DK${70 + i} ION`,
+        state,
+        color,
+        pingMs,
+        agoLabel,
+        sub: ping
+          ? `${ping.event.replace(/_/g, ' ')} · ${new Date(ping.createdAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
+          : 'No live ping today',
+      };
+    })
+    .sort((a, b) => {
+      if (b.pingMs !== a.pingMs) return b.pingMs - a.pingMs;
+      const rank = (s: string) => (s === 'Moving' ? 0 : s === 'On site' ? 1 : 2);
+      return rank(a.state) - rank(b.state);
+    })
+    .map((row, idx) => ({
+      ...row,
+      xy: MAP_SPOTS[idx % MAP_SPOTS.length],
+    }));
 
   return (
     <Layout title="Dashboard">
@@ -320,13 +336,13 @@ export function DashboardPage() {
               </Link>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 border-t border-[var(--line2)]">
-              <div className="divide-y divide-[var(--line2)] max-h-[300px] overflow-y-auto">
+            <div className="px-6 pb-6 grid grid-cols-1 lg:grid-cols-[44%_1fr] gap-4">
+              <div className="h-[310px] overflow-y-auto rounded-[16px] border border-[var(--line2)] divide-y divide-[var(--line2)] bg-white">
                 {vanRows.length === 0 ? (
                   <div className="p-6 text-xs text-[var(--muted)]">No engineers registered yet.</div>
                 ) : (
                   vanRows.map((v) => (
-                    <div key={v.id} className="flex items-center gap-3 px-6 py-3">
+                    <div key={v.id} className="flex items-center gap-3 px-4 py-3">
                       <Avatar initials={v.code} color={v.avatarColor} size="sm" />
                       <div className="flex-1 min-w-0">
                         <div className="text-[13px] font-bold text-[var(--head)] truncate">
@@ -335,23 +351,30 @@ export function DashboardPage() {
                         </div>
                         <div className="text-[11.5px] text-[var(--muted)] truncate">{v.sub}</div>
                       </div>
-                      <span
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-bold shrink-0"
-                        style={{ background: `${v.color}1f`, color: v.color }}
-                      >
-                        <i className="w-2 h-2 rounded-full" style={{ background: v.color }} />
-                        {v.state}
-                      </span>
+                      <div className="text-right shrink-0">
+                        <span
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-bold"
+                          style={{ background: `${v.color}1f`, color: v.color }}
+                        >
+                          <i className="w-2 h-2 rounded-full" style={{ background: v.color }} />
+                          {v.state}
+                        </span>
+                        {v.agoLabel && (
+                          <small className="block text-[10.5px] text-[var(--muted)] mt-0.5 num">
+                            {v.agoLabel}
+                          </small>
+                        )}
+                      </div>
                     </div>
                   ))
                 )}
               </div>
 
-              <div className="relative min-h-[260px] bg-[#EEF2EA] overflow-hidden border-t lg:border-t-0 lg:border-l border-[var(--line2)]">
+              <div className="relative h-[310px] rounded-[16px] overflow-hidden bg-[#EEF2EA] border border-[var(--line2)]">
                 <svg
                   viewBox="0 0 100 100"
                   preserveAspectRatio="none"
-                  className="w-full h-full block"
+                  className="absolute inset-0 w-full h-full block"
                   aria-hidden="true"
                 >
                   <rect width="100" height="100" fill="#EEF2EA" />
@@ -368,7 +391,7 @@ export function DashboardPage() {
                   </g>
                 </svg>
 
-                {vanRows.map((v) => (
+                {vanRows.slice(0, 8).map((v) => (
                   <span
                     key={v.id}
                     title={`${v.name} — ${v.state}`}
