@@ -824,73 +824,143 @@ export function JobDetailPage() {
 
                 <span className="w-px h-5 bg-[var(--line)]" />
 
-                <div className="inline-flex items-center gap-2 text-xs relative" ref={priMenuRef}>
-                  <span className="text-[12px] font-semibold text-[var(--muted)]">Priority</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPriMenuOpen((v) => !v);
-                      setStatusMenuOpen(false);
-                    }}
-                    className="inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <span className={`prb p${job.priority}`}>{priMeta?.label || `P${job.priority}`}</span>
-                    <ChevronDown className="w-3.5 h-3.5 text-[var(--muted)]" />
-                  </button>
-                  {priMenuOpen && (
-                    <div className="absolute left-0 top-[calc(100%+10px)] z-50 w-64 p-2 rounded-[18px] bg-white border border-[var(--line)] shadow-[0_14px_34px_rgba(0,0,0,0.14)] flex flex-col gap-0.5">
-                      {[
-                        [1, 'Due in 2 hours'],
-                        [2, 'Due in 4 hours'],
-                        [3, 'Due in 24 hours'],
-                        [4, 'Due in 3 days'],
-                        [5, 'Due in 10 days'],
-                        [6, 'Due in 30 days'],
-                        [7, 'By target date'],
-                      ].map(([pk, desc]) => {
-                        const pNum = Number(pk);
-                        const pm = PRIORITY_META[pNum];
-                        const on = job.priority === pNum;
-                        return (
-                          <button
-                            key={pNum}
-                            type="button"
-                            onClick={() => {
-                              setPriMenuOpen(false);
-                              patchJob({ priority: pNum });
-                            }}
-                            className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-[12px] cursor-pointer hover:bg-[var(--soft)] ${on ? 'bg-[var(--soft)]' : ''}`}
-                          >
-                            <span className={`prb p${pNum}`}>{pm?.label || `P${pNum}`}</span>
-                            <span className="text-[13px] font-medium text-[var(--head)]">{desc}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                  <span
-                    className={`inline-flex items-center gap-1.5 text-[12px] font-bold ${
-                      slaInfo.tone === 'red'
-                        ? 'text-[var(--redInk)]'
-                        : slaInfo.tone === 'ok'
-                          ? 'text-[var(--limeInk)]'
-                          : 'text-[var(--muted)]'
-                    }`}
-                  >
-                    <i
-                      className="w-2 h-2 rounded-full"
-                      style={{
-                        background:
-                          slaInfo.tone === 'red'
-                            ? 'var(--red)'
-                            : slaInfo.tone === 'ok'
-                              ? 'var(--lime)'
-                              : 'var(--muted)',
+                {job.type === 'SERVICE' ? (
+                  <div className="inline-flex items-center gap-2 text-xs">
+                    <span className="text-[12px] font-semibold text-[var(--muted)]">Type</span>
+                    <span className="inline-flex items-center h-6 px-2.5 rounded-md bg-[var(--limeSoft)] text-[var(--limeInk)] text-[12px] font-bold">
+                      PPM
+                    </span>
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-2 text-xs relative" ref={priMenuRef}>
+                    <span className="text-[12px] font-semibold text-[var(--muted)]">Priority</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPriMenuOpen((v) => !v);
+                        setStatusMenuOpen(false);
                       }}
-                    />
-                    {slaInfo.text}
-                  </span>
-                </div>
+                      className="inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <span className={`prb p${job.priority}`}>{priMeta?.label || `P${job.priority}`}</span>
+                      <ChevronDown className="w-3.5 h-3.5 text-[var(--muted)]" />
+                    </button>
+                    {priMenuOpen && (
+                      <div className="absolute left-0 top-[calc(100%+10px)] z-50 w-64 p-2 rounded-[18px] bg-white border border-[var(--line)] shadow-[0_14px_34px_rgba(0,0,0,0.14)] flex flex-col gap-0.5">
+                        {[
+                          [1, 'Due in 2 hours'],
+                          [2, 'Due in 4 hours'],
+                          [3, 'Due in 24 hours'],
+                          [4, 'Due in 3 days'],
+                          [5, 'Due in 10 days'],
+                          [6, 'Due in 30 days'],
+                          [7, 'By target date'],
+                        ].map(([pk, desc]) => {
+                          const pNum = Number(pk);
+                          const pm = PRIORITY_META[pNum];
+                          const on = job.priority === pNum;
+                          return (
+                            <button
+                              key={pNum}
+                              type="button"
+                              onClick={() => {
+                                setPriMenuOpen(false);
+                                patchJob({ priority: pNum });
+                              }}
+                              className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-[12px] cursor-pointer hover:bg-[var(--soft)] ${on ? 'bg-[var(--soft)]' : ''}`}
+                            >
+                              <span className={`prb p${pNum}`}>{pm?.label || `P${pNum}`}</span>
+                              <span className="text-[13px] font-medium text-[var(--head)]">{desc}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <span
+                      className={`inline-flex items-center gap-1.5 text-[12px] font-bold ${
+                        slaInfo.tone === 'red'
+                          ? 'text-[var(--redInk)]'
+                          : slaInfo.tone === 'ok'
+                            ? 'text-[var(--limeInk)]'
+                            : 'text-[var(--muted)]'
+                      }`}
+                    >
+                      <i
+                        className="w-2 h-2 rounded-full"
+                        style={{
+                          background:
+                            slaInfo.tone === 'red'
+                              ? 'var(--red)'
+                              : slaInfo.tone === 'ok'
+                                ? 'var(--lime)'
+                                : 'var(--muted)',
+                        }}
+                      />
+                      {slaInfo.text}
+                    </span>
+                  </div>
+                )}
+
+                {job.type !== 'PROJECT' && (
+                  <>
+                    <span className="w-px h-5 bg-[var(--line)]" />
+                    <div className="inline-flex items-center gap-2 text-xs">
+                      <span className="text-[12px] font-semibold text-[var(--muted)]">
+                        {job.type === 'SERVICE' ? 'Service due' : 'Target'}
+                      </span>
+                      <div className="inline-flex items-center h-8 px-3 rounded-full border border-[var(--line)] bg-white gap-2">
+                        <label className="relative inline-flex items-center gap-1.5 cursor-pointer text-[12.5px] font-medium text-[var(--head)]">
+                          <Calendar className="w-3.5 h-3.5 text-[var(--muted)] shrink-0" />
+                          <span>
+                            {targetParts.date
+                              ? (() => {
+                                  const d = new Date(`${targetParts.date}T12:00:00`);
+                                  const day = d.getDate();
+                                  const ord =
+                                    day % 10 === 1 && day !== 11
+                                      ? 'st'
+                                      : day % 10 === 2 && day !== 12
+                                        ? 'nd'
+                                        : day % 10 === 3 && day !== 13
+                                          ? 'rd'
+                                          : 'th';
+                                  const wd = d.toLocaleDateString('en-GB', { weekday: 'short' });
+                                  const mo = d.toLocaleDateString('en-GB', { month: 'short' });
+                                  return `${wd} ${day}${ord} ${mo} ${d.getFullYear()}`;
+                                })()
+                              : 'Set date'}
+                          </span>
+                          <input
+                            type="date"
+                            value={targetParts.date}
+                            onChange={(e) => {
+                              if (!e.target.value) return;
+                              const nextIso = new Date(`${e.target.value}T${targetParts.time || '17:00'}:00`).toISOString();
+                              patchJob({ targetAt: nextIso, noTarget: false });
+                            }}
+                            className="absolute inset-0 opacity-0 cursor-pointer w-full"
+                          />
+                        </label>
+                        <span className="w-px h-4 bg-[var(--line)]" />
+                        <select
+                          value={targetParts.time || '17:00'}
+                          onChange={(e) => {
+                            const dStr = targetParts.date || new Date().toISOString().slice(0, 10);
+                            const nextIso = new Date(`${dStr}T${e.target.value}:00`).toISOString();
+                            patchJob({ targetAt: nextIso, noTarget: false });
+                          }}
+                          className="bg-transparent text-[12.5px] font-medium text-[var(--head)] num focus:outline-none cursor-pointer pr-1"
+                        >
+                          {timeOpts.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
 
               <button
