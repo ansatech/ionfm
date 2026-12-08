@@ -31,7 +31,7 @@ import { JobActivityPanel } from '../components/jobs/JobActivityPanel';
 import { EmailClientModal } from '../components/jobs/EmailClientModal';
 import { JobCostsTab } from '../components/jobs/JobCostsTab';
 import { JobPurchaseOrdersTab } from '../components/jobs/JobPurchaseOrdersTab';
-import { Avatar, Button, Modal, StatusBadge, TypeBadge } from '../components/ui';
+import { Avatar, Button, Dropdown, Modal, StatusBadge, TypeBadge } from '../components/ui';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { api, type Engineer, type Job, type JobAssetItem, type JobCostLine } from '../lib/api';
 import {
@@ -569,6 +569,106 @@ export function JobDetailPage() {
         )}
         {/* Top Prototype Header Card + Sub-tabs */}
         <section className="ion-card">
+          {editModalOpen ? (
+            <div className="p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="m-0 text-[18px] font-bold text-[var(--head)]">Job details</h2>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await patchJob({
+                      name: jobTitle.trim() || job.name,
+                      orderRef: orderRef.trim() || null,
+                    });
+                    setEditModalOpen(false);
+                  }}
+                  className="ion-btn ion-btn-go ion-btn-sm h-9 px-4"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Done</span>
+                </button>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[13px] font-bold text-[var(--head)]">
+                    <span>Client <em className="text-[var(--red)] not-italic">*</em></span>
+                    <button type="button" onClick={() => navigate(`/clients?id=${job.clientId}`)} className="text-xs font-bold text-[var(--limeInk)] hover:underline cursor-pointer">Edit</button>
+                  </div>
+                  <input
+                    disabled
+                    value={job.client.name}
+                    className="w-full h-[42px] px-3 rounded-[12px] border border-[var(--line)] bg-[var(--soft)] text-[13.5px] font-semibold text-[var(--head)]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[13px] font-bold text-[var(--head)]">
+                    <span>Site <em className="text-[var(--red)] not-italic">*</em></span>
+                    <button type="button" onClick={() => navigate(`/sites/${job.siteId}`)} className="text-xs font-bold text-[var(--limeInk)] hover:underline cursor-pointer">Edit</button>
+                  </div>
+                  <input
+                    disabled
+                    value={[job.site.name, job.site.address, job.site.postcode].filter(Boolean).join(', ')}
+                    className="w-full h-[42px] px-3 rounded-[12px] border border-[var(--line)] bg-[var(--soft)] text-[13.5px] font-semibold text-[var(--head)]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-[13px] font-bold text-[var(--head)]">Job name</label>
+                  <input
+                    value={jobTitle}
+                    onChange={(e) => setJobTitle(e.target.value)}
+                    className="w-full h-[42px] px-3 rounded-[12px] border border-[var(--line)] text-[13.5px] focus:outline-none focus:border-[var(--limeDeep)]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-[13px] font-bold text-[var(--head)]">Job type</label>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {([['CALL', 'Call-out'], ['SERVICE', 'PPM'], ['PROJECT', 'Project'], ['INSTALL', 'Installation']] as const).map(([tk, tl]) => (
+                      <button
+                        key={tk}
+                        type="button"
+                        onClick={() => patchJob({ type: tk })}
+                        className={`h-[42px] rounded-[12px] border text-[12.5px] font-semibold cursor-pointer ${
+                          job.type === tk
+                            ? 'border-[var(--lime)] bg-[var(--limeSoft)] text-[var(--limeInk)] font-bold'
+                            : 'border-[var(--line)] bg-white text-[var(--head)]'
+                        }`}
+                      >
+                        {tl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[13px]">
+                    <b className="text-[var(--head)]">Category</b>
+                    <span className="text-[11.5px] text-[var(--muted)]">Trade covered</span>
+                  </div>
+                  <Dropdown
+                    value={job.category}
+                    options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+                    onChange={(val) => patchJob({ category: val })}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[13px]">
+                    <b className="text-[var(--head)]">Client order no.</b>
+                    <span className="text-[11.5px] text-[var(--muted)]">PO or WO</span>
+                  </div>
+                  <input
+                    value={orderRef}
+                    onChange={(e) => setOrderRef(e.target.value)}
+                    className="w-full h-[42px] px-3 rounded-[12px] border border-[var(--line)] text-[13.5px] focus:outline-none focus:border-[var(--limeDeep)]"
+                  />
+                </div>
+              </div>
+            </div>
+          ) : (
           <div className="p-5 pb-4 flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-[260px] flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2.5 text-xs">
@@ -845,6 +945,8 @@ export function JobDetailPage() {
               </div>
             </div>
           </div>
+
+          )}
 
           {/* 4 Prototype Sub-Tabs */}
           <div className="flex items-center gap-6 px-6 border-t border-[var(--line2)]">
@@ -1547,252 +1649,6 @@ export function JobDetailPage() {
           </div>
         )}
       </div>
-
-      {/* Edit Job Header Modal */}
-      <Modal open={editModalOpen} onClose={() => setEditModalOpen(false)} title="Edit job details">
-        <div className="space-y-3 text-xs">
-          <div>
-            <label className="block font-bold mb-1">Job name</label>
-            <input
-              value={jobTitle}
-              onChange={(e) => setJobTitle(e.target.value)}
-              className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-bold mb-1">Job type</label>
-              <select
-                value={job.type}
-                onChange={(e) => patchJob({ type: e.target.value as JobType })}
-                className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
-              >
-                <option value="CALL">Call-out</option>
-                <option value="SERVICE">PPM</option>
-                <option value="PROJECT">Project</option>
-                <option value="INSTALL">Installation</option>
-              </select>
-            </div>
-            <div>
-              <label className="block font-bold mb-1">Category</label>
-              <select
-                value={job.category}
-                onChange={(e) => patchJob({ category: e.target.value })}
-                className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block font-bold mb-1">Priority</label>
-              <select
-                value={job.priority}
-                onChange={(e) => patchJob({ priority: Number(e.target.value) })}
-                className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
-              >
-                {[1, 2, 3, 4, 5, 6, 7].map((p) => (
-                  <option key={p} value={p}>
-                    P{p} · {PRIORITY_META[p]?.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block font-bold mb-1">Order no.</label>
-              <input
-                value={orderRef}
-                onChange={(e) => setOrderRef(e.target.value)}
-                className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
-              />
-            </div>
-          </div>
-          <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
-            <input
-              type="checkbox"
-              checked={job.awaitingPo}
-              onChange={(e) => patchJob({ awaitingPo: e.target.checked })}
-            />
-            Awaiting client PO
-          </label>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" onClick={() => setEditModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={async () => {
-                await patchJob({
-                  name: jobTitle.trim() || job.name,
-                  orderRef: orderRef.trim() || null,
-                });
-                setEditModalOpen(false);
-              }}
-            >
-              Done
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* Email Client Modal (prototype style) */}
-      <EmailClientModal
-        open={emailOpen}
-        job={job}
-        onClose={() => setEmailOpen(false)}
-        onSent={(msg) => {
-          setEmailOpen(false);
-          setSchedMsg(msg);
-          window.setTimeout(() => setSchedMsg(''), 3500);
-          load();
-        }}
-      />
-
-      {/* Document / Photo Preview Modal */}
-      <Modal
-        open={Boolean(previewAtt)}
-        onClose={() => setPreviewAtt(null)}
-        title={previewAtt?.filename || 'Preview'}
-      >
-        {previewAtt && (
-          <div className="space-y-3">
-            {previewAtt.mimeType.startsWith('image/') ? (
-              <img src={previewAtt.dataUrl} alt={previewAtt.filename} className="w-full rounded-[12px]" />
-            ) : (
-              <iframe
-                src={previewAtt.dataUrl}
-                title={previewAtt.filename}
-                className="w-full h-[420px] rounded-[12px] border border-[var(--line)]"
-              />
-            )}
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setPreviewAtt(null)}>
-                Close
-              </Button>
-              <a
-                href={previewAtt.dataUrl}
-                download={previewAtt.filename}
-                className="ion-btn ion-btn-go ion-btn-sm"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Download</span>
-              </a>
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      {/* Attach Assets Modal */}
-      <Modal
-        open={assetModalOpen}
-        onClose={() => setAssetModalOpen(false)}
-        title="Attach site assets to job"
-      >
-        <div className="space-y-3">
-          {siteAssets.length === 0 ? (
-            <div className="text-xs text-[var(--muted)]">No assets registered at this site.</div>
-          ) : (
-            <div className="max-h-72 overflow-y-auto space-y-2">
-              {siteAssets.map((a) => {
-                const checked = pickedAssets.includes(a.id);
-                return (
-                  <label
-                    key={a.id}
-                    className="flex items-center gap-3 p-2.5 rounded-[12px] border border-[var(--line)] cursor-pointer"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() =>
-                        setPickedAssets((prev) =>
-                          checked ? prev.filter((x) => x !== a.id) : [...prev, a.id],
-                        )
-                      }
-                    />
-                    <div className="text-xs">
-                      <div className="font-bold text-[var(--head)]">{a.name}</div>
-                      <div className="text-[var(--muted)]">
-                        {a.assetTag} · {a.category}
-                      </div>
-                    </div>
-                  </label>
-                );
-              })}
-            </div>
-          )}
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" onClick={() => setAssetModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={async () => {
-                await api(`/jobs/${job.id}/assets`, {
-                  method: 'POST',
-                  body: JSON.stringify({ assetIds: pickedAssets }),
-                });
-                setAssetModalOpen(false);
-                load();
-              }}
-            >
-              Save assets
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* Raise PO Modal */}
-      <Modal open={poModal} onClose={() => setPoModal(false)} title="Raise purchase order">
-        <form onSubmit={submitPo} className="space-y-3">
-          <input
-            required
-            value={poSupplier}
-            onChange={(e) => setPoSupplier(e.target.value)}
-            placeholder="Supplier (e.g. CEF, Screwfix)"
-            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] text-xs"
-          />
-          <input
-            required
-            value={poDesc}
-            onChange={(e) => setPoDesc(e.target.value)}
-            placeholder="Materials / description"
-            className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] text-xs"
-          />
-          <div className="grid grid-cols-3 gap-2">
-            <input
-              type="number"
-              value={poQty}
-              onChange={(e) => setPoQty(e.target.value)}
-              placeholder="Qty"
-              className="h-10 px-3 rounded-[12px] border border-[var(--line)] text-xs num"
-            />
-            <input
-              type="number"
-              step="0.01"
-              value={poPrice}
-              onChange={(e) => setPoPrice(e.target.value)}
-              placeholder="Unit price £"
-              className="h-10 px-3 rounded-[12px] border border-[var(--line)] text-xs num"
-            />
-            <select
-              value={poDelivery}
-              onChange={(e) => setPoDelivery(e.target.value)}
-              className="h-10 px-2 rounded-[12px] border border-[var(--line)] text-xs"
-            >
-              <option value="Collection">Collection</option>
-              <option value="Delivery to site">Delivery to site</option>
-              <option value="Delivery to office">Delivery to office</option>
-            </select>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" type="button" onClick={() => setPoModal(false)}>
-              Cancel
-            </Button>
-            <Button type="submit">Raise PO</Button>
-          </div>
-        </form>
-      </Modal>
 
       {/* Delete Job Modal */}
       <Modal open={delJobOpen} onClose={() => setDelJobOpen(false)} title={`Delete job ${job.jobNumber}?`}>

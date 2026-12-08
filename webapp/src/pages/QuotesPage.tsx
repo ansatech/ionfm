@@ -15,6 +15,7 @@ import {
   MapPin,
   MoreHorizontal,
   Plus,
+  X,
   Receipt,
   Search,
   ShieldCheck,
@@ -124,6 +125,17 @@ export function QuotesPage() {
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [quotedCost, setQuotedCost] = useState('');
   const [notes, setNotes] = useState('');
+  const [newClientContact, setNewClientContact] = useState('');
+  const [newSiteContact, setNewSiteContact] = useState('');
+  const [newEngNote, setNewEngNote] = useState('');
+  const [newEngImp, setNewEngImp] = useState(false);
+  const [newIntNote, setNewIntNote] = useState('');
+  const [newNoSiteVisit, setNewNoSiteVisit] = useState(true);
+  const [newDocs, setNewDocs] = useState<{ id: number; name: string }[]>([]);
+  const [clientContacts, setClientContacts] = useState<{ id: number; name: string; email?: string | null }[]>([]);
+  const [siteContacts, setSiteContacts] = useState<{ id: number; name: string; email?: string | null }[]>([]);
+  const newSapRef = useRef<HTMLInputElement>(null);
+  const newDocRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const descRef = useRef<HTMLTextAreaElement>(null);
   const woInputRef = useRef<HTMLInputElement>(null);
@@ -285,12 +297,39 @@ export function QuotesPage() {
     setCategory(CATEGORIES[0]);
     setQuotedCost('');
     setNotes('');
+    setNewClientContact('');
+    setNewSiteContact('');
+    setNewEngNote('');
+    setNewEngImp(false);
+    setNewIntNote('');
+    setNewNoSiteVisit(true);
+    setNewDocs([]);
     openTab({ key: 'new-quote', label: 'New quote', path: '/quotes?new=1' });
     setView('new');
     navigate('/quotes?new=1');
   }
 
   const filteredSites = sites.filter((s) => !clientId || s.clientId === Number(clientId));
+
+  useEffect(() => {
+    if (!clientId) {
+      setClientContacts([]);
+      return;
+    }
+    api<{ id: number; name: string; email?: string | null }[]>(`/records/client/${clientId}/contacts`)
+      .then(setClientContacts)
+      .catch(() => setClientContacts([]));
+  }, [clientId]);
+
+  useEffect(() => {
+    if (!siteId) {
+      setSiteContacts([]);
+      return;
+    }
+    api<{ id: number; name: string; email?: string | null }[]>(`/records/site/${siteId}/contacts`)
+      .then(setSiteContacts)
+      .catch(() => setSiteContacts([]));
+  }, [siteId]);
 
   const filteredQuotes = useMemo(() => {
     return quotes.filter((qt) => {
@@ -480,6 +519,38 @@ export function QuotesPage() {
                       onChange={setSiteId}
                     />
                   </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[13px] font-bold text-[var(--head)]">
+                      <span>Client contact</span>
+                      <button type="button" onClick={() => navigate('/clients')} className="text-xs font-bold text-[var(--limeInk)] hover:underline cursor-pointer">
+                        + New
+                      </button>
+                    </div>
+                    <Dropdown
+                      disabled={!clientId}
+                      value={newClientContact}
+                      placeholder={clientId ? 'Choose client contact' : 'Choose a client first'}
+                      options={clientContacts.map((c) => ({ value: String(c.id), label: c.name, sub: c.email || undefined }))}
+                      onChange={setNewClientContact}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[13px] font-bold text-[var(--head)]">
+                      <span>Site contact</span>
+                      <button type="button" onClick={() => navigate('/sites')} className="text-xs font-bold text-[var(--limeInk)] hover:underline cursor-pointer">
+                        + New
+                      </button>
+                    </div>
+                    <Dropdown
+                      disabled={!siteId}
+                      value={newSiteContact}
+                      placeholder={siteId ? 'Choose site contact' : 'Choose a site first'}
+                      options={siteContacts.map((c) => ({ value: String(c.id), label: c.name, sub: c.email || undefined }))}
+                      onChange={setNewSiteContact}
+                    />
+                  </div>
                 </div>
               </section>
 
@@ -581,10 +652,184 @@ export function QuotesPage() {
                     className="w-full p-3.5 rounded-[12px] border border-[var(--line)] bg-white text-[13.5px] focus:outline-none focus:border-[var(--limeDeep)]"
                   />
                 </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[13px]">
+                    <b className="text-[var(--head)]">Notes for the engineer</b>
+                    <span className="text-[11.5px] text-[var(--muted)]">In case a site visit is needed</span>
+                  </div>
+                  <div className="relative">
+                    <textarea
+                      rows={3}
+                      value={newEngNote}
+                      onChange={(e) => setNewEngNote(e.target.value)}
+                      className={`w-full p-3 rounded-[12px] border text-[13px] focus:outline-none ${
+                        newEngImp ? 'border-[#EBCB8E] bg-[#FFF8EC]' : 'border-[var(--line)] bg-white'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setNewEngImp((v) => !v)}
+                      className={`chipb absolute right-2 bottom-2 ${newEngImp ? 'border-[#EBCB8E] bg-[#FFF2DD] text-[var(--amberInk)]' : ''}`}
+                    >
+                      Important
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[13px]">
+                    <b className="text-[var(--head)]">Internal notes</b>
+                    <span className="text-[11.5px] text-[var(--muted)]">Office staff only. Never shown to engineers or clients</span>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={newIntNote}
+                    onChange={(e) => setNewIntNote(e.target.value)}
+                    className="w-full p-3 rounded-[12px] border border-[var(--line)] bg-white text-[13px] focus:outline-none focus:border-[var(--limeDeep)]"
+                  />
+                </div>
               </section>
+
+              {/* Assets */}
+              <section className="ion-card p-5 flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="m-0 text-[18px] font-bold text-[var(--head)]">Assets</h2>
+                  <p className="m-0 text-[12.5px] text-[var(--muted)]">
+                    Optional. Add them if this quote is for specific assets. Opens by itself for a PPM quote.
+                  </p>
+                </div>
+                <button type="button" onClick={() => navigate('/assets')} className="ion-btn ion-btn-sm shrink-0">
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add assets</span>
+                </button>
+              </section>
+
+              {/* Schedule */}
+              <section className="ion-card p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h2 className="m-0 text-[18px] font-bold text-[var(--head)]">Schedule</h2>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      disabled={newNoSiteVisit}
+                      onClick={() => setSchedOpen(true)}
+                      className="ion-btn ion-btn-sm disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <Calendar className="w-3.5 h-3.5 text-[var(--muted)]" />
+                      <span>Schedule</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={newNoSiteVisit}
+                      onClick={() => setSchedOpen(true)}
+                      className="ion-btn ion-btn-sm disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-[var(--muted)]" />
+                      <span>Site visit request</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={newNoSiteVisit}
+                      className="ion-btn ion-btn-sm disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <Mail className="w-3.5 h-3.5 text-[var(--muted)]" />
+                      <span>ETA</span>
+                    </button>
+                  </div>
+                </div>
+                <label className="flex items-start gap-3 p-3.5 rounded-[14px] bg-[var(--soft)] border border-[var(--line2)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newNoSiteVisit}
+                    onChange={(e) => setNewNoSiteVisit(e.target.checked)}
+                    className="mt-0.5 accent-[var(--limeDeep)] w-4 h-4"
+                  />
+                  <div className="text-xs">
+                    <b className="text-[var(--head)] block text-[13px]">No site visit needed</b>
+                    <span className="text-[var(--muted)]">Not scheduled. Untick to book an engineer for a site visit.</span>
+                  </div>
+                </label>
+              </section>
+
+              {/* Documents */}
+              <section className="ion-card p-5 space-y-3">
+                <div className="flex items-start justify-between gap-2 flex-wrap">
+                  <div>
+                    <h2 className="m-0 text-[18px] font-bold text-[var(--head)]">Documents</h2>
+                    <p className="m-0 text-[12.5px] text-[var(--muted)]">Includes photos and forms from the engineer app.</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button type="button" onClick={() => newSapRef.current?.click()} className="ion-btn ion-btn-sm">
+                      <ShieldCheck className="w-3.5 h-3.5 text-[var(--muted)]" />
+                      <span>Add Site Audit Pro</span>
+                    </button>
+                    <button type="button" onClick={() => newDocRef.current?.click()} className="ion-btn ion-btn-sm">
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Upload</span>
+                    </button>
+                    <input
+                      ref={newSapRef}
+                      type="file"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => {
+                        const files = Array.from(e.target.files || []).map((f, i) => ({ id: Date.now() + i, name: f.name }));
+                        setNewDocs((prev) => [...prev, ...files]);
+                        e.target.value = '';
+                      }}
+                    />
+                    <input
+                      ref={newDocRef}
+                      type="file"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => {
+                        const files = Array.from(e.target.files || []).map((f, i) => ({ id: Date.now() + i, name: f.name }));
+                        setNewDocs((prev) => [...prev, ...files]);
+                        e.target.value = '';
+                      }}
+                    />
+                  </div>
+                </div>
+                {newDocs.length === 0 ? (
+                  <div className="docsempty">No documents yet. Upload files, or they arrive here from the engineer app and WhatsApp.</div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {newDocs.map((d) => (
+                      <div key={d.id} className="p-2.5 rounded-[12px] border border-[var(--line2)] bg-white text-xs font-semibold text-[var(--head)]">
+                        {d.name}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* Bottom Cancel / Create quote */}
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeTab('new-quote');
+                    navigate('/quotes');
+                  }}
+                  className="ion-btn ion-btn-sm h-10 px-4"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => createQuote()}
+                  className="ion-btn ion-btn-go ion-btn-sm h-10 px-4"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{busy ? 'Creating…' : 'Create quote'}</span>
+                </button>
+              </div>
             </div>
 
-            <section className="ion-card p-5 space-y-3">
+            <section className="ion-card p-5 space-y-3 xl:sticky xl:top-5">
               <div
                 onClick={() => woInputRef.current?.click()}
                 onDragOver={(e) => e.preventDefault()}
@@ -702,6 +947,138 @@ export function QuotesPage() {
           {banner && <AlertBanner type={banner.type} text={banner.text} />}
 
           <section className="ion-card">
+            {editModalOpen ? (
+              <div className="p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="m-0 text-[18px] font-bold text-[var(--head)]">Job details</h2>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await api(`/quotes/${activeQuote.id}`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({
+                          title: activeQuote.title,
+                          orderRef: activeQuote.orderRef,
+                          category: activeQuote.category,
+                        }),
+                      }).catch(() => null);
+                      setEditModalOpen(false);
+                      await load();
+                    }}
+                    className="ion-btn ion-btn-go ion-btn-sm h-9 px-4"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Done</span>
+                  </button>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[13px] font-bold text-[var(--head)]">
+                      <span>Client <em className="text-[var(--red)] not-italic">*</em></span>
+                      <span className="flex items-center gap-3 text-xs font-bold text-[var(--limeInk)]">
+                        <button type="button" onClick={() => navigate('/clients')} className="hover:underline cursor-pointer">Edit</button>
+                        <button type="button" onClick={() => navigate('/clients')} className="hover:underline cursor-pointer">+ New</button>
+                      </span>
+                    </div>
+                    <Dropdown
+                      searchable
+                      value={String(activeQuote.client.id)}
+                      options={clients.map((c) => ({ value: String(c.id), label: c.name }))}
+                      onChange={(val) => {
+                        const c = clients.find((x) => String(x.id) === val);
+                        if (!c) return;
+                        setQuotes((prev) => prev.map((x) => (x.id === activeQuote.id ? { ...x, client: c } : x)));
+                      }}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[13px] font-bold text-[var(--head)]">
+                      <span>Site <em className="text-[var(--red)] not-italic">*</em></span>
+                      <span className="flex items-center gap-3 text-xs font-bold text-[var(--limeInk)]">
+                        <button type="button" onClick={() => navigate(`/sites/${activeQuote.site.id}`)} className="hover:underline cursor-pointer">Edit</button>
+                        <button type="button" onClick={() => navigate('/sites')} className="hover:underline cursor-pointer">+ New</button>
+                      </span>
+                    </div>
+                    <Dropdown
+                      searchable
+                      value={String(activeQuote.site.id)}
+                      options={sites
+                        .filter((st) => st.clientId === activeQuote.client.id)
+                        .map((st) => ({
+                          value: String(st.id),
+                          label: [st.name, st.address, st.postcode].filter(Boolean).join(', '),
+                        }))}
+                      onChange={(val) => {
+                        const st = sites.find((x) => String(x.id) === val);
+                        if (!st) return;
+                        setQuotes((prev) => prev.map((x) => (x.id === activeQuote.id ? { ...x, site: st } : x)));
+                      }}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[13px] font-bold text-[var(--head)]">Quote name</label>
+                    <input
+                      value={activeQuote.title}
+                      onChange={(e) =>
+                        setQuotes((prev) => prev.map((x) => (x.id === activeQuote.id ? { ...x, title: e.target.value } : x)))
+                      }
+                      className="w-full h-[42px] px-3 rounded-[12px] border border-[var(--line)] text-[13.5px] focus:outline-none focus:border-[var(--limeDeep)]"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[13px] font-bold text-[var(--head)]">Quote type</label>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {QUOTE_TYPES.map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setQuoteType(t)}
+                          className={`h-[42px] rounded-[12px] border text-[12.5px] font-semibold cursor-pointer ${
+                            quoteType === t
+                              ? 'border-[var(--lime)] bg-[var(--limeSoft)] text-[var(--limeInk)] font-bold'
+                              : 'border-[var(--line)] bg-white text-[var(--head)]'
+                          }`}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[13px]">
+                      <b className="text-[var(--head)]">Category</b>
+                      <span className="text-[11.5px] text-[var(--muted)]">Trade covered</span>
+                    </div>
+                    <Dropdown
+                      value={activeQuote.category}
+                      options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+                      onChange={(val) =>
+                        setQuotes((prev) => prev.map((x) => (x.id === activeQuote.id ? { ...x, category: val } : x)))
+                      }
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[13px]">
+                      <b className="text-[var(--head)]">Client order no.</b>
+                      <span className="text-[11.5px] text-[var(--muted)]">PO or WO</span>
+                    </div>
+                    <input
+                      value={activeQuote.orderRef || ''}
+                      onChange={(e) =>
+                        setQuotes((prev) => prev.map((x) => (x.id === activeQuote.id ? { ...x, orderRef: e.target.value } : x)))
+                      }
+                      className="w-full h-[42px] px-3 rounded-[12px] border border-[var(--line)] text-[13.5px] focus:outline-none focus:border-[var(--limeDeep)]"
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : (
             <div className="p-5 pb-4 flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-[260px] flex-1 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2.5 text-xs">
@@ -826,6 +1203,8 @@ export function QuotesPage() {
                 </div>
               </div>
             </div>
+
+            )}
 
             <div className="flex items-center gap-6 px-6 border-t border-[var(--line2)]">
               {[
@@ -1173,6 +1552,10 @@ export function QuotesPage() {
                     onRaiseInvoice={() => setSendModalOpen(true)}
                     onPreviewQuote={() => setPreviewQuoteOpen(true)}
                     onSendQuote={() => setSendModalOpen(true)}
+                    quoteDesc={detDesc}
+                    onChangeQuoteDesc={setDetDesc}
+                    quoteIntNote={detIntNote}
+                    onChangeQuoteIntNote={setDetIntNote}
                     onPreviewAtt={() => {}}
                     onCustomAddLine={(line) => {
                       updateLines([
@@ -1291,120 +1674,6 @@ export function QuotesPage() {
           }}
         />
 
-        <Modal open={editModalOpen} onClose={() => setEditModalOpen(false)} title="Edit quote">
-          <form
-            className="space-y-3 text-xs"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              await api(`/quotes/${activeQuote.id}`, {
-                method: 'PATCH',
-                body: JSON.stringify({ title: activeQuote.title, orderRef: activeQuote.orderRef }),
-              });
-              setEditModalOpen(false);
-              await load();
-            }}
-          >
-            <div>
-              <label className="block font-bold mb-1">Quote name</label>
-              <input
-                value={activeQuote.title}
-                onChange={(e) =>
-                  setQuotes((prev) => prev.map((x) => (x.id === activeQuote.id ? { ...x, title: e.target.value } : x)))
-                }
-                className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
-              />
-            </div>
-            <div>
-              <label className="block font-bold mb-1">Order no.</label>
-              <input
-                value={activeQuote.orderRef || ''}
-                onChange={(e) =>
-                  setQuotes((prev) => prev.map((x) => (x.id === activeQuote.id ? { ...x, orderRef: e.target.value } : x)))
-                }
-                className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" type="button" onClick={() => setEditModalOpen(false)}>Cancel</Button>
-              <Button type="submit">Save</Button>
-            </div>
-          </form>
-        </Modal>
-        <Modal open={previewQuoteOpen} onClose={() => setPreviewQuoteOpen(false)} title={`Quote ${activeQuote.quoteNumber}`} maxWidth="max-w-2xl">
-          <div className="space-y-4 text-xs">
-            <div className="flex items-start justify-between pb-3 border-b border-[var(--line2)]">
-              <img src="/email-sig/logo.png" alt="ION Group" className="h-10 w-auto" />
-              <div className="text-right">
-                <b className="text-sm text-[var(--head)] block">{activeQuote.quoteNumber}</b>
-                <span className="text-[var(--muted)]">{activeQuote.client.name} · {activeQuote.site.name}</span>
-              </div>
-            </div>
-            <p className="text-[13px] text-[var(--head)] whitespace-pre-wrap">{detDesc || activeQuote.title}</p>
-            <table className="ion-table text-xs">
-              <thead>
-                <tr>
-                  <th>Description</th>
-                  <th className="text-right">Qty</th>
-                  <th className="text-right">Unit</th>
-                  <th className="text-right">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(quoteCostLines[activeQuote.id] || []).filter((l) => l.kind !== 'nonbillable').map((l) => (
-                  <tr key={l.id}>
-                    <td>{l.description}</td>
-                    <td className="text-right num">{l.qty}</td>
-                    <td className="text-right num">{formatGBP(l.unitSell)}</td>
-                    <td className="text-right num font-bold">{formatGBP(l.qty * l.unitSell)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="flex justify-end gap-6 pt-2 border-t border-[var(--line2)] font-bold text-[var(--head)]">
-              <span>Net: {formatGBP(activeQuote.total)}</span>
-              <span>VAT: {formatGBP(activeQuote.total * 0.2)}</span>
-              <span className="text-[var(--limeInk)]">Total: {formatGBP(activeQuote.total * 1.2)}</span>
-            </div>
-          </div>
-        </Modal>
-
-        <ScheduleJobModal
-          open={schedOpen}
-          job={{
-            id: -activeQuote.id,
-            jobNumber: activeQuote.quoteNumber,
-            name: activeQuote.title,
-            type: 'QUOTE',
-            category: activeQuote.category,
-            priority: 3,
-            client: activeQuote.client,
-            site: activeQuote.site,
-            visits: (quoteVisits[activeQuote.id] || []).map((v, idx) => ({
-              id: idx + 1,
-              jobId: -activeQuote.id,
-              engineerId: v.engineerId,
-              date: v.date,
-              startTime: v.start,
-              endTime: v.end,
-              outcome: 'Booked',
-              isReturn: false,
-              travelMins: 0,
-              onSiteMins: 0,
-              reportReviewed: false,
-              engineer: engineers.find((e) => e.id === v.engineerId) || ({ id: v.engineerId, code: '??', name: 'Engineer', avatarColor: '#8EC044', isSubcontractor: false, hourlyRate: 0, annualLeaveAllowance: 28, isActive: true } as Engineer),
-            })),
-          }}
-          engineers={engineers}
-          onClose={() => setSchedOpen(false)}
-          onConfirmPending={(visits) => {
-            setQuoteVisits((prev) => ({ ...prev, [activeQuote.id]: visits }));
-            if (visits.length > 0) setNoSiteVisit(false);
-          }}
-          onBooked={(msg) => {
-            setSchedOpen(false);
-            setBanner({ type: 'ok', text: msg });
-          }}
-        />
       </Layout>
     );
   }

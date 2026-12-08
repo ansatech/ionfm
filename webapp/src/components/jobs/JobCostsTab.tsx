@@ -7,6 +7,8 @@ import {
   ClipboardList,
   Eye,
   FileText,
+  List,
+  ListOrdered,
   Mail,
   MoreHorizontal,
   Plus,
@@ -110,6 +112,10 @@ export function JobCostsTab({
   onPreviewAtt,
   onPreviewQuote,
   onSendQuote,
+  quoteDesc,
+  onChangeQuoteDesc,
+  quoteIntNote,
+  onChangeQuoteIntNote,
   onCustomAddLine,
   onCustomPatchLine,
   onCustomDeleteLine,
@@ -123,6 +129,10 @@ export function JobCostsTab({
   onPreviewAtt: (att: { filename: string; mimeType: string; dataUrl: string }) => void;
   onPreviewQuote?: () => void;
   onSendQuote?: () => void;
+  quoteDesc?: string;
+  onChangeQuoteDesc?: (v: string) => void;
+  quoteIntNote?: string;
+  onChangeQuoteIntNote?: (v: string) => void;
   onCustomAddLine?: (line: {
     description: string;
     qty: number;
@@ -1228,8 +1238,95 @@ export function JobCostsTab({
         </div>
       </section>
 
-      {/* Bottom 3-column row: Engineer time | Parts / POs | Engineer documents */}
-      {job.type !== 'QUOTE' && (
+      {/* Bottom 3-column row: Quote cards (Quoted works / Internal notes / Site visit notes and materials) OR Job cards */}
+      {job.type === 'QUOTE' ? (
+        <div className="c3">
+          <section className="ion-card cnb space-y-2.5">
+            <div className="njch" style={{ marginBottom: 4 }}>
+              <div>
+                <h2>Quoted works description</h2>
+                <p>Goes on the quote. Same text as the Quote tab.</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onChangeQuoteDesc?.(quoteDesc ? `${quoteDesc}\n• ` : '• ')}
+                className="chipb"
+              >
+                <List className="w-3.5 h-3.5 text-[var(--muted)]" />
+                <span>Bullets</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeQuoteDesc?.(quoteDesc ? `${quoteDesc}\n1. ` : '1. ')}
+                className="chipb"
+              >
+                <ListOrdered className="w-3.5 h-3.5 text-[var(--muted)]" />
+                <span>Numbers</span>
+              </button>
+            </div>
+            <textarea
+              rows={5}
+              value={quoteDesc || ''}
+              onChange={(e) => onChangeQuoteDesc?.(e.target.value)}
+              className="w-full p-3 rounded-[12px] border border-[var(--line)] bg-white text-[13px] leading-relaxed focus:outline-none focus:border-[var(--limeDeep)]"
+            />
+          </section>
+
+          <section className="ion-card cnb space-y-2.5">
+            <div className="njch" style={{ marginBottom: 4 }}>
+              <div>
+                <h2>Internal notes</h2>
+                <p>Office only. Same notes as the Quote tab.</p>
+              </div>
+            </div>
+            <textarea
+              rows={6}
+              value={quoteIntNote || ''}
+              onChange={(e) => onChangeQuoteIntNote?.(e.target.value)}
+              placeholder="Add an internal note"
+              className="w-full p-3 rounded-[12px] border border-[var(--line)] bg-white text-[13px] leading-relaxed focus:outline-none focus:border-[var(--limeDeep)]"
+            />
+          </section>
+
+          <section className="ion-card cnb">
+            <div className="njch">
+              <div>
+                <h2>Site visit notes and materials</h2>
+                <p>What the engineer found and said the job needs. Materials are already in the costs above.</p>
+              </div>
+              <button type="button" className="c4-btn sm" onClick={() => setAddTab('van')}>
+                <Plus />
+                Add
+              </button>
+            </div>
+            {vanParts.length === 0 ? (
+              <div className="docsempty">Nothing from a site visit yet.</div>
+            ) : (
+              <div className="vnl">
+                {vanParts.map((l) => (
+                  <div className="vnr" key={l.id}>
+                    <div className="grow">
+                      <b>{l.description}</b>
+                      <small>
+                        <span className="num">
+                          {l.qty} × {l.tbc ? 'cost not known' : formatGBP(l.unitCost)}
+                        </span>{' '}
+                        · Van stock
+                      </small>
+                    </div>
+                    <b className="num">{formatGBP(l.qty * l.unitCost)}</b>
+                    <button type="button" className="c4-circ xs" onClick={() => deleteLine(l)} aria-label="Remove">
+                      <X />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      ) : (
       <div className="c3">
         <section className="ion-card cnb">
           <div className="njch">

@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ChevronLeft, ChevronRight, Plus, User, Users } from 'lucide-react';
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, Plus, Users } from 'lucide-react';
 import { Layout } from '../components/Layout';
-import { AlertBanner, Avatar, Button, Dropdown, Modal, StatusBadge } from '../components/ui';
+import { AlertBanner, Button, Dropdown, Modal, StatusBadge } from '../components/ui';
 import { api } from '../lib/api';
-import type { JobStatus } from '../lib/constants';
+import { STATUS_META, TYPE_META, type JobStatus, type JobType } from '../lib/constants';
 
 interface EngineerRow {
   id: number;
@@ -29,6 +29,7 @@ interface VisitRow {
     id: number;
     jobNumber: number;
     name: string;
+    type?: JobType;
     category: string;
     status: JobStatus;
     client: { id: number; name: string };
@@ -48,6 +49,27 @@ interface JobRow {
   assignments: { engineerId: number }[];
 }
 
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const ROWH = 22;
+const T0M = 0;
+const T1M = 24 * 60;
+
+const ord = (n: number) => {
+  const s = ['th', 'st', 'nd', 'rd'];
+  const v = n % 100;
+  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+};
+
+const toHM = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const initials = (n?: string) =>
+  (n || '')
+    .split(' ')
+    .filter((w) => /^[A-Za-z]/.test(w))
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join('') || '?';
+
 function getMonday(d: Date): Date {
   const copy = new Date(d);
   copy.setHours(0, 0, 0, 0);
@@ -61,14 +83,49 @@ function toISODate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+function dlab(d: Date): string {
+  return `${DAYS[d.getDay()]} ${ord(d.getDate())} ${MON[d.getMonth()]}`;
+}
+
 function timeMins(hhmm: string): number {
   const [h, m] = hhmm.split(':').map(Number);
   return (h || 0) * 60 + (m || 0);
 }
 
-const START_HOUR = 7;
-const END_HOUR = 19;
-const HOUR_HEIGHT = 48;
+function absLabel(t: string, note?: string | null): string {
+  if (t === 'LEAVE') return 'Annual leave';
+  if (t === 'SICK') return 'Sick';
+  if (t === 'TRAINING') return 'Training';
+  return note || 'Booked out';
+}
+
+function laneVisits(items: VisitRow[]) {
+  const sorted = [...items].sort((a, b) => timeMins(a.startTime) - timeMins(b.startTime));
+  const out: { v: VisitRow; l: number; n: number }[] = [];
+  let cluster: { v: VisitRow; l: number }[] = [];
+  let end = -1;
+  const flush = () => {
+    const lanesEnd: number[] = [];
+    cluster.forEach((c) => {
+      let l = lanesEnd.findIndex((e) => e <= timeMins(c.v.startTime));
+      if (l < 0) {
+        l = lanesEnd.length;
+        lanesEnd.push(0);
+      }
+      lanesEnd[l] = timeMins(c.v.endTime);
+      c.l = l;
+    });
+    cluster.forEach((c) => out.push({ ...c, n: lanesEnd.length }));
+    cluster = [];
+  };
+  sorted.forEach((v) => {
+    if (timeMins(v.startTime) >= end && cluster.length) flush();
+    cluster.push({ v, l: 0 });
+    end = Math.max(end, timeMins(v.endTime));
+  });
+  if (cluster.length) flush();
+  return out;
+}
 
 export function SchedulePage() {
   const [whoMode, setWhoMode] = useState<'one' | 'all'>('one');
@@ -84,7 +141,6 @@ export function SchedulePage() {
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [dragVisit, setDragVisit] = useState<VisitRow | null>(null);
 
-  // Book visit modal
   const [bookOpen, setBookOpen] = useState(false);
   const [bookJobId, setBookJobId] = useState('');
   const [bookDate, setBookDate] = useState(() => toISODate(new Date()));
@@ -94,13 +150,17 @@ export function SchedulePage() {
   const [bookReturn, setBookReturn] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  const scrollRef = React.useRef<HTMLDivElement>(null);
+  const todayIso = toISODate(new Date());
+
   const weekStart = useMemo(() => getMonday(anchorDate), [anchorDate]);
   const days = useMemo(() => {
     if (periodMode === 'day') {
       return [
         {
           iso: toISODate(anchorDate),
-          label: anchorDate.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
+          label: dlab(anchorDate),
+          weekend: anchorDate.getDay() === 0 || anchorDate.getDay() === 6,
         },
       ];
     }
@@ -109,7 +169,7 @@ export function SchedulePage() {
       d.setDate(weekStart.getDate() + i);
       return {
         iso: toISODate(d),
-        label: d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
+        label: dlab(d),
         weekend: d.getDay() === 0 || d.getDay() === 6,
       };
     });
@@ -141,17 +201,23 @@ export function SchedulePage() {
 
   useEffect(() => {
     load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [days]);
 
+  useEffect(() => {
+    if (!loading && whoMode === 'one' && scrollRef.current) {
+      scrollRef.current.scrollTop = ((7 * 60 - T0M) / 30) * ROWH - 4;
+    }
+  }, [loading, whoMode]);
+
+  const staff = useMemo(() => engineers.filter((e) => !e.isSubcontractor), [engineers]);
+  const subs = useMemo(() => engineers.filter((e) => e.isSubcontractor), [engineers]);
   const railEngineers = useMemo(
     () => engineers.filter((e) => !e.isSubcontractor || showSubs),
     [engineers, showSubs],
   );
+  const activeEngineer = engineers.find((e) => e.id === selectedEngId) || staff[0] || engineers[0] || null;
 
-  const activeEngineer =
-    railEngineers.find((e) => e.id === selectedEngId) || railEngineers[0] || null;
-
-  // Detect overlapping visits for the same engineer & date
   const clashPairs = useMemo(() => {
     const pairs: [VisitRow, VisitRow][] = [];
     for (let i = 0; i < visits.length; i++) {
@@ -160,11 +226,9 @@ export function SchedulePage() {
         const b = visits[j];
         if (a.engineerId !== b.engineerId || a.date !== b.date) continue;
         if (a.outcome === 'Completed' || b.outcome === 'Completed') continue;
-        const a0 = timeMins(a.startTime);
-        const a1 = timeMins(a.endTime);
-        const b0 = timeMins(b.startTime);
-        const b1 = timeMins(b.endTime);
-        if (a0 < b1 && b0 < a1) pairs.push([a, b]);
+        if (timeMins(a.startTime) < timeMins(b.endTime) && timeMins(b.startTime) < timeMins(a.endTime)) {
+          pairs.push([a, b]);
+        }
       }
     }
     return pairs;
@@ -201,10 +265,7 @@ export function SchedulePage() {
       method: 'PATCH',
       body: JSON.stringify({ date: targetDate, engineerId: targetEngId }),
     });
-    setBanner({
-      type: 'ok',
-      text: `Moved Job #${visit.job.jobNumber} to ${targetDate}`,
-    });
+    setBanner({ type: 'ok', text: `Moved Job #${visit.job.jobNumber} to ${targetDate}` });
     await load();
   }
 
@@ -237,362 +298,423 @@ export function SchedulePage() {
 
   const rangeLabel =
     periodMode === 'day'
-      ? anchorDate.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
-      : `${days[0].label} to ${days[days.length - 1].label}`;
+      ? dlab(anchorDate)
+      : `${ord(new Date(days[0].iso + 'T12:00').getDate())} ${MON[new Date(days[0].iso + 'T12:00').getMonth()]} to ${ord(new Date(days[days.length - 1].iso + 'T12:00').getDate())} ${MON[new Date(days[days.length - 1].iso + 'T12:00').getMonth()]}`;
 
-  const hours = Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, i) => START_HOUR + i);
+  const halfHours = useMemo(() => {
+    const out: number[] = [];
+    for (let m = T0M; m < T1M; m += 30) out.push(m);
+    return out;
+  }, []);
+
+  const dayIsoSet = useMemo(() => new Set(days.map((d) => d.iso)), [days]);
+
+  const renderRailGroup = (title: string, list: EngineerRow[]) => (
+    <div className="sjm-box sjm-ecol">
+      <h4>{title}</h4>
+      {list.length === 0 && <div className="sjm-empty">None set up</div>}
+      {list.map((eng) => {
+        const count = visits.filter((v) => v.engineerId === eng.id).length;
+        const offCount = eng.absences.filter((a) => dayIsoSet.has(a.date)).length;
+        const active = whoMode === 'one' && activeEngineer?.id === eng.id;
+        return (
+          <button
+            key={eng.id}
+            type="button"
+            onClick={() => {
+              setSelectedEngId(eng.id);
+              setWhoMode('one');
+            }}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={() => {
+              if (dragVisit) {
+                moveVisitTo(dragVisit, dragVisit.date, eng.id);
+                setDragVisit(null);
+              }
+            }}
+            className={`sjm-engr ${active ? 'on' : ''}`}
+          >
+            <span className={`sjm-av ${eng.isSubcontractor ? 'sub' : ''}`} style={{ background: eng.avatarColor }}>
+              {initials(eng.name)}
+            </span>
+            <span className="grow">
+              <b>{eng.name}</b>
+              <small>
+                {count} this week{offCount > 0 ? `, ${offCount} off` : ''}
+              </small>
+            </span>
+            {active && <Check className="w-4 h-4 text-[var(--limeInk)]" />}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
     <Layout title="Schedule">
       <div className="space-y-4">
         {banner && <AlertBanner type={banner.type} text={banner.text} />}
 
-        <section className="ion-card overflow-hidden">
-          <div className="grid grid-cols-1 lg:grid-cols-[225px_minmax(0,1fr)] min-h-[620px]">
-            {/* Left Engineer / Subcontractor Rail */}
-            <aside className="border-b lg:border-b-0 lg:border-r border-[var(--line2)] p-3 space-y-1.5 bg-[var(--soft)]/40">
-              <div className="px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-[var(--faint)]">
-                Engineers
-              </div>
-              {railEngineers.map((eng) => {
-                const count = visits.filter((v) => v.engineerId === eng.id).length;
-                const active = whoMode === 'one' && activeEngineer?.id === eng.id;
-                return (
+        <div className="grid grid-cols-1 lg:grid-cols-[290px_minmax(0,1fr)] gap-3.5 items-start">
+          {/* Left Engineers + Sub-contractors Rail */}
+          <aside className="space-y-3">
+            {renderRailGroup('Engineers', staff)}
+            {subs.length > 0 && renderRailGroup('Sub-contractors', subs)}
+          </aside>
+
+          {/* Right Diary Card */}
+          <section className="ion-card overflow-hidden flex flex-col min-w-0">
+            {/* Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-[var(--line)]">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="seg">
                   <button
-                    key={eng.id}
                     type="button"
-                    onClick={() => {
-                      setSelectedEngId(eng.id);
-                      setWhoMode('one');
-                    }}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={() => {
-                      if (dragVisit) {
-                        moveVisitTo(dragVisit, dragVisit.date, eng.id);
-                        setDragVisit(null);
-                      }
-                    }}
-                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[12px] text-left cursor-pointer transition-colors ${
-                      active
-                        ? 'bg-[var(--limeSoft)] text-[var(--limeInk)]'
-                        : 'hover:bg-white text-[var(--head)]'
-                    }`}
+                    onClick={() => setWhoMode('one')}
+                    className={whoMode === 'one' ? 'on' : ''}
                   >
-                    <Avatar initials={eng.code} color={eng.avatarColor} size="sm" />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-[13px] font-bold truncate">{eng.name}</div>
-                      <div className="text-[11px] text-[var(--muted)]">
-                        {count} visit{count === 1 ? '' : 's'}
-                        {eng.isSubcontractor ? ' · Sub' : ''}
-                      </div>
-                    </div>
+                    {activeEngineer && (
+                      <span
+                        className={`sjm-av ${activeEngineer.isSubcontractor ? 'sub' : ''}`}
+                        style={{ background: activeEngineer.avatarColor, width: 22, height: 22, fontSize: 9.5 }}
+                      >
+                        {initials(activeEngineer.name)}
+                      </span>
+                    )}
+                    <span>{activeEngineer ? `${activeEngineer.name}'s diary` : 'One engineer'}</span>
                   </button>
-                );
-              })}
-            </aside>
+                  <button
+                    type="button"
+                    onClick={() => setWhoMode('all')}
+                    className={whoMode === 'all' ? 'on' : ''}
+                  >
+                    <Users className="w-3.5 h-3.5" /> All engineers
+                  </button>
+                </div>
 
-            {/* Right Diary */}
-            <div className="flex flex-col min-w-0">
-              {/* Diary Toolbar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-[var(--line2)]">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <div className="seg">
-                    <button
-                      type="button"
-                      onClick={() => setWhoMode('one')}
-                      className={whoMode === 'one' ? 'on' : ''}
-                    >
-                      <User className="w-3.5 h-3.5" /> One engineer
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setWhoMode('all')}
-                      className={whoMode === 'all' ? 'on' : ''}
-                    >
-                      <Users className="w-3.5 h-3.5" /> All engineers
-                    </button>
-                  </div>
-
+                {whoMode === 'all' && (
                   <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--head)] cursor-pointer">
                     <input
                       type="checkbox"
                       checked={showSubs}
                       onChange={(e) => setShowSubs(e.target.checked)}
-                      className="accent-[var(--limeDeep)]"
+                      className="accent-[var(--limeDeep)] w-4 h-4"
                     />
                     Sub-contractors
                   </label>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => shiftDate(periodMode === 'day' ? -1 : -7)}
-                    className="w-8 h-8 rounded-full border border-[var(--line)] bg-white flex items-center justify-center cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <b className="text-[13.5px] text-[var(--head)] px-2">{rangeLabel}</b>
-                  <button
-                    type="button"
-                    onClick={() => shiftDate(periodMode === 'day' ? 1 : 7)}
-                    className="w-8 h-8 rounded-full border border-[var(--line)] bg-white flex items-center justify-center cursor-pointer"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {clashPairs.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowClashes((v) => !v)}
-                      className="h-9 px-3 rounded-full bg-[var(--redSoft)] text-[var(--redInk)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <AlertTriangle className="w-3.5 h-3.5" />
-                      {clashPairs.length} clash{clashPairs.length === 1 ? '' : 'es'}
-                    </button>
-                  )}
-
-                  <div className="seg">
-                    <button
-                      type="button"
-                      onClick={() => setPeriodMode('day')}
-                      className={periodMode === 'day' ? 'on' : ''}
-                    >
-                      Day
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPeriodMode('week')}
-                      className={periodMode === 'week' ? 'on' : ''}
-                    >
-                      Week
-                    </button>
-                  </div>
-
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      setBookJobId(unscheduled[0] ? String(unscheduled[0].id) : jobs[0] ? String(jobs[0].id) : '');
-                      setBookOpen(true);
-                    }}
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Book visit
-                  </Button>
-                </div>
+                )}
               </div>
 
-              {showClashes && clashPairs.length > 0 && (
-                <div className="px-5 py-3 bg-[var(--redSoft)] border-b border-[var(--redLine)] text-xs text-[var(--redInk)] space-y-1">
-                  {clashPairs.map(([a, b], i) => (
-                    <div key={i} className="font-semibold">
-                      Clash on {a.date}: #{a.job.jobNumber} ({a.startTime}–{a.endTime}) overlaps #{b.job.jobNumber} ({b.startTime}–{b.endTime})
-                    </div>
-                  ))}
-                </div>
-              )}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => shiftDate(periodMode === 'day' ? -1 : -7)}
+                  className="sjm-iconb"
+                  aria-label="Previous"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <b className="text-[14px] text-[var(--head)] min-w-[140px] text-center">{rangeLabel}</b>
+                <button
+                  type="button"
+                  onClick={() => shiftDate(periodMode === 'day' ? 1 : 7)}
+                  className="sjm-iconb"
+                  aria-label="Next"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
 
-              {/* Hourly Time-Grid or Matrix */}
-              {loading ? (
-                <div className="p-10 text-center text-xs text-[var(--muted)]">Loading diary...</div>
-              ) : whoMode === 'all' && periodMode === 'week' ? (
-                <div className="overflow-x-auto flex-1">
-                  <table className="ion-table text-xs min-w-[920px]">
-                    <thead>
-                      <tr>
-                        <th className="w-40">Engineer</th>
-                        {days.map((d) => (
-                          <th key={d.iso}>{d.label}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {railEngineers.map((eng) => (
-                        <tr key={eng.id}>
-                          <td>
-                            <div className="flex items-center gap-2">
-                              <Avatar initials={eng.code} color={eng.avatarColor} size="sm" />
-                              <b className="text-[var(--head)]">{eng.name}</b>
-                            </div>
-                          </td>
-                          {days.map((d) => {
-                            const dayVisits = visits.filter(
-                              (v) => v.engineerId === eng.id && v.date === d.iso,
-                            );
-                            const ab = eng.absences.filter((a) => a.date === d.iso);
-                            return (
-                              <td
-                                key={d.iso}
-                                onDragOver={(e) => e.preventDefault()}
-                                onDrop={() => {
-                                  if (dragVisit) {
-                                    moveVisitTo(dragVisit, d.iso, eng.id);
-                                    setDragVisit(null);
-                                  }
-                                }}
-                                className="align-top min-w-[120px]"
-                              >
-                                <div className="space-y-1">
-                                  {ab.map((a) => (
-                                    <div
-                                      key={a.id}
-                                      className="px-2 py-1 rounded-lg bg-[var(--amberSoft)] text-[var(--amberInk)] font-bold text-[11px]"
-                                    >
-                                      {a.type}
-                                    </div>
-                                  ))}
-                                  {dayVisits.map((v) => (
-                                    <Link
-                                      key={v.id}
-                                      to={`/jobs/${v.job.jobNumber}`}
-                                      draggable
-                                      onDragStart={() => setDragVisit(v)}
-                                      className={`block p-2 rounded-[10px] border text-[11px] bg-white hover:border-[var(--lime)] ${
-                                        clashIds.has(v.id)
-                                          ? 'border-[var(--red)] bg-[var(--redSoft)]/50'
-                                          : 'border-[var(--line)]'
-                                      }`}
-                                    >
-                                      <b className="num text-[var(--head)]">{v.startTime}</b> #{v.job.jobNumber}{' '}
-                                      <span className="text-[var(--muted)] block truncate">{v.job.client.name}</span>
-                                    </Link>
-                                  ))}
-                                </div>
-                              </td>
-                            );
-                          })}
-                        </tr>
+              <div className="flex items-center gap-2">
+                {clashPairs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowClashes((v) => !v)}
+                    className="h-9 px-3 rounded-full bg-[var(--redSoft)] text-[var(--redInk)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    {clashPairs.length} {clashPairs.length === 1 ? 'clash' : 'clashes'}
+                  </button>
+                )}
+
+                <div className="seg">
+                  <button type="button" onClick={() => setPeriodMode('day')} className={periodMode === 'day' ? 'on' : ''}>
+                    Day
+                  </button>
+                  <button type="button" onClick={() => setPeriodMode('week')} className={periodMode === 'week' ? 'on' : ''}>
+                    Week
+                  </button>
+                </div>
+
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setBookJobId(unscheduled[0] ? String(unscheduled[0].id) : jobs[0] ? String(jobs[0].id) : '');
+                    setBookOpen(true);
+                  }}
+                >
+                  <Plus className="w-3.5 h-3.5" /> Book visit
+                </Button>
+              </div>
+            </div>
+
+            {showClashes && clashPairs.length > 0 && (
+              <div className="px-5 py-3 bg-[var(--redSoft)] border-b border-[var(--redLine)] text-xs text-[var(--redInk)] space-y-1">
+                {clashPairs.map(([a, b], i) => (
+                  <div key={i} className="font-semibold">
+                    Clash on {a.date}: #{a.job.jobNumber} ({a.startTime}–{a.endTime}) overlaps #{b.job.jobNumber} ({b.startTime}–{b.endTime})
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {loading ? (
+              <div className="p-10 text-center text-xs text-[var(--muted)]">Loading diary...</div>
+            ) : whoMode === 'all' && periodMode === 'week' ? (
+              /* ALL ENGINEERS WEEK MATRIX */
+              <div className="overflow-x-auto flex-1">
+                <table className="w-full border-collapse text-xs min-w-[1020px]">
+                  <thead>
+                    <tr className="bg-[var(--soft)] border-b border-[var(--line)]">
+                      <th className="w-44 px-3 py-2.5 text-left text-[12px] font-bold text-[var(--muted)]" />
+                      {days.map((d) => (
+                        <th
+                          key={d.iso}
+                          className={`px-3 py-2.5 text-center text-[12px] font-bold border-l border-[var(--line2)] ${
+                            d.iso === todayIso
+                              ? 'bg-[var(--limeSoft)] text-[var(--limeInk)]'
+                              : d.weekend
+                                ? 'bg-[#F1F2EF] text-[var(--muted)]'
+                                : 'text-[var(--head)]'
+                          }`}
+                        >
+                          {d.label}
+                        </th>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <div className="overflow-x-auto flex-1">
-                  {(() => {
-                    const cols =
-                      whoMode === 'one' && activeEngineer
-                        ? days.map((d) => ({
-                            key: `${activeEngineer.id}|${d.iso}`,
-                            label: d.label,
-                            date: d.iso,
-                            engId: activeEngineer.id,
-                          }))
-                        : railEngineers.map((eng) => ({
-                            key: `${eng.id}|${days[0].iso}`,
-                            label: eng.name,
-                            date: days[0].iso,
-                            engId: eng.id,
-                          }));
-
-                    return (
-                      <div className="min-w-[820px]">
-                        <div
-                          className="grid border-b border-[var(--line2)] bg-[var(--soft)]"
-                          style={{ gridTemplateColumns: `56px repeat(${cols.length}, minmax(130px, 1fr))` }}
-                        >
-                          <div />
-                          {cols.map((c) => (
-                            <div
-                              key={c.key}
-                              className="px-3 py-2.5 text-xs font-bold text-[var(--head)] border-l border-[var(--line2)] truncate"
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {railEngineers.map((eng) => (
+                      <tr key={eng.id} className="border-b border-[var(--line2)]">
+                        <td className="px-3 py-2.5 align-top">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`sjm-av ${eng.isSubcontractor ? 'sub' : ''}`}
+                              style={{ background: eng.avatarColor }}
                             >
-                              {c.label}
-                            </div>
-                          ))}
-                        </div>
-
-                        <div
-                          className="grid relative"
-                          style={{ gridTemplateColumns: `56px repeat(${cols.length}, minmax(130px, 1fr))` }}
-                        >
-                          {/* Hour labels */}
-                          <div>
-                            {hours.map((h) => (
-                              <div
-                                key={h}
-                                style={{ height: HOUR_HEIGHT }}
-                                className="text-[11px] font-semibold text-[var(--muted)] pr-2 text-right pt-1 border-b border-[var(--line2)] num"
-                              >
-                                {String(h).padStart(2, '0')}:00
-                              </div>
-                            ))}
+                              {initials(eng.name)}
+                            </span>
+                            <b className="text-[13px] text-[var(--head)] truncate">{eng.name}</b>
                           </div>
-
-                          {/* Day / Engineer columns */}
-                          {cols.map((c) => {
-                            const colVisits = visits.filter(
-                              (v) => v.engineerId === c.engId && v.date === c.date,
-                            );
-                            return (
-                              <div
-                                key={c.key}
-                                onDragOver={(e) => e.preventDefault()}
-                                onDrop={() => {
-                                  if (dragVisit) {
-                                    moveVisitTo(dragVisit, c.date, c.engId);
-                                    setDragVisit(null);
-                                  }
-                                }}
-                                style={{ height: hours.length * HOUR_HEIGHT }}
-                                className="relative border-l border-[var(--line2)]"
-                              >
-                                {hours.map((h) => (
+                        </td>
+                        {days.map((d) => {
+                          const dayVisits = visits.filter((v) => v.engineerId === eng.id && v.date === d.iso);
+                          const ab = eng.absences.filter((a) => a.date === d.iso);
+                          return (
+                            <td
+                              key={d.iso}
+                              onDragOver={(e) => e.preventDefault()}
+                              onDrop={() => {
+                                if (dragVisit) {
+                                  moveVisitTo(dragVisit, d.iso, eng.id);
+                                  setDragVisit(null);
+                                }
+                              }}
+                              className={`align-top p-1.5 min-w-[130px] border-l border-[var(--line2)] ${
+                                d.weekend ? 'bg-[#FAFAF8]' : d.iso === todayIso ? 'bg-[#FBFDF6]' : ''
+                              }`}
+                            >
+                              <div className="space-y-1.5">
+                                {ab.map((a) => (
                                   <div
-                                    key={h}
-                                    style={{ height: HOUR_HEIGHT }}
-                                    className="border-b border-[var(--line2)]/70"
-                                  />
+                                    key={a.id}
+                                    className="px-2.5 py-1.5 rounded-[8px] bg-[#ECEEF0] text-[var(--head)] font-bold text-[11.5px]"
+                                  >
+                                    {absLabel(a.type, a.note)}
+                                  </div>
                                 ))}
-
-                                {colVisits.map((v) => {
-                                  const sMin = Math.max(START_HOUR * 60, timeMins(v.startTime));
-                                  const eMin = Math.max(sMin + 30, timeMins(v.endTime));
-                                  const top = ((sMin - START_HOUR * 60) / 60) * HOUR_HEIGHT;
-                                  const height = Math.max(38, ((eMin - sMin) / 60) * HOUR_HEIGHT);
+                                {dayVisits.map((v) => {
+                                  const jType = (v.job.type || 'CALL').toLowerCase();
+                                  const S = STATUS_META[v.job.status] || STATUS_META.ALLOCATED;
                                   return (
                                     <Link
                                       key={v.id}
                                       to={`/jobs/${v.job.jobNumber}`}
                                       draggable
                                       onDragStart={() => setDragVisit(v)}
-                                      style={{ top, height }}
-                                      className={`absolute left-1 right-1 rounded-[12px] p-2 border overflow-hidden shadow-xs transition-shadow hover:shadow-md ${
-                                        clashIds.has(v.id)
-                                          ? 'bg-[var(--redSoft)] border-[var(--red)]'
-                                          : 'bg-[var(--limeSoft)] border-[var(--limeLine)]'
-                                      }`}
+                                      className={`block p-2 rounded-[8px] border-l-4 text-[11px] bg-[var(--soft)] hover:shadow-sm ${
+                                        jType === 'call'
+                                          ? 'bg-[#FDF1EE] border-l-[#E07A62]'
+                                          : jType === 'service'
+                                            ? 'bg-[#F3F8EA] border-l-[var(--lime)]'
+                                            : jType === 'project'
+                                              ? 'bg-[#E8F5F3] border-l-[#2E9C93]'
+                                              : 'bg-[#EAF1F8] border-l-[#3D7CC0]'
+                                      } ${clashIds.has(v.id) ? 'outline outline-2 outline-[#E58C8C]' : ''}`}
                                     >
-                                      <div className="flex items-center justify-between gap-1 text-[11px]">
-                                        <b className="num text-[var(--head)]">
-                                          {v.startTime}–{v.endTime}
-                                        </b>
-                                        <StatusBadge status={v.job.status} />
+                                      <div className="flex items-center justify-between gap-1">
+                                        <b className="num text-[var(--muted)]">{v.startTime}</b>
+                                        <span
+                                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold"
+                                          style={{ background: S.bg, color: S.ink }}
+                                        >
+                                          <i className="w-1.5 h-1.5 rounded-full" style={{ background: S.color }} />
+                                          {S.short}
+                                        </span>
                                       </div>
-                                      <div className="text-[12px] font-bold text-[var(--head)] truncate mt-0.5">
-                                        #{v.job.jobNumber} · {v.job.name}
+                                      <div className="font-bold text-[var(--head)] truncate mt-0.5">
+                                        {TYPE_META[v.job.type || 'CALL']?.label} · Job {v.job.jobNumber}
                                       </div>
-                                      <div className="text-[11px] text-[var(--muted)] truncate">
-                                        {v.job.client.name}
-                                      </div>
+                                      <div className="text-[var(--muted)] truncate">{v.job.client.name}</div>
                                     </Link>
                                   );
                                 })}
                               </div>
-                            );
-                          })}
-                        </div>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              /* ONE ENGINEER DIARY (30-min grid with side-by-side lanes matching prototype) */
+              <div className="overflow-auto max-h-[calc(100vh-220px)] min-h-[540px]" ref={scrollRef}>
+                {(() => {
+                  const cols =
+                    whoMode === 'one' && activeEngineer
+                      ? days.map((d) => ({
+                          key: `${activeEngineer.id}|${d.iso}`,
+                          label: d.label,
+                          date: d.iso,
+                          engId: activeEngineer.id,
+                          weekend: d.weekend,
+                        }))
+                      : railEngineers.map((eng) => ({
+                          key: `${eng.id}|${days[0].iso}`,
+                          label: eng.name,
+                          date: days[0].iso,
+                          engId: eng.id,
+                          weekend: false,
+                        }));
+
+                  const tpl = `52px repeat(${cols.length}, minmax(160px, 1fr))`;
+
+                  return (
+                    <div style={{ minWidth: 52 + cols.length * 160 }}>
+                      <div
+                        className="sticky top-0 z-10 grid h-8 border-b border-[var(--line)] bg-[var(--soft)]"
+                        style={{ gridTemplateColumns: tpl }}
+                      >
+                        <div className="sticky left-0 z-20 bg-[var(--soft)]" />
+                        {cols.map((c) => (
+                          <div
+                            key={c.key}
+                            className={`flex items-center justify-center px-2 text-xs font-bold border-l border-[var(--line2)] truncate ${
+                              c.date === todayIso
+                                ? 'bg-[var(--limeSoft)] text-[var(--limeInk)]'
+                                : c.weekend
+                                  ? 'bg-[#F1F2EF] text-[var(--muted)]'
+                                  : 'text-[var(--head)]'
+                            }`}
+                          >
+                            {c.label}
+                          </div>
+                        ))}
                       </div>
-                    );
-                  })()}
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
+
+                      <div className="grid" style={{ gridTemplateColumns: tpl }}>
+                        <div className="sticky left-0 z-10 bg-white sjm-times">
+                          {halfHours.map((m) => (
+                            <div key={m} style={{ height: ROWH }}>
+                              {m % 60 ? '' : toHM(m)}
+                            </div>
+                          ))}
+                        </div>
+
+                        {cols.map((c) => {
+                          const colVisits = visits.filter((v) => v.engineerId === c.engId && v.date === c.date);
+                          const engObj = engineers.find((e) => e.id === c.engId);
+                          const abs = (engObj?.absences || []).filter((a) => a.date === c.date);
+                          return (
+                            <div
+                              key={c.key}
+                              onDragOver={(e) => e.preventDefault()}
+                              onDrop={() => {
+                                if (dragVisit) {
+                                  moveVisitTo(dragVisit, c.date, c.engId);
+                                  setDragVisit(null);
+                                }
+                              }}
+                              style={{ height: halfHours.length * ROWH }}
+                              className={`sjm-dcol ${c.date === todayIso ? 'tday' : ''} ${c.weekend ? 'we' : ''} ${abs.length ? 'abs' : ''}`}
+                            >
+                              {abs.map((a) => (
+                                <span key={a.id} className="sjm-abs">
+                                  {absLabel(a.type, a.note)}
+                                </span>
+                              ))}
+
+                              {laneVisits(colVisits).map(({ v, l, n }) => {
+                                const sMin = timeMins(v.startTime);
+                                const eMin = Math.max(sMin + 30, timeMins(v.endTime));
+                                const top = ((sMin - T0M) / 30) * ROWH + 1;
+                                const height = Math.max(ROWH, ((eMin - sMin) / 30) * ROWH - 2);
+                                const jType = (v.job.type || 'CALL').toLowerCase();
+                                const S = STATUS_META[v.job.status] || STATUS_META.ALLOCATED;
+                                const style: React.CSSProperties = {
+                                  top,
+                                  height,
+                                  ...(n > 1
+                                    ? {
+                                        left: `calc(3px + (100% - 6px) * ${l} / ${n})`,
+                                        right: 'auto',
+                                        width: `calc((100% - 6px) / ${n} - 2px)`,
+                                      }
+                                    : {}),
+                                };
+                                return (
+                                  <Link
+                                    key={v.id}
+                                    to={`/jobs/${v.job.jobNumber}`}
+                                    draggable
+                                    onDragStart={() => setDragVisit(v)}
+                                    style={style}
+                                    className={`sjm-dt ${jType} ${clashIds.has(v.id) ? '!outline !outline-2 !outline-[#E58C8C]' : ''}`}
+                                  >
+                                    <div className="dtr">
+                                      <b>
+                                        {v.startTime} to {v.endTime}
+                                      </b>
+                                      <span className="dtst" style={{ background: S.bg, color: S.ink }}>
+                                        <i style={{ background: S.color }} />
+                                        {S.short}
+                                      </span>
+                                    </div>
+                                    <span className={`dtty ${jType}`}>
+                                      {TYPE_META[v.job.type || 'CALL']?.label} · Job {v.job.jobNumber}
+                                    </span>
+                                    <span className="dtn">{v.job.name}</span>
+                                    <span className="dts">{v.job.client.name}</span>
+                                    <span className="dts">{v.job.site.name}</span>
+                                    {v.job.site.postcode && <span className="dts">{v.job.site.postcode}</span>}
+                                  </Link>
+                                );
+                              })}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+          </section>
+        </div>
       </div>
 
-      {/* Book Visit Modal */}
       <Modal open={bookOpen} onClose={() => setBookOpen(false)} title="Book engineer visit">
         <form onSubmit={submitBooking} className="space-y-3 text-xs">
           <div>
@@ -629,7 +751,7 @@ export function SchedulePage() {
                         : 'bg-white border-[var(--line)]'
                     }`}
                   >
-                    {eng.code} · {eng.name}
+                    {initials(eng.name)} · {eng.name}
                   </button>
                 );
               })}
