@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Calendar, CalendarPlus, Download, Plus, QrCode, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, Calendar, Download, Edit3, Eye, FileText, Plus, Printer, QrCode, Search, ShieldCheck, X } from 'lucide-react';
 import { Layout } from '../components/Layout';
-import { AlertBanner, Button, Dropdown, EmptyState, Modal, SearchInput } from '../components/ui';
+import { AlertBanner, Button, Dropdown, EmptyState, Modal, SearchInput, StatusBadge } from '../components/ui';
 import { api } from '../lib/api';
-import { CATEGORIES, formatDateShort } from '../lib/constants';
+import { CATEGORIES, formatDateShort, type JobStatus } from '../lib/constants';
 import { exportToCsv } from '../lib/csv';
 
 interface AssetRow {
@@ -24,6 +24,14 @@ interface AssetRow {
   lastServiceAt?: string | null;
   nextServiceDue?: string | null;
   site: { id: number; name: string; client: { id: number; name: string } };
+  jobAssets?: {
+    id: number;
+    formStatus: string;
+    notes?: string | null;
+    completedAt?: string | null;
+    assignedEngineer?: { id: number; name: string } | null;
+    job: { id: number; jobNumber: number; name: string; status: JobStatus; createdAt: string };
+  }[];
 }
 
 interface ClientOpt {
@@ -69,7 +77,13 @@ export function AssetsPage() {
     const p = Number(searchParams.get('id'));
     return p > 0 ? p : null;
   });
-  const [assetTab, setAssetTab] = useState<'details' | 'history'>('details');
+  const [assetDetail, setAssetDetail] = useState<AssetRow | null>(null);
+  const [assetDocs, setAssetDocs] = useState<{ id: number; title: string; category: string; mimeType?: string | null; dataUrl: string; engineerVisible: boolean; uploadedBy?: string | null; createdAt: string }[]>([]);
+  const [jobSearch, setJobSearch] = useState('');
+  const [shPage, setShPage] = useState(0);
+  const [jbPage, setJbPage] = useState(0);
+  const assetDocRef = useRef<HTMLInputElement>(null);
+  const assetPhotoRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -129,6 +143,19 @@ export function AssetsPage() {
     if (p > 0) setSelectedAssetId(p);
   }, [searchParams]);
 
+  useEffect(() => {
+    if (!selectedAssetId) {
+      setAssetDetail(null);
+      setAssetDocs([]);
+      return;
+    }
+    setShPage(0);
+    setJbPage(0);
+    setJobSearch('');
+    api<AssetRow>(`/assets/${selectedAssetId}`).then(setAssetDetail).catch(() => {});
+    api<typeof assetDocs>(`/records/asset/${selectedAssetId}/documents`).then(setAssetDocs).catch(() => setAssetDocs([]));
+  }, [selectedAssetId]);
+
   const counts = useMemo(() => {
     const now = Date.now();
     const in30 = now + 30 * 86400000;
@@ -162,7 +189,7 @@ export function AssetsPage() {
     });
   }, [assets, status, clientFilter, siteFilter, categoryFilter, condFilter, q]);
 
-  const activeAsset = assets.find((a) => a.id === selectedAssetId) || null;
+  const activeAsset = assetDetail && assetDetail.id === selectedAssetId ? assetDetail : assets.find((a) => a.id === selectedAssetId) || null;
 
   function openAddModal() {
     setPhotoPreview('');
@@ -251,94 +278,538 @@ export function AssetsPage() {
       <div className="space-y-4">
         {banner && <AlertBanner type={banner.type} text={banner.text} />}
 
-        {activeAsset ? (
+        {activeAsset ? (() => {
+          const overMs = activeAsset.nextServiceDue ? Date.now() - new Date(activeAsset.nextServiceDue).getTime() : 0;
+          const overDays = overMs > 0 ? Math.floor(overMs / 86400000) : 0;
+          const cond = CONDITION_META[activeAsset.condition || 'Good'] || CONDITION_META.Good;
+          const freqLabel =
+            activeAsset.ppmIntervalDays <= 31
+              ? 'Monthly'
+              : activeAsset.ppmIntervalDays <= 95
+                ? 'Quarterly'
+                : activeAsset.ppmIntervalDays <= 185
+                  ? '6-monthly'
+                  : 'Annual';
+          return (
           <div className="space-y-4">
-            <section className="ion-card p-6 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setSelectedAssetId(null);
-                    setSearchParams({});
-                  }}
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" /> Back to assets
-                </Button>
-                <div>
-                  <h2 className="m-0 text-[20px] font-extrabold text-[var(--head)]">{activeAsset.name}</h2>
-                  <p className="m-0 text-xs text-[var(--muted)]">
-                    {activeAsset.category} · {activeAsset.assetTag} · {activeAsset.site.client?.name} /{' '}
-                    {activeAsset.site.name}
-                  </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedAssetId(null);
+                setSearchParams({});
+              }}
+              className="text-xs font-bold text-[var(--limeInk)] hover:underline cursor-pointer"
+            >
+              ‹ All assets
+            </button>
+
+            {/* Header card */}
+            <section className="ion-card p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-4 min-w-0">
+                <span className="w-16 h-16 rounded-[14px] bg-[#64695D] text-white/85 flex items-center justify-center shrink-0 text-sm font-extrabold">
+                  {activeAsset.category.slice(0, 2).toUpperCase()}
+                </span>
+                <div className="min-w-0 space-y-1">
+                  <div className="text-[12px] text-[var(--muted)] font-semibold">
+                    {activeAsset.site.client?.name} · {activeAsset.site.name}
+                  </div>
+                  <h2 className="m-0 text-[22px] font-extrabold text-[var(--head)] tracking-[-0.3px] leading-tight">
+                    {activeAsset.name}
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-2 text-xs pt-0.5">
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--soft)] border border-[var(--line2)] font-bold text-[var(--head)] num">
+                      {activeAsset.assetTag}
+                    </span>
+                    <span className="text-[var(--muted)]">
+                      {[activeAsset.category, activeAsset.location].filter(Boolean).join(', ')}
+                    </span>
+                    <span
+                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-bold"
+                      style={{ background: cond.bg, color: cond.ink }}
+                    >
+                      <i className="w-1.5 h-1.5 rounded-full" style={{ background: cond.dot }} />
+                      {cond.label}
+                    </span>
+                    {overDays > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--redSoft)] text-[var(--redInk)] text-[11.5px] font-bold">
+                        <AlertTriangle className="w-3 h-3" />
+                        {overDays} days overdue
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
-              <Button onClick={() => logPpm(activeAsset.id)}>
-                <CalendarPlus className="w-4 h-4" /> Log PPM job
-              </Button>
-            </section>
 
-            <section className="ion-card overflow-hidden">
-              <div className="ion-tabs">
-                <button
-                  type="button"
-                  onClick={() => setAssetTab('details')}
-                  className={`ion-tab ${assetTab === 'details' ? 'on' : ''}`}
-                >
-                  Details &amp; service
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={openAddModal} className="ion-btn ion-btn-sm h-10 px-4">
+                  <Edit3 className="w-3.5 h-3.5 text-[var(--muted)]" />
+                  <span>Edit</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setAssetTab('history')}
-                  className={`ion-tab ${assetTab === 'history' ? 'on' : ''}`}
-                >
-                  Compliance summary
+                <button type="button" onClick={() => navigate('/quotes?new=1')} className="ion-btn ion-btn-sm h-10 px-4">
+                  <FileText className="w-3.5 h-3.5 text-[var(--muted)]" />
+                  <span>Create quote</span>
+                </button>
+                <button type="button" onClick={() => logPpm(activeAsset.id)} className="ion-btn ion-btn-go ion-btn-sm h-10 px-4">
+                  <Plus className="w-4 h-4" />
+                  <span>Create job</span>
                 </button>
               </div>
-              <div className="p-6 space-y-4 text-xs">
-                <div
-                  className={`ppmb ${
-                    activeAsset.nextServiceDue && new Date(activeAsset.nextServiceDue).getTime() < Date.now()
-                      ? 'od'
-                      : ''
-                  }`}
-                >
-                  <Calendar className="w-[18px] h-[18px] shrink-0" />
-                  <div className="flex-1">
-                    <b className="block text-[13.5px]">
-                      Next service due: {formatDateShort(activeAsset.nextServiceDue)}
-                    </b>
-                    <span>
-                      Interval: every {activeAsset.ppmIntervalDays} days · Status: <b>{activeAsset.status}</b>
+            </section>
+
+            {/* Details + QR Card */}
+            <section className="ion-card p-6">
+              <div className="grid lg:grid-cols-[minmax(0,1fr)_190px] gap-6 items-start">
+                <div className="space-y-5">
+                  <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">Details</h3>
+                  <div className="grid sm:grid-cols-3 gap-y-4 gap-x-6 text-xs">
+                    <div>
+                      <div className="text-[11px] text-[var(--muted)] mb-0.5">Client</div>
+                      <b className="text-[13px] text-[var(--head)]">{activeAsset.site.client?.name || '—'}</b>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[var(--muted)] mb-0.5">Site</div>
+                      <b className="text-[13px] text-[var(--head)]">{activeAsset.site.name}</b>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[var(--muted)] mb-0.5">Location</div>
+                      <b className="text-[13px] text-[var(--head)]">{activeAsset.location || '—'}</b>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[var(--muted)] mb-0.5">Manufacturer</div>
+                      <b className="text-[13px] text-[var(--head)]">{activeAsset.manufacturer || '—'}</b>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[var(--muted)] mb-0.5">Model</div>
+                      <b className="text-[13px] text-[var(--head)]">{activeAsset.model || '—'}</b>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[var(--muted)] mb-0.5">Asset type</div>
+                      <b className="text-[13px] text-[var(--head)]">{activeAsset.category}</b>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[var(--muted)] mb-0.5">Installed</div>
+                      <b className="text-[13px] text-[var(--head)] num">{formatDateShort(activeAsset.installDate)}</b>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[var(--muted)] mb-0.5">Warranty</div>
+                      <b className="text-[13px] text-[var(--head)] num">
+                        {activeAsset.warrantyUntil
+                          ? `${new Date(activeAsset.warrantyUntil).getTime() < Date.now() ? 'Ended ' : 'Until '}${formatDateShort(activeAsset.warrantyUntil)}`
+                          : '—'}
+                      </b>
+                    </div>
+                  </div>
+
+                  <div className="pt-4 border-t border-[var(--line2)] text-xs">
+                    <div className="text-[11px] text-[var(--muted)] mb-0.5">Description</div>
+                    <div className="text-[13px] text-[var(--head)]">
+                      {activeAsset.serialNumber ? `Serial: ${activeAsset.serialNumber}` : `${activeAsset.name} (${activeAsset.category})`}
+                    </div>
+                  </div>
+
+                  <div className="pt-4 border-t border-[var(--line2)] text-xs">
+                    <div className="text-[11px] text-[var(--muted)] mb-1.5">On this asset</div>
+                    <span className="inline-flex items-center px-3 py-1 rounded-full border border-[var(--line)] bg-[var(--soft)] text-xs font-bold text-[var(--head)]">
+                      {activeAsset.category}
                     </span>
                   </div>
-                  <Button size="sm" onClick={() => logPpm(activeAsset.id)}>
-                    <Plus className="w-3.5 h-3.5" /> Log now
-                  </Button>
                 </div>
 
-                <div className="grid sm:grid-cols-3 gap-4">
-                  <div className="p-4 rounded-[14px] bg-[var(--soft)]">
-                    <div className="text-[var(--muted)]">Location</div>
-                    <div className="font-bold text-[var(--head)] mt-0.5">{activeAsset.location || '—'}</div>
+                <div className="lg:border-l lg:border-[var(--line2)] lg:pl-6 flex flex-col items-center text-center gap-2.5">
+                  <div className="p-2 rounded-xl border border-[var(--line2)] bg-white">
+                    <QrCode className="w-24 h-24 text-[var(--head)]" />
                   </div>
-                  <div className="p-4 rounded-[14px] bg-[var(--soft)]">
-                    <div className="text-[var(--muted)]">Make &amp; model</div>
-                    <div className="font-bold text-[var(--head)] mt-0.5">
-                      {[activeAsset.manufacturer, activeAsset.model].filter(Boolean).join(' ') || '—'}
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-[14px] bg-[var(--soft)]">
-                    <div className="text-[var(--muted)]">Serial number</div>
-                    <div className="font-bold text-[var(--head)] mt-0.5 num">
-                      {activeAsset.serialNumber || '—'}
-                    </div>
-                  </div>
+                  <p className="m-0 text-[11.5px] text-[var(--muted)] leading-snug">
+                    Engineers scan this to open the asset in the app.
+                  </p>
+                  <button type="button" onClick={() => window.print()} className="ion-btn ion-btn-sm h-9 px-3.5">
+                    <Printer className="w-3.5 h-3.5 text-[var(--muted)]" />
+                    <span>Print label</span>
+                  </button>
                 </div>
               </div>
             </section>
+
+            {/* Service Card */}
+            <section className="ion-card p-6 space-y-4">
+              <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">Service</h3>
+              <div className={`ppmb ${overDays > 0 ? 'od' : ''}`}>
+                <Calendar className="w-[18px] h-[18px] shrink-0" />
+                <div className="flex-1">
+                  <b className="block text-[13.5px]">
+                    {overDays > 0
+                      ? `Service overdue ${formatDateShort(activeAsset.nextServiceDue)}`
+                      : `Next service due ${formatDateShort(activeAsset.nextServiceDue)}`}
+                  </b>
+                  <span>{overDays > 0 ? 'No job is logged for it yet.' : `Status: ${activeAsset.status}`}</span>
+                </div>
+                <button type="button" onClick={() => logPpm(activeAsset.id)} className="ion-btn ion-btn-go ion-btn-sm h-9 px-3.5">
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Log now</span>
+                </button>
+              </div>
+
+              <div className="grid sm:grid-cols-3 gap-4 text-xs pt-1">
+                <div>
+                  <div className="text-[11px] text-[var(--muted)] mb-0.5">Interval</div>
+                  <b className="text-[13px] text-[var(--head)]">{freqLabel}</b>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--muted)] mb-0.5">Last service</div>
+                  <b className="text-[13px] text-[var(--head)] num">{formatDateShort(activeAsset.lastServiceAt)}</b>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--muted)] mb-0.5">Next due</div>
+                  <b className="text-[13px] text-[var(--head)] num">{formatDateShort(activeAsset.nextServiceDue)}</b>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--muted)] mb-0.5">Replacement due</div>
+                  <b className="text-[13px] text-[var(--head)] num">{formatDateShort(activeAsset.warrantyUntil)}</b>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--muted)] mb-0.5">Open jobs</div>
+                  <b className="text-[13px] text-[var(--head)] num">
+                    {(() => {
+                      const oj = (activeAsset.jobAssets || []).filter((ja) => !['COMPLETED', 'REQINV', 'INVOICED', 'ARCHIVED'].includes(ja.job.status)).length;
+                      return oj > 0 ? oj : 'None';
+                    })()}
+                  </b>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--muted)] mb-0.5">Certificates</div>
+                  <b className="text-[13px] text-[var(--head)] num">
+                    {(activeAsset.jobAssets || []).filter((ja) => ja.formStatus !== 'TODO').length}
+                  </b>
+                </div>
+              </div>
+            </section>
+
+            {/* Service history & Jobs */}
+            {(() => {
+              const jas = activeAsset.jobAssets || [];
+              const completed = jas.filter((ja) => ja.formStatus !== 'TODO');
+              const shPages = Math.max(1, Math.ceil(completed.length / 5));
+              const shRows = completed.slice(shPage * 5, (shPage + 1) * 5);
+              const qj = jobSearch.trim().toLowerCase();
+              const filteredJobs = jas.filter(
+                (ja) =>
+                  !qj ||
+                  `${ja.job.jobNumber} ${ja.job.name} ${ja.assignedEngineer?.name || ''}`.toLowerCase().includes(qj),
+              );
+              const jbPages = Math.max(1, Math.ceil(filteredJobs.length / 5));
+              const jbRows = filteredJobs.slice(jbPage * 5, (jbPage + 1) * 5);
+
+              return (
+                <div className="grid lg:grid-cols-2 gap-4 items-start">
+                  {/* Service history */}
+                  <section className="ion-card p-6 space-y-3">
+                    <div>
+                      <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">Service history</h3>
+                      <p className="m-0 text-xs text-[var(--muted)]">Every service with its certificate and photos.</p>
+                    </div>
+                    {completed.length === 0 ? (
+                      <div className="docsempty">No completed services logged yet.</div>
+                    ) : (
+                      <>
+                        <div className="overflow-x-auto">
+                          <table className="ion-table text-xs">
+                            <thead>
+                              <tr>
+                                <th>Date ↓</th>
+                                <th>Job</th>
+                                <th>Engineer</th>
+                                <th>Result</th>
+                                <th>Notes</th>
+                                <th className="text-right" />
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {shRows.map((ja) => (
+                                <tr key={ja.id}>
+                                  <td className="num text-[var(--muted)]">{formatDateShort(ja.completedAt || ja.job.createdAt)}</td>
+                                  <td>
+                                    <button
+                                      type="button"
+                                      onClick={() => navigate(`/jobs/${ja.job.jobNumber}`)}
+                                      className="font-bold text-[var(--limeInk)] underline num cursor-pointer"
+                                    >
+                                      {ja.job.jobNumber}
+                                    </button>
+                                  </td>
+                                  <td>{ja.assignedEngineer?.name || '—'}</td>
+                                  <td>
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                        ja.formStatus === 'FAIL'
+                                          ? 'bg-[var(--redSoft)] text-[var(--redInk)]'
+                                          : 'bg-[#E3F4EA] text-[#1C6B3D]'
+                                      }`}
+                                    >
+                                      {ja.formStatus === 'FAIL' ? 'Failed' : '✓ Passed'}
+                                    </span>
+                                  </td>
+                                  <td className="text-[var(--muted)] truncate max-w-[120px]">{ja.notes || ''}</td>
+                                  <td className="text-right">
+                                    <button
+                                      type="button"
+                                      onClick={() => navigate(`/jobs/${ja.job.jobNumber}`)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--limeSoft)] border border-[var(--limeLine)] text-[11.5px] font-bold text-[var(--limeInk)] cursor-pointer"
+                                    >
+                                      <ShieldCheck className="w-3 h-3" />
+                                      Certificate
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                        {shPages > 1 && (
+                          <div className="flex items-center gap-2 text-xs text-[var(--muted)] pt-1">
+                            <button type="button" disabled={shPage === 0} onClick={() => setShPage((p) => p - 1)} className="cursor-pointer disabled:opacity-40">
+                              <ChevronLeft className="w-4 h-4" />
+                            </button>
+                            <span>Page {shPage + 1} of {shPages}</span>
+                            <button type="button" disabled={shPage >= shPages - 1} onClick={() => setShPage((p) => p + 1)} className="cursor-pointer disabled:opacity-40">
+                              <ChevronRight className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </section>
+
+                  {/* Jobs */}
+                  <section className="ion-card p-6 space-y-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div>
+                        <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">Jobs</h3>
+                        <p className="m-0 text-xs text-[var(--muted)]">{jas.length} job{jas.length === 1 ? '' : 's'} for this asset.</p>
+                      </div>
+                      <div className="flex items-center gap-1.5 px-3 h-9 rounded-full border border-[var(--line)] bg-white w-44">
+                        <Search className="w-3.5 h-3.5 text-[var(--muted)]" />
+                        <input
+                          value={jobSearch}
+                          onChange={(e) => {
+                            setJobSearch(e.target.value);
+                            setJbPage(0);
+                          }}
+                          placeholder="Search"
+                          className="w-full bg-transparent text-xs focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    {filteredJobs.length === 0 ? (
+                      <div className="docsempty">No jobs linked to this asset yet.</div>
+                    ) : (
+                      <>
+                        <div className="overflow-x-auto">
+                          <table className="ion-table text-xs">
+                            <thead>
+                              <tr>
+                                <th>Date ↓</th>
+                                <th>Job</th>
+                                <th>Status</th>
+                                <th />
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {jbRows.map((ja) => (
+                                <tr key={ja.id} onClick={() => navigate(`/jobs/${ja.job.jobNumber}`)} className="cursor-pointer">
+                                  <td className="num text-[var(--muted)]">{formatDateShort(ja.job.createdAt)}</td>
+                                  <td>
+                                    <b className="text-[var(--head)] block">
+                                      {ja.job.jobNumber} {ja.job.name}
+                                    </b>
+                                    <span className="text-[11px] text-[var(--muted)]">
+                                      {ja.assignedEngineer?.name || 'Unassigned'}
+                                      {ja.formStatus !== 'TODO' ? `, ${ja.formStatus === 'FAIL' ? 'Fail' : 'Pass'}` : ''}
+                                    </span>
+                                  </td>
+                                  <td>
+                                    <StatusBadge status={ja.job.status} />
+                                  </td>
+                                  <td className="text-right text-[var(--muted)] font-bold">›</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                        {jbPages > 1 && (
+                          <div className="flex items-center gap-2 text-xs text-[var(--muted)] pt-1">
+                            <button type="button" disabled={jbPage === 0} onClick={() => setJbPage((p) => p - 1)} className="cursor-pointer disabled:opacity-40">
+                              <ChevronLeft className="w-4 h-4" />
+                            </button>
+                            <span>Page {jbPage + 1} of {jbPages}</span>
+                            <button type="button" disabled={jbPage >= jbPages - 1} onClick={() => setJbPage((p) => p + 1)} className="cursor-pointer disabled:opacity-40">
+                              <ChevronRight className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </section>
+                </div>
+              );
+            })()}
+
+            {/* Documents & Photos and videos */}
+            {(() => {
+              const docs = assetDocs.filter((d) => !(d.mimeType || '').startsWith('image/'));
+              const photos = assetDocs.filter((d) => (d.mimeType || '').startsWith('image/'));
+              const visCount = docs.filter((d) => d.engineerVisible).length;
+              const uploadAssetFiles = async (files: FileList | null, cat: string) => {
+                if (!files?.length) return;
+                for (const file of Array.from(files)) {
+                  const dataUrl = await new Promise<string>((res) => {
+                    const r = new FileReader();
+                    r.onload = () => res(String(r.result || ''));
+                    r.readAsDataURL(file);
+                  });
+                  if (!dataUrl) continue;
+                  await api(`/records/asset/${activeAsset.id}/documents`, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      title: file.name,
+                      category: cat,
+                      mimeType: file.type || 'application/octet-stream',
+                      dataUrl,
+                      engineerVisible: false,
+                    }),
+                  });
+                }
+                const list = await api<typeof assetDocs>(`/records/asset/${activeAsset.id}/documents`).catch(() => []);
+                setAssetDocs(list);
+              };
+
+              return (
+                <div className="grid lg:grid-cols-2 gap-4 items-start">
+                  {/* Documents */}
+                  <section className="ion-card p-6 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">Documents</h3>
+                        <p className="m-0 text-xs text-[var(--muted)]">
+                          Manuals, drawings and warranty. {visCount} of {docs.length} show to the engineer on every job for this asset.
+                        </p>
+                      </div>
+                      <button type="button" onClick={() => assetDocRef.current?.click()} className="ion-btn ion-btn-go ion-btn-sm h-9 px-3.5 shrink-0">
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Upload</span>
+                      </button>
+                      <input
+                        ref={assetDocRef}
+                        type="file"
+                        multiple
+                        className="hidden"
+                        onChange={(e) => {
+                          uploadAssetFiles(e.target.files, 'Manual');
+                          e.target.value = '';
+                        }}
+                      />
+                    </div>
+                    {docs.length === 0 ? (
+                      <div className="docsempty">No documents uploaded for this asset yet.</div>
+                    ) : (
+                      <div className="space-y-2">
+                        {docs.map((d) => (
+                          <div key={d.id} className="flex items-center gap-3 p-3 rounded-[14px] border border-[var(--line2)] bg-white text-xs">
+                            <span className="w-8 h-8 rounded-lg bg-[var(--soft)] flex items-center justify-center text-[var(--muted)] shrink-0">
+                              <FileText className="w-4 h-4" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <b className="text-[var(--head)] block truncate">{d.title}</b>
+                              <span className="text-[11px] text-[var(--muted)]">
+                                {d.category} · {formatDateShort(d.createdAt)}
+                              </span>
+                            </div>
+                            <label className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--muted)] cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={d.engineerVisible}
+                                onChange={async () => {
+                                  await api(`/records/documents/${d.id}`, {
+                                    method: 'PATCH',
+                                    body: JSON.stringify({ engineerVisible: !d.engineerVisible }),
+                                  });
+                                  setAssetDocs((prev) =>
+                                    prev.map((x) => (x.id === d.id ? { ...x, engineerVisible: !x.engineerVisible } : x)),
+                                  );
+                                }}
+                                className="accent-[var(--limeDeep)]"
+                              />
+                              Engineer
+                            </label>
+                            <a href={d.dataUrl} download={d.title} className="text-[var(--muted)] hover:text-[var(--head)]">
+                              <Download className="w-3.5 h-3.5" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await api(`/records/documents/${d.id}`, { method: 'DELETE' });
+                                setAssetDocs((prev) => prev.filter((x) => x.id !== d.id));
+                              }}
+                              className="text-[var(--muted)] hover:text-[var(--redInk)] cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Photos and videos */}
+                  <section className="ion-card p-6 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="m-0 text-[16px] font-bold text-[var(--head)]">Photos and videos</h3>
+                        <p className="m-0 text-xs text-[var(--muted)]">
+                          {photos.length} on this asset, newest first.
+                        </p>
+                      </div>
+                      <button type="button" onClick={() => assetPhotoRef.current?.click()} className="ion-btn ion-btn-go ion-btn-sm h-9 px-3.5 shrink-0">
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Upload</span>
+                      </button>
+                      <input
+                        ref={assetPhotoRef}
+                        type="file"
+                        accept="image/*,video/*"
+                        multiple
+                        className="hidden"
+                        onChange={(e) => {
+                          uploadAssetFiles(e.target.files, 'Photo');
+                          e.target.value = '';
+                        }}
+                      />
+                    </div>
+                    {photos.length === 0 ? (
+                      <div className="docsempty">No photos or videos on this asset yet.</div>
+                    ) : (
+                      <div className="flex gap-3 overflow-x-auto pb-1">
+                        {photos.map((ph, idx) => (
+                          <div key={ph.id} className="w-28 shrink-0 space-y-1">
+                            <div className="relative w-28 h-20 rounded-[12px] overflow-hidden border border-[var(--line2)] bg-[var(--soft)]">
+                              <img src={ph.dataUrl} alt={ph.title} className="w-full h-full object-cover" />
+                              {idx === 0 && (
+                                <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-white text-[10px] font-bold text-[var(--head)] shadow-xs">
+                                  Main photo
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-[var(--muted)] truncate">{ph.title}</div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </div>
+              );
+            })()}
           </div>
-        ) : (
+          );
+        })() : (
           <>
             {/* Top KPI Strip */}
             <section className="attn">

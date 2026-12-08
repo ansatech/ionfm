@@ -41,6 +41,13 @@ export class AssetsRepository {
         site: {
           include: { client: true },
         },
+        jobAssets: {
+          include: {
+            job: true,
+            assignedEngineer: true,
+          },
+          orderBy: { id: 'desc' },
+        },
       },
     });
   }
