@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import type { JobStatus, JobType } from '../../types/api';
 
@@ -47,5 +47,63 @@ export function useSchedule(from: string, to: string) {
     queryKey: scheduleKey(from, to),
     queryFn: ({ signal }) => api.get<ScheduleResponse>('/jobs/visits/schedule', { from, to }, signal),
     placeholderData: (prev) => prev,
+  });
+}
+
+export type VisitMove = { date?: string; startTime?: string; endTime?: string; engineerId?: number };
+
+/**
+ * Move a visit to another time, day or engineer. The diary shows the move at once and puts it
+ * back if the server refuses (for example because the engineer is off).
+ */
+export function useMoveVisit(from: string, to: string) {
+  const qc = useQueryClient();
+  const key = scheduleKey(from, to);
+  return useMutation({
+    mutationFn: ({ visit, patch }: { visit: ScheduleVisit; patch: VisitMove }) =>
+      api.patch(`/jobs/${visit.job.id}/visits/${visit.id}`, patch),
+    onMutate: async ({ visit, patch }) => {
+      await qc.cancelQueries({ queryKey: key });
+      const before = qc.getQueryData<ScheduleResponse>(key);
+      if (before) {
+        qc.setQueryData<ScheduleResponse>(key, {
+          ...before,
+          visits: before.visits.map((v) => (v.id === visit.id ? { ...v, ...patch } : v)),
+        });
+      }
+      return { before };
+    },
+    onError: (_e, _v, ctx) => {
+      if (ctx?.before) qc.setQueryData(key, ctx.before);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['jobs'] }),
+  });
+}
+
+export type NewAbsence = {
+  engineerId: number;
+  date: string;
+  type: AbsenceType;
+  startTime?: string;
+  endTime?: string;
+  note?: string;
+};
+
+/** Add one absence per day (POST /engineers/:id/absences for each). */
+export function useAddAbsences() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (list: NewAbsence[]) => {
+      for (const { engineerId, ...body } of list) await api.post(`/engineers/${engineerId}/absences`, body);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['jobs', 'schedule'] }),
+  });
+}
+
+export function useRemoveAbsence() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: ScheduleAbsence) => api.delete(`/engineers/${a.engineerId}/absences/${a.id}`),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['jobs', 'schedule'] }),
   });
 }

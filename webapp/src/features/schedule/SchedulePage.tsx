@@ -1,14 +1,36 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Topbar } from '../../components/layout/Topbar';
 import { Icon } from '../../components/ui/Icon';
+import { useToast } from '../../components/ui/toastContext';
 import { useNow } from '../../hooks/useNow';
 import { WorkspaceTabs } from '../jobs/job/WorkspaceTabs';
 import { useEngineerOptions } from '../jobs/jobsApi';
 import type { EngineerOption } from '../jobs/types';
-import { DiaryGrid, EngineerColumns, WeekBoard, type DiaryColumn } from './DiaryParts';
-import { useSchedule, type ScheduleVisit } from './scheduleApi';
-import { addDays, clashIds, clashPairs, dayLabel, rangeLabel, weekOf, ymd } from './scheduleMath';
+import {
+  DiaryActionsProvider,
+  DiaryGrid,
+  EngineerColumns,
+  WeekBoard,
+  type DiaryActions,
+  type DiaryColumn,
+} from './DiaryParts';
+import { useMoveVisit, useRemoveAbsence, useSchedule, type ScheduleVisit, type VisitMove } from './scheduleApi';
+import {
+  absenceLabel,
+  absenceSpan,
+  addDays,
+  clashIds,
+  clashPairs,
+  dayLabel,
+  isFullDay,
+  rangeLabel,
+  toHm,
+  toMin,
+  weekOf,
+  ymd,
+} from './scheduleMath';
+import { TimeOffModal, type TimeOffStart } from './TimeOffModal';
 
 /** One engineer or everyone, over a day or a week (the prototype's four schedule views). */
 type Who = 'one' | 'all';
@@ -28,6 +50,10 @@ export function SchedulePage() {
   const [params, setParams] = useSearchParams();
   const [showClash, setShowClash] = useState(false);
   const [ignored, setIgnored] = useState<string | null>(null);
+  const [held, setHeld] = useState<DiaryActions['dragging']>(null);
+  const [timeOff, setTimeOff] = useState<TimeOffStart | null>(null);
+  const hoverTimer = useRef<{ id: number; t: number } | null>(null);
+  const toast = useToast();
 
   const who: Who = params.get('who') === 'all' ? 'all' : 'one';
   const period: Period = params.get('period') === 'day' ? 'day' : 'week';
@@ -49,6 +75,8 @@ export function SchedulePage() {
 
   const days = weekOf(day);
   const schedule = useSchedule(days[0], days[6]);
+  const moveVisit = useMoveVisit(days[0], days[6]);
+  const removeAbsence = useRemoveAbsence();
   const visits = schedule.data?.visits ?? [];
   const absences = schedule.data?.absences ?? [];
 
@@ -71,6 +99,100 @@ export function SchedulePage() {
     const n = visits.filter((v) => v.engineerId === e.id && days.includes(v.date)).length;
     const off = new Set(absences.filter((a) => a.engineerId === e.id && days.includes(a.date)).map((a) => a.date)).size;
     return `${n} this week${off ? `, ${off} off` : ''}`;
+  };
+
+  // A drag whose tile left the page (its engineer's diary was swapped out) never gets dragend.
+  useEffect(() => {
+    if (!held) return;
+    const clear = () => window.setTimeout(() => setHeld(null), 0);
+    window.addEventListener('dragend', clear, true);
+    window.addEventListener('drop', clear, true);
+    window.addEventListener('pointerdown', clear, true);
+    return () => {
+      window.removeEventListener('dragend', clear, true);
+      window.removeEventListener('drop', clear, true);
+      window.removeEventListener('pointerdown', clear, true);
+    };
+  }, [held]);
+
+  const offAt = (engineerId: number, date: string, start: string, end: string) =>
+    absences.find((a) => {
+      const s = absenceSpan(a);
+      return (
+        a.engineerId === engineerId && a.date === date && toMin(start) < toMin(s.end) && toMin(s.start) < toMin(end)
+      );
+    });
+
+  const dropAt = (engineerId: number, date: string, startMins: number | null) => {
+    const v = held?.v;
+    setHeld(null);
+    if (!v) return;
+    const dur = toMin(v.endTime) - toMin(v.startTime);
+    const startTime = startMins === null ? v.startTime : toHm(startMins);
+    const endTime = startMins === null ? v.endTime : toHm(startMins + dur);
+    const patch: VisitMove = {
+      ...(engineerId !== v.engineerId ? { engineerId } : {}),
+      ...(date !== v.date ? { date } : {}),
+      ...(startTime !== v.startTime ? { startTime } : {}),
+      ...(endTime !== v.endTime ? { endTime } : {}),
+    };
+    if (!Object.keys(patch).length) return;
+    const off = offAt(engineerId, date, startTime, endTime);
+    if (off) {
+      const when = isFullDay(off) ? 'all day' : `${absenceSpan(off).start} to ${absenceSpan(off).end}`;
+      toast(`${nameOf(engineerId)} is off then (${absenceLabel(off)}, ${when}). Remove the time off first`, {
+        warn: true,
+      });
+      return;
+    }
+    moveVisit.mutate(
+      { visit: v, patch },
+      {
+        onSuccess: () =>
+          toast(
+            `Job ${v.job.jobNumber} moved to ${engineerId !== v.engineerId ? `${nameOf(engineerId)}, ` : ''}${dayLabel(date)}, ${startTime} to ${endTime}`,
+          ),
+        onError: (e) => toast(`Couldn't move the visit: ${e.message}`, { warn: true }),
+      },
+    );
+  };
+
+  const actions: DiaryActions = {
+    canDrag: (v) => v.outcome === 'Booked' && !moveVisit.isPending,
+    dragging: held,
+    startDrag: (v, grabPx) => setHeld({ v, grabPx }),
+    endDrag: () => setHeld(null),
+    dropAt,
+    removeAbsence: (a) => {
+      const when = isFullDay(a) ? '' : ` (${absenceSpan(a).start} to ${absenceSpan(a).end})`;
+      if (
+        !window.confirm(
+          `Remove ${nameOf(a.engineerId)}'s ${absenceLabel(a).toLowerCase()} on ${dayLabel(a.date)}${when}?`,
+        )
+      )
+        return;
+      removeAbsence.mutate(a, {
+        onSuccess: () => toast(`${absenceLabel(a)} removed`),
+        onError: (e) => toast(`Couldn't remove the time off: ${e.message}`, { warn: true }),
+      });
+    },
+    addTimeOff: (engineerId, date, mins) =>
+      setTimeOff({ engineerId, date, start: mins === null ? null : toHm(Math.min(mins, 22 * 60)) }),
+    // Hold a dragged visit over a name on the left to open that engineer's diary, then drop.
+    hoverEngineer: (id) => {
+      if (id === null || hoverTimer.current?.id !== id) {
+        if (hoverTimer.current) window.clearTimeout(hoverTimer.current.t);
+        hoverTimer.current = null;
+      }
+      if (id === null || hoverTimer.current || (!team && id === engId)) return;
+      hoverTimer.current = {
+        id,
+        t: window.setTimeout(() => {
+          hoverTimer.current = null;
+          set({ eng: String(id), who: null });
+        }, 600),
+      };
+    },
   };
 
   let body;
@@ -124,148 +246,168 @@ export function SchedulePage() {
     <>
       <WorkspaceTabs />
       <Topbar title="Schedule" />
-      <section className="card spage">
-        <div className="sbb">
-          <div className="sbl">
-            <EngineerColumns engineers={engineers} selected={team ? null : engId} note={weekNote} onPick={pick} />
-          </div>
-          <div className="sbr">
-            <div className={team ? 'sbnav2 spnav2 team' : 'sbnav2 spnav2'}>
-              <div className="spvw">
-                <div className="spv seg">
-                  <button type="button" className={team ? undefined : 'on'} onClick={() => set({ who: null })}>
-                    {team || !eng ? (
-                      <>
-                        <Icon name="user" />
-                        One engineer
-                      </>
-                    ) : (
-                      <>
-                        <Avatar e={eng} />
-                        {eng.name}&rsquo;s diary
-                      </>
-                    )}
-                  </button>
-                  <button type="button" className={team ? 'on allb' : 'allb'} onClick={() => set({ who: 'all' })}>
-                    <Icon name="users" />
-                    All engineers
-                  </button>
-                </div>
-                {team && (
-                  <label className={subs ? 'ecv spsubs on' : 'ecv spsubs'}>
-                    <input
-                      type="checkbox"
-                      checked={subs}
-                      onChange={(e) => set({ subs: e.target.checked ? '1' : null })}
-                    />
-                    <span className="bx">
-                      <Icon name="check" />
-                    </span>
-                    Sub-contractors
-                  </label>
-                )}
-              </div>
-              <div className="wkn">
-                <button type="button" className="iconb" aria-label="Previous" onClick={() => move(-1)}>
-                  <Icon name="left" />
-                </button>
-                <b>{rangeLabel(range)}</b>
-                <button type="button" className="iconb" aria-label="Next" onClick={() => move(1)}>
-                  <Icon name="right" />
-                </button>
-                {!range.includes(today) && (
-                  <button type="button" className="linkb sptoday" onClick={() => set({ day: null })}>
-                    Today
-                  </button>
-                )}
-              </div>
-              <div className="spnr">
-                {pairs.length > 0 && (
-                  <button
-                    type="button"
-                    className="spclash"
-                    onClick={() => {
-                      setShowClash(!clashOpen);
-                      setIgnored(null);
-                    }}
-                    aria-expanded={clashOpen}
-                  >
-                    <Icon name="alert" />
-                    {pairs.length === 1 ? '1 clash' : `${pairs.length} clashes`}
-                  </button>
-                )}
-                <div className="seg spper">
-                  <button
-                    type="button"
-                    className={period === 'day' ? 'on' : undefined}
-                    onClick={() => set({ period: 'day' })}
-                  >
-                    Day
-                  </button>
-                  <button
-                    type="button"
-                    className={period === 'week' ? 'on' : undefined}
-                    onClick={() => set({ period: null })}
-                  >
-                    Week
-                  </button>
-                </div>
-              </div>
+      <DiaryActionsProvider value={actions}>
+        <section className="card spage">
+          <div className="sbb">
+            <div className="sbl">
+              <EngineerColumns engineers={engineers} selected={team ? null : engId} note={weekNote} onPick={pick} />
             </div>
-            {clashOpen && (
-              <div className="clashw spcw">
-                <div className="clash">
-                  <div className="clh">
-                    <Icon name="alert" />
-                    <b>{pairs.length === 1 ? '1 clash' : `${pairs.length} clashes`} with other visits</b>
-                    <button
-                      type="button"
-                      className="btn sm"
-                      onClick={() => {
-                        setIgnored(sig);
-                        setShowClash(false);
-                      }}
-                    >
-                      Ignore
+            <div className="sbr">
+              <div className={team ? 'sbnav2 spnav2 team' : 'sbnav2 spnav2'}>
+                <div className="spvw">
+                  <div className="spv seg">
+                    <button type="button" className={team ? undefined : 'on'} onClick={() => set({ who: null })}>
+                      {team || !eng ? (
+                        <>
+                          <Icon name="user" />
+                          One engineer
+                        </>
+                      ) : (
+                        <>
+                          <Avatar e={eng} />
+                          {eng.name}&rsquo;s diary
+                        </>
+                      )}
+                    </button>
+                    <button type="button" className={team ? 'on allb' : 'allb'} onClick={() => set({ who: 'all' })}>
+                      <Icon name="users" />
+                      All engineers
                     </button>
                   </div>
-                  {pairs.map(([x, y]) => (
-                    <div className="cli" key={`${x.id}-${y.id}`}>
-                      <span className="clw">
-                        {nameOf(x.engineerId)}, {dayLabel(x.date)}
+                  {team && (
+                    <label className={subs ? 'ecv spsubs on' : 'ecv spsubs'}>
+                      <input
+                        type="checkbox"
+                        checked={subs}
+                        onChange={(e) => set({ subs: e.target.checked ? '1' : null })}
+                      />
+                      <span className="bx">
+                        <Icon name="check" />
                       </span>
-                      {[x, y].map((v) => (
-                        <Link
-                          key={v.id}
-                          className="clj clb"
-                          to={`/jobs/${v.job.jobNumber}`}
-                          title={`Open job ${v.job.jobNumber}`}
-                        >
-                          {jobText(v)}
-                        </Link>
-                      ))}
+                      Sub-contractors
+                    </label>
+                  )}
+                </div>
+                <div className="wkn">
+                  <button type="button" className="iconb" aria-label="Previous" onClick={() => move(-1)}>
+                    <Icon name="left" />
+                  </button>
+                  <b>{rangeLabel(range)}</b>
+                  <button type="button" className="iconb" aria-label="Next" onClick={() => move(1)}>
+                    <Icon name="right" />
+                  </button>
+                  {!range.includes(today) && (
+                    <button type="button" className="linkb sptoday" onClick={() => set({ day: null })}>
+                      Today
+                    </button>
+                  )}
+                </div>
+                <div className="spnr">
+                  {pairs.length > 0 && (
+                    <button
+                      type="button"
+                      className="spclash"
+                      onClick={() => {
+                        setShowClash(!clashOpen);
+                        setIgnored(null);
+                      }}
+                      aria-expanded={clashOpen}
+                    >
+                      <Icon name="alert" />
+                      {pairs.length === 1 ? '1 clash' : `${pairs.length} clashes`}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn sm sptoff"
+                    onClick={() =>
+                      setTimeOff({
+                        engineerId: engId,
+                        date: period === 'day' ? day : range.includes(today) ? today : range[0],
+                        start: null,
+                      })
+                    }
+                    disabled={!engineers.length}
+                  >
+                    <Icon name="plus" />
+                    Time off
+                  </button>
+                  <div className="seg spper">
+                    <button
+                      type="button"
+                      className={period === 'day' ? 'on' : undefined}
+                      onClick={() => set({ period: 'day' })}
+                    >
+                      Day
+                    </button>
+                    <button
+                      type="button"
+                      className={period === 'week' ? 'on' : undefined}
+                      onClick={() => set({ period: null })}
+                    >
+                      Week
+                    </button>
+                  </div>
+                </div>
+              </div>
+              {clashOpen && (
+                <div className="clashw spcw">
+                  <div className="clash">
+                    <div className="clh">
+                      <Icon name="alert" />
+                      <b>{pairs.length === 1 ? '1 clash' : `${pairs.length} clashes`} with other visits</b>
                       <button
                         type="button"
-                        className="linkb clgo"
+                        className="btn sm"
                         onClick={() => {
-                          set({ eng: String(x.engineerId), who: null, period: null, day: x.date });
+                          setIgnored(sig);
                           setShowClash(false);
                         }}
                       >
-                        Show in diary
+                        Ignore
                       </button>
                     </div>
-                  ))}
+                    {pairs.map(([x, y]) => (
+                      <div className="cli" key={`${x.id}-${y.id}`}>
+                        <span className="clw">
+                          {nameOf(x.engineerId)}, {dayLabel(x.date)}
+                        </span>
+                        {[x, y].map((v) => (
+                          <Link
+                            key={v.id}
+                            className="clj clb"
+                            to={`/jobs/${v.job.jobNumber}`}
+                            title={`Open job ${v.job.jobNumber}`}
+                          >
+                            {jobText(v)}
+                          </Link>
+                        ))}
+                        <button
+                          type="button"
+                          className="linkb clgo"
+                          onClick={() => {
+                            set({ eng: String(x.engineerId), who: null, period: null, day: x.date });
+                            setShowClash(false);
+                          }}
+                        >
+                          Show in diary
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
-            {schedule.isError && (
-              <p className="spmsg err">Couldn&rsquo;t load the schedule: {schedule.error.message}</p>
-            )}
-            {body}
+              )}
+              {schedule.isError && (
+                <p className="spmsg err">Couldn&rsquo;t load the schedule: {schedule.error.message}</p>
+              )}
+              {body}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </DiaryActionsProvider>
+      {timeOff && (
+        <TimeOffModal start={timeOff} engineers={engineers} visits={visits} onClose={() => setTimeOff(null)} />
+      )}
     </>
   );
 }

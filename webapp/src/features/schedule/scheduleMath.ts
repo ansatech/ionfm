@@ -118,3 +118,14 @@ export const isFullDay = (a: ScheduleAbsence) => {
 };
 /** Custom absences use their note as the label. */
 export const absenceLabel = (a: ScheduleAbsence) => (a.type === 'CUSTOM' ? a.note || 'Custom' : ABSENCE[a.type].label);
+
+/** Most days of time off added in one go. */
+export const MAX_ABSENCE_DAYS = 31;
+
+/** Days from `from` to `to`; in a range, weekends are left out (as the prototype does). */
+export function absenceDays(from: string, to: string): string[] {
+  if (from === to) return [from];
+  const out: string[] = [];
+  for (let d = from; d <= to && out.length <= MAX_ABSENCE_DAYS; d = addDays(d, 1)) if (!isWeekend(d)) out.push(d);
+  return out;
+}

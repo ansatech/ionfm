@@ -259,6 +259,14 @@ export class JobsRepository {
     });
   }
 
+  /** An engineer's absences on one day, with their name for messages. */
+  absencesOn(engineerId: number, date: string) {
+    return this.prisma.engineerAbsence.findMany({
+      where: { engineerId, date },
+      include: { engineer: { select: { name: true } } },
+    });
+  }
+
   findVisitById(id: number) {
     return this.prisma.jobVisit.findUnique({
       where: { id },

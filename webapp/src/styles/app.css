@@ -84,3 +84,50 @@
 .spage .dgrid {
   gap: 0;
 }
+
+/* Schedule: dragging visits, the drop preview and time off. */
+.spage .dt.spdragging {
+  opacity: 0.45;
+}
+.spage .dt.spghost {
+  pointer-events: none;
+  background: rgba(132, 189, 60, 0.12);
+  border: 1.5px dashed var(--limeInk);
+  border-left-width: 4px;
+  z-index: 3;
+  justify-content: flex-start;
+}
+.spage .dt.spghost b {
+  color: var(--limeInk);
+}
+.spage .dcol.spover,
+.spage .spwc.spover {
+  background-color: rgba(132, 189, 60, 0.06);
+}
+.spage .abk,
+.spage .abchip {
+  cursor: pointer;
+}
+.spage .sptoff {
+  margin-right: 8px;
+}
+.tomodal {
+  max-width: 560px;
+}
+.tomodal .totypes {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.tomodal .totypes button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  justify-content: center;
+}
+.tomodal .totypes i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}

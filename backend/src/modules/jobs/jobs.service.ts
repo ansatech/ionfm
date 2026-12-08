@@ -580,6 +580,10 @@ export class JobsService {
         : [];
     if (!engIds.length) throw new BadRequestException('Select at least one engineer');
 
+    for (const engineerId of engIds) {
+      await this.assertNotOff(engineerId, dto.date, dto.startTime || '09:00', dto.endTime || '11:00');
+    }
+
     const created: Awaited<ReturnType<typeof this.repo.createVisit>>[] = [];
     for (const engineerId of engIds) {
       const v = await this.repo.createVisit({
@@ -620,6 +624,24 @@ export class JobsService {
     const { next, total } = await this.repo.visitScheduleInfo(jobId);
     if (next) await this.repo.update(jobId, { scheduledAt: new Date(`${next.date}T${next.startTime}:00`) });
     else if (total === 0) await this.repo.update(jobId, { scheduledAt: null });
+  }
+
+  /** Refuse a booking that overlaps the engineer's leave, sickness, training or other time off. */
+  private async assertNotOff(engineerId: number, date: string, start: string, end: string) {
+    const toMin = (t: string) => {
+      const [h, m] = t.split(':').map(Number);
+      return h * 60 + (m || 0);
+    };
+    const LABEL = { LEAVE: 'annual leave', SICK: 'off sick', TRAINING: 'training', CUSTOM: 'off' } as const;
+    for (const a of await this.repo.absencesOn(engineerId, date)) {
+      const aStart = a.startTime ?? '00:00';
+      const aEnd = a.endTime ?? '24:00';
+      if (toMin(start) < toMin(aEnd) && toMin(aStart) < toMin(end)) {
+        const what = a.type === 'CUSTOM' && a.note ? a.note : LABEL[a.type];
+        const when = a.startTime ? `${aStart} to ${aEnd}` : 'all day';
+        throw new BadRequestException(`${a.engineer.name} is ${what} on ${date} (${when})`);
+      }
+    }
   }
 
   async updateVisit(idOrNo: number, visitId: number, dto: UpdateVisitDto, actorName: string) {
@@ -732,6 +754,20 @@ export class JobsService {
         `${visit.engineer.name} reopened visit to edit`,
       );
       return reopened;
+    }
+
+    if (
+      (dto.engineerId !== undefined && dto.engineerId !== visit.engineerId) ||
+      (dto.date !== undefined && dto.date !== visit.date) ||
+      (dto.startTime !== undefined && dto.startTime !== visit.startTime) ||
+      (dto.endTime !== undefined && dto.endTime !== visit.endTime)
+    ) {
+      await this.assertNotOff(
+        dto.engineerId ?? visit.engineerId,
+        dto.date ?? visit.date,
+        dto.startTime ?? visit.startTime,
+        dto.endTime ?? visit.endTime,
+      );
     }
 
     const updated = await this.repo.updateVisit(visit.id, {

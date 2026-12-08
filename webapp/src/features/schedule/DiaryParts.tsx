@@ -1,4 +1,12 @@
-import { Fragment, type CSSProperties, type ReactNode } from 'react';
+import {
+  createContext,
+  Fragment,
+  useContext,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type ReactNode,
+} from 'react';
 import { useNavigate } from 'react-router';
 import { Icon } from '../../components/ui/Icon';
 import { JOB_TYPES, STATUS_BY_KEY, SUB_STATUS } from '../jobs/jobMeta';
@@ -44,7 +52,29 @@ const tipFor = (v: ScheduleVisit) =>
     'Click to open the job',
   ].join('\n');
 
-/** A visit that opens its job on click or Enter. */
+/** What the diary can do; supplied by the page. */
+export type DiaryActions = {
+  /** Booked visits can be dragged; ones under way or finished stay put. */
+  canDrag: (v: ScheduleVisit) => boolean;
+  /** The visit being dragged and where it was grabbed (px from its top). */
+  dragging: { v: ScheduleVisit; grabPx: number } | null;
+  startDrag: (v: ScheduleVisit, grabPx: number) => void;
+  endDrag: () => void;
+  /** Drop the dragged visit; `startMins` null keeps its times (the week board). */
+  dropAt: (engineerId: number, date: string, startMins: number | null) => void;
+  removeAbsence: (a: ScheduleAbsence) => void;
+  /** Right-click on empty diary space. */
+  addTimeOff: (engineerId: number, date: string, mins: number | null) => void;
+  /** A dragged visit held over an engineer on the left. */
+  hoverEngineer: (engineerId: number | null) => void;
+};
+const ActionsContext = createContext<DiaryActions | null>(null);
+export const DiaryActionsProvider = ActionsContext.Provider;
+const useActions = () => useContext(ActionsContext);
+
+const dragging = (e: DragEvent) => e.dataTransfer.types.includes('text/plain');
+
+/** A visit that opens its job on click or Enter, and can be dragged when booked. */
 function VisitTile({
   v,
   className,
@@ -57,12 +87,23 @@ function VisitTile({
   children: ReactNode;
 }) {
   const navigate = useNavigate();
+  const actions = useActions();
   const open = () => navigate(`/jobs/${v.job.jobNumber}`);
+  const drag = !!actions?.canDrag(v);
+  const moving = actions?.dragging?.v.id === v.id;
   return (
     <div
-      className={className}
+      className={moving ? `${className} spdragging` : className}
       style={style}
-      title={tipFor(v)}
+      title={drag ? `${tipFor(v)}, or drag to move it` : tipFor(v)}
+      draggable={drag}
+      onDragStart={(e) => {
+        if (!drag || !actions) return;
+        e.dataTransfer.setData('text/plain', String(v.id));
+        e.dataTransfer.effectAllowed = 'move';
+        actions.startDrag(v, e.clientY - e.currentTarget.getBoundingClientRect().top);
+      }}
+      onDragEnd={() => actions?.endDrag()}
       role="link"
       tabIndex={0}
       data-visit={v.id}
@@ -77,6 +118,7 @@ function VisitTile({
 }
 
 function AbsenceBlock({ a }: { a: ScheduleAbsence }) {
+  const actions = useActions();
   const t = ABSENCE[a.type];
   const { start, end } = absenceSpan(a);
   const top = (toMin(start) / 30) * ROW_H;
@@ -85,6 +127,14 @@ function AbsenceBlock({ a }: { a: ScheduleAbsence }) {
     <div
       className="abk"
       style={{ top: top + 1, height: h - 2, '--ac': t.c, '--abg': t.bg, '--ain': t.ink } as CSSProperties}
+      title="Click to remove"
+      role="button"
+      tabIndex={0}
+      data-absence={a.id}
+      onClick={() => actions?.removeAbsence(a)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') actions?.removeAbsence(a);
+      }}
     >
       <div className="abl">
         <b>{absenceLabel(a)}</b>
@@ -128,6 +178,17 @@ export function DiaryGrid({
   clash: Set<number>;
   noHead?: boolean;
 }) {
+  const actions = useActions();
+  const [ghost, setGhost] = useState<{ key: string; mins: number } | null>(null);
+  const held = actions?.dragging;
+  /** Where the dragged visit would start, snapped to 15 minutes. */
+  const dropMins = (e: DragEvent<HTMLDivElement>) => {
+    if (!held) return 0;
+    const dur = toMin(held.v.endTime) - toMin(held.v.startTime);
+    const y = e.clientY - e.currentTarget.getBoundingClientRect().top - held.grabPx;
+    const m = Math.round(((y / ROW_H) * 30) / 15) * 15;
+    return Math.min(Math.max(0, m), DAY_MINS - dur);
+  };
   const cw = cols.length === 1 ? 0 : 190;
   const grid: CSSProperties = {
     gridTemplateColumns: `52px repeat(${cols.length},minmax(${cw}px,1fr))`,
@@ -159,7 +220,35 @@ export function DiaryGrid({
             const off = absences.filter((a) => a.engineerId === c.engineerId && a.date === c.date);
             const cls = ['dcol', c.today && 'tday', isWeekend(c.date) && 'we'].filter(Boolean).join(' ');
             return (
-              <div key={c.key} className={cls} style={{ height: HOURS.length * ROW_H }} data-col={c.key}>
+              <div
+                key={c.key}
+                className={ghost?.key === c.key ? `${cls} spover` : cls}
+                style={{ height: HOURS.length * ROW_H }}
+                data-col={c.key}
+                onDragOver={(e) => {
+                  if (!held || !dragging(e)) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  const mins = dropMins(e);
+                  if (ghost?.key !== c.key || ghost.mins !== mins) setGhost({ key: c.key, mins });
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setGhost(null);
+                }}
+                onDrop={(e) => {
+                  if (!held) return;
+                  e.preventDefault();
+                  const mins = dropMins(e);
+                  setGhost(null);
+                  actions?.dropAt(c.engineerId, c.date, mins);
+                }}
+                onContextMenu={(e) => {
+                  if (!actions || (e.target as HTMLElement).closest('.dt, .abk')) return;
+                  e.preventDefault();
+                  const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
+                  actions.addTimeOff(c.engineerId, c.date, Math.floor(((y / ROW_H) * 30) / 30) * 30);
+                }}
+              >
                 {off.map((a) => (
                   <AbsenceBlock key={a.id} a={a} />
                 ))}
@@ -195,6 +284,19 @@ export function DiaryGrid({
                     </VisitTile>
                   );
                 })}
+                {held && ghost?.key === c.key && (
+                  <div
+                    className="dt spghost"
+                    style={{
+                      top: (ghost.mins / 30) * ROW_H + 1,
+                      height: ((toMin(held.v.endTime) - toMin(held.v.startTime)) / 30) * ROW_H - 2,
+                    }}
+                  >
+                    <b>
+                      {toHm(ghost.mins)} to {toHm(ghost.mins + toMin(held.v.endTime) - toMin(held.v.startTime))}
+                    </b>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -222,6 +324,8 @@ export function WeekBoard({
   clash: Set<number>;
   onPick: (engineerId: number) => void;
 }) {
+  const actions = useActions();
+  const [over, setOver] = useState<string | null>(null);
   const dayCls = (base: string, d: string) =>
     [base, d === today && 'sptd', isWeekend(d) && 'we'].filter(Boolean).join(' ');
   const row = (e: EngineerOption) => (
@@ -244,7 +348,31 @@ export function WeekBoard({
           .sort((a, b) => a.startTime.localeCompare(b.startTime));
         const off = absences.filter((a) => a.engineerId === e.id && a.date === d);
         return (
-          <div key={d} className={dayCls('spwc', d)}>
+          <div
+            key={d}
+            className={over === `${e.id}|${d}` ? `${dayCls('spwc', d)} spover` : dayCls('spwc', d)}
+            data-cell={`${e.id}|${d}`}
+            onDragOver={(ev) => {
+              if (!actions?.dragging || !dragging(ev)) return;
+              ev.preventDefault();
+              ev.dataTransfer.dropEffect = 'move';
+              setOver(`${e.id}|${d}`);
+            }}
+            onDragLeave={(ev) => {
+              if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setOver(null);
+            }}
+            onDrop={(ev) => {
+              if (!actions?.dragging) return;
+              ev.preventDefault();
+              setOver(null);
+              actions.dropAt(e.id, d, null);
+            }}
+            onContextMenu={(ev) => {
+              if (!actions || (ev.target as HTMLElement).closest('.dt, .abchip')) return;
+              ev.preventDefault();
+              actions.addTimeOff(e.id, d, null);
+            }}
+          >
             {off.map((a) => {
               const t = ABSENCE[a.type];
               const { start, end } = absenceSpan(a);
@@ -253,6 +381,14 @@ export function WeekBoard({
                   key={a.id}
                   className="abchip"
                   style={{ '--ac': t.c, '--abg': t.bg, '--ain': t.ink } as CSSProperties}
+                  title="Click to remove"
+                  role="button"
+                  tabIndex={0}
+                  data-absence={a.id}
+                  onClick={() => actions?.removeAbsence(a)}
+                  onKeyDown={(ev) => {
+                    if (ev.key === 'Enter') actions?.removeAbsence(a);
+                  }}
                 >
                   <b>{absenceLabel(a)}</b>
                   {!isFullDay(a) && (
@@ -310,6 +446,7 @@ export function EngineerColumns({
   note: (e: EngineerOption) => string;
   onPick: (engineerId: number) => void;
 }) {
+  const actions = useActions();
   const col = (title: string, list: EngineerOption[]) => (
     <div className="sbbox ecol">
       <h4>{title}</h4>
@@ -321,6 +458,13 @@ export function EngineerColumns({
           title={e.name}
           onClick={() => onPick(e.id)}
           aria-pressed={selected === e.id}
+          data-engineer={e.id}
+          onDragOver={(ev) => {
+            if (!actions?.dragging) return;
+            ev.preventDefault();
+            actions.hoverEngineer(e.id);
+          }}
+          onDragLeave={() => actions?.hoverEngineer(null)}
         >
           <span className={e.isSubcontractor ? 'av sm subav' : 'av sm'} style={{ background: e.avatarColor }}>
             {e.code}
