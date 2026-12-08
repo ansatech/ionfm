@@ -46,6 +46,34 @@ export function openLegacyNewRecord(type: LegacyDirectoryType, forClient?: strin
   });
 }
 
+/** Opens a legacy job or quote detail tab inside the workspace engine. */
+export function openLegacyJob(jobNo: number): void {
+  void import('../engine/workspaceEngine').then((engine) => {
+    engine.openLegacyJob(jobNo);
+  });
+}
+
+/** Opens the legacy new quote creation workflow. */
+export function openLegacyNewQuote(): void {
+  void import('../engine/workspaceEngine').then((engine) => {
+    engine.openLegacyNewQuote();
+  });
+}
+
+/** Opens a legacy asset detail page inside the workspace engine. */
+export function openLegacyAsset(assetId: string): void {
+  void import('../engine/workspaceEngine').then((engine) => {
+    engine.openLegacyAsset(assetId);
+  });
+}
+
+/** Opens a legacy purchase order detail view inside the workspace engine. */
+export function openLegacyPo(poNo: string): void {
+  void import('../engine/workspaceEngine').then((engine) => {
+    engine.openLegacyPo(poNo);
+  });
+}
+
 /** Dynamically loads the workspace engine chunk, binds the session, and hydrates from the IonFM API. */
 export function startAndHydrateApp(
   user: AuthUser,

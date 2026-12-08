@@ -1,6 +1,18 @@
 import type { ComponentType } from 'react';
 import { AppShell } from '../components/layout/AppShell';
 import {
+  InvoicesPage,
+  MIGRATED_COMMERCIAL_ROUTES,
+  PurchaseOrdersPage,
+  QuotesPage,
+  StockPage,
+} from '../features/commercial';
+import {
+  AssetsPage,
+  FormsPage,
+  MIGRATED_COMPLIANCE_ROUTES,
+} from '../features/compliance';
+import {
   ClientsPage,
   EngineersPage,
   MIGRATED_DIRECTORY_ROUTES,
@@ -24,7 +36,19 @@ const MIGRATED_PAGES: Partial<Record<RouteSlug, ComponentType>> = {
   suppliers: SuppliersPage,
   subs: SubcontractorsPage,
   engineers: EngineersPage,
+  stock: StockPage,
+  pos: PurchaseOrdersPage,
+  quotes: QuotesPage,
+  invoices: InvoicesPage,
+  assets: AssetsPage,
+  forms: FormsPage,
 };
+
+const ALL_REACT_ROUTES: readonly RouteSlug[] = [
+  ...MIGRATED_DIRECTORY_ROUTES,
+  ...MIGRATED_COMMERCIAL_ROUTES,
+  ...MIGRATED_COMPLIANCE_ROUTES,
+];
 
 function HybridWorkspaceShell() {
   const { activeRoute, hasLegacySubView } = useWorkspace();
@@ -39,7 +63,7 @@ export function AppRouter({ user, onLogout }: AppRouterProps) {
     <WorkspaceProvider
       user={user}
       onLogout={onLogout}
-      reactOwnedRoutes={MIGRATED_DIRECTORY_ROUTES}
+      reactOwnedRoutes={ALL_REACT_ROUTES}
     >
       <HybridWorkspaceShell />
     </WorkspaceProvider>

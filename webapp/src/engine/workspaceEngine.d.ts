@@ -14,3 +14,7 @@ export function openLegacyNewRecord(
   type: 'client' | 'site' | 'sup' | 'sub' | 'eng',
   forClient?: string,
 ): void;
+export function openLegacyJob(jobNo: number): void;
+export function openLegacyNewQuote(): void;
+export function openLegacyAsset(assetId: string): void;
+export function openLegacyPo(poNo: string): void;
