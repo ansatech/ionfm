@@ -4,45 +4,9 @@ import { PopoverMenu } from '../../../components/ui/PopoverMenu';
 import { StatusPill } from '../components/StatusPill';
 import { JOB_TYPES, PRIORITIES, priorityLabel } from '../jobMeta';
 import { countdownText, gbp, slaLight } from '../jobList';
+import { PRIORITY_SLA, localDate, localTime, targetForPriority, timesWith } from '../jobTiming';
 import type { JobDetail } from './jobApi';
 import type { JobDraft } from './jobDraft';
-
-/** Response time per priority in hours; Planned has none. From the prototype's PRI table. */
-const PRIORITY_HOURS: Record<number, number | null> = { 1: 2, 2: 4, 3: 24, 4: 72, 5: 240, 6: 720, 7: null };
-const PRIORITY_SLA: Record<number, string> = {
-  1: 'Due in 2 hours',
-  2: 'Due in 4 hours',
-  3: 'Due in 24 hours',
-  4: 'Due in 3 days',
-  5: 'Due in 10 days',
-  6: 'Due in 30 days',
-  7: 'By target date',
-};
-
-/** Target for a priority counted from now; Planned defaults to 14 days at 17:00 (as targetFor). */
-function targetForPriority(p: number, now = new Date()): string {
-  const h = PRIORITY_HOURS[p];
-  if (h) return new Date(now.getTime() + h * 3_600_000).toISOString();
-  const d = new Date(now);
-  d.setDate(d.getDate() + 14);
-  d.setHours(17, 0, 0, 0);
-  return d.toISOString();
-}
-
-/** 06:00 to 20:00 in 15-minute steps, as the prototype's TIMES. */
-const TIMES = (() => {
-  const out: string[] = [];
-  for (let h = 6; h <= 20; h++)
-    for (const m of [0, 15, 30, 45]) {
-      if (h === 20 && m) break;
-      out.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
-    }
-  return out;
-})();
-
-const pad = (n: number) => String(n).padStart(2, '0');
-const localDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const localTime = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 const chevronDown = (
   <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
@@ -55,20 +19,31 @@ type Props = {
   draft: JobDraft;
   change: (patch: Partial<JobDraft>) => void;
   now: number;
+  /** Client and site as picked in the draft (they may differ from the saved job). */
+  clientName: string;
+  site: { name: string; address: string | null; postcode: string | null } | null;
+  onEdit: () => void;
 };
 
-export function JobHeader({ job, draft, change, now }: Props) {
+export function JobHeader({ job, draft, change, now, clientName, site, onEdit }: Props) {
   const priRef = useRef<HTMLButtonElement>(null);
   const [priOpen, setPriOpen] = useState(false);
   const closePri = useCallback(() => setPriOpen(false), []);
 
-  const type = job.type === 'QUOTE' ? null : JOB_TYPES[job.type];
-  const isService = job.type === 'SERVICE';
-  const planned = draft.priority === 7 && job.type === 'CALL';
-  const showDeadline = job.type !== 'PROJECT';
+  const type = draft.type === 'QUOTE' ? null : JOB_TYPES[draft.type];
+  const isService = draft.type === 'SERVICE';
+  const planned = draft.priority === 7 && draft.type === 'CALL';
+  const showDeadline = draft.type !== 'PROJECT';
 
   // Countdown reflects unsaved priority/target changes, as in the prototype.
-  const live = { ...job, status: draft.status, priority: draft.priority, targetAt: draft.targetAt, noTarget: draft.noTarget };
+  const live = {
+    ...job,
+    type: draft.type,
+    status: draft.status,
+    priority: draft.priority,
+    targetAt: draft.targetAt,
+    noTarget: draft.noTarget,
+  };
   const light = slaLight(live, now);
 
   const target = draft.targetAt ? new Date(draft.targetAt) : null;
@@ -77,9 +52,9 @@ export function JobHeader({ job, draft, change, now }: Props) {
     change({ targetAt: new Date(`${date}T${time || '17:00'}:00`).toISOString(), noTarget: false });
   };
   const time = target ? localTime(target) : '17:00';
-  const times = TIMES.includes(time) ? TIMES : [...TIMES, time].sort();
+  const times = timesWith(time);
 
-  const site = [job.site.name, job.site.address, job.site.postcode].filter(Boolean).join(', ');
+  const siteLine = site ? [site.name, site.address, site.postcode].filter(Boolean).join(', ') : 'Choose a site';
 
   return (
     <div className="jph1">
@@ -87,9 +62,9 @@ export function JobHeader({ job, draft, change, now }: Props) {
         <div className="jpk">
           {type && <span className={`ttag ${type.cls}`}>{type.label}</span>}
           <span className="jpno num">{job.jobNumber}</span>
-          {job.category && <span className="jpcat">{job.category}</span>}
+          {draft.category && <span className="jpcat">{draft.category}</span>}
         </div>
-        <h1 className="jpt">{job.name || job.site.name || 'Untitled job'}</h1>
+        <h1 className="jpt">{draft.name.trim() || site?.name || 'Untitled job'}</h1>
       </div>
 
       <div className="jpright">
@@ -136,8 +111,7 @@ export function JobHeader({ job, draft, change, now }: Props) {
                           <span className="mc">{PRIORITY_SLA[p]}</span>
                         </>
                       ),
-                      onSelect: () =>
-                        change({ priority: p, targetAt: targetForPriority(p), noTarget: false }),
+                      onSelect: () => change({ priority: p, targetAt: targetForPriority(p), noTarget: false }),
                     };
                   })}
                 />
@@ -203,16 +177,22 @@ export function JobHeader({ job, draft, change, now }: Props) {
             </div>
           )}
         </div>
+        <div className="jpa">
+          <button type="button" className="btn" onClick={onEdit}>
+            <Icon name="edit" />
+            Edit
+          </button>
+        </div>
       </div>
 
       <div className="jpinfo jpi2">
         <div className="jpm">
           <span>
-            <b>{job.client.name}</b>
+            <b>{clientName}</b>
           </span>
-          <span className="jsitel" title={site}>
+          <span className="jsitel" title={siteLine}>
             <Icon name="pin" />
-            {site}
+            {siteLine}
           </span>
         </div>
         <div className="jpm jpo">

@@ -40,6 +40,11 @@ export type JobDetail = Omit<JobListItem, 'visits'> & {
 
 /** Fields PATCH /api/jobs/:id accepts that the job page edits. */
 export type JobPatch = Partial<{
+  name: string;
+  type: JobDetail['type'];
+  category: string;
+  clientId: number;
+  siteId: number;
   status: JobDetail['status'];
   subStatus: string | null;
   priority: number;

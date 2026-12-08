@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useId, useRef, useState, type ReactNode } from 'react';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { Icon } from './Icon';
@@ -9,6 +9,8 @@ export type DropdownOption = {
   sub?: string;
   /** Leading content, e.g. an avatar. */
   pre?: ReactNode;
+  /** Heading shown above this option when the list isn't being searched. */
+  group?: string;
 };
 
 type BaseProps = {
@@ -108,21 +110,23 @@ export function Dropdown(props: SingleProps | MultiProps) {
             {visible.map((o) => {
               const on = isOn(o.value);
               return (
-                <button
-                  key={o.value}
-                  type="button"
-                  role="option"
-                  aria-selected={on}
-                  className={on ? 'on' : undefined}
-                  onClick={() => pick(o.value)}
-                >
-                  {o.pre}
-                  <span className="dd-ol">
-                    <b>{o.label}</b>
-                    {o.sub && <small>{o.sub}</small>}
-                  </span>
-                  {on && <Icon name="check" />}
-                </button>
+                <Fragment key={o.value}>
+                  {o.group && !q && <div className="dd-g">{o.group}</div>}
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={on}
+                    className={on ? 'on' : undefined}
+                    onClick={() => pick(o.value)}
+                  >
+                    {o.pre}
+                    <span className="dd-ol">
+                      <b>{o.label}</b>
+                      {o.sub && <small>{o.sub}</small>}
+                    </span>
+                    {on && <Icon name="check" />}
+                  </button>
+                </Fragment>
               );
             })}
           </div>

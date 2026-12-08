@@ -257,7 +257,15 @@ export class JobsService {
     return job;
   }
 
+  /** Rejects a site that does not exist or belongs to another client. */
+  private async assertSiteOfClient(siteId: number, clientId: number) {
+    const site = await this.repo.findSiteClient(siteId);
+    if (!site) throw new BadRequestException('Site not found');
+    if (site.clientId !== clientId) throw new BadRequestException('The site does not belong to that client');
+  }
+
   async create(dto: CreateJobDto, actorName: string) {
+    await this.assertSiteOfClient(dto.siteId, dto.clientId);
     const nextNo = (await this.repo.getMaxJobNumber()) + 1;
     const visitEngIds = dto.initialVisit?.engineerIds || [];
     const engIds = Array.from(new Set([...(dto.engineerIds || []), ...visitEngIds]));
@@ -329,8 +337,16 @@ export class JobsService {
 
   async update(idOrNo: number, dto: UpdateJobDto, actorName: string) {
     const existing = await this.get(idOrNo);
-    const { engineerIds, targetAt, scheduledAt, extrasJson, ...rest } = dto;
+    const { engineerIds, targetAt, scheduledAt, extrasJson, clientId, siteId, ...rest } = dto;
     const data: Prisma.JobUpdateInput = { ...rest };
+
+    if (clientId !== undefined || siteId !== undefined) {
+      const nextClient = clientId ?? existing.clientId;
+      const nextSite = siteId ?? existing.siteId;
+      await this.assertSiteOfClient(nextSite, nextClient);
+      if (nextClient !== existing.clientId) data.client = { connect: { id: nextClient } };
+      if (nextSite !== existing.siteId) data.site = { connect: { id: nextSite } };
+    }
 
     if (extrasJson !== undefined) {
       data.extrasJson = extrasJson as Prisma.InputJsonValue;

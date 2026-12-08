@@ -5,6 +5,7 @@ import { LoginPage } from '../features/auth/LoginPage';
 import { RequireAuth } from '../features/auth/RequireAuth';
 import { JobPage } from '../features/jobs/job/JobPage';
 import { JobsPage } from '../features/jobs/JobsPage';
+import { NewJobPage } from '../features/jobs/new/NewJobPage';
 import { ComingSoonPage } from '../features/placeholder/ComingSoonPage';
 import { DEFAULT_PATH, PAGES, type PageKey } from './navigation';
 
@@ -20,15 +21,7 @@ const pageRoutes = (Object.keys(PAGES) as PageKey[]).map((key) => ({
 
 /** Pages reached from inside other pages rather than the sidebar. */
 const innerRoutes = [
-  {
-    path: '/jobs/new',
-    element: (
-      <ComingSoonPage
-        title="New job"
-        plan={['Read a works order email or PDF into job fields', 'Client, site, contacts and priority', 'Book the first visit']}
-      />
-    ),
-  },
+  { path: '/jobs/new', element: <NewJobPage /> },
   { path: '/jobs/:jobNumber', element: <JobPage /> },
 ];
 

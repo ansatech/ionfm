@@ -5,6 +5,12 @@ import type { JobDetail, JobPatch } from './jobApi';
  * user saves, as in the prototype (Save / Save and finish / Cancel).
  */
 export type JobDraft = {
+  name: string;
+  type: JobDetail['type'];
+  category: string;
+  clientId: number;
+  /** Null after the client changes, until a site of that client is chosen. */
+  siteId: number | null;
   status: JobDetail['status'];
   subStatus: string | null;
   priority: number;
@@ -26,6 +32,11 @@ export type JobDraft = {
 
 export function draftFromJob(j: JobDetail): JobDraft {
   return {
+    name: j.name,
+    type: j.type,
+    category: j.category,
+    clientId: j.client.id,
+    siteId: j.site.id,
     status: j.status,
     subStatus: j.subStatus,
     priority: j.priority,
@@ -60,6 +71,14 @@ export function draftChanges(j: JobDetail, d: JobDraft): JobPatch {
     patch.status = d.status;
     patch.subStatus = d.subStatus;
   }
+  if (d.name.trim() !== saved.name.trim()) patch.name = d.name.trim();
+  if (d.type !== saved.type) patch.type = d.type;
+  if (d.category !== saved.category) patch.category = d.category;
+  // The API checks the site belongs to the client, so send both together.
+  if ((d.clientId !== saved.clientId || d.siteId !== saved.siteId) && d.siteId !== null) {
+    patch.clientId = d.clientId;
+    patch.siteId = d.siteId;
+  }
   if (d.priority !== saved.priority) patch.priority = d.priority;
   if (!sameTime(d.targetAt, saved.targetAt)) patch.targetAt = d.targetAt;
   if (d.noTarget !== saved.noTarget) patch.noTarget = d.noTarget;
@@ -81,4 +100,14 @@ export function draftChanges(j: JobDetail, d: JobDraft): JobPatch {
   return patch;
 }
 
-export const hasChanges = (j: JobDetail, d: JobDraft) => Object.keys(draftChanges(j, d)).length > 0;
+export const hasChanges = (j: JobDetail, d: JobDraft) =>
+  Object.keys(draftChanges(j, d)).length > 0 || d.siteId === null;
+
+/**
+ * The job's draft, or a fresh one from the saved job. A draft kept by an older
+ * build may lack newer fields; those take the saved values.
+ */
+export const currentDraft = (j: JobDetail, d: Partial<JobDraft> | undefined): JobDraft => ({
+  ...draftFromJob(j),
+  ...d,
+});

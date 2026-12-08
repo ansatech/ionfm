@@ -5,7 +5,9 @@ import { Icon } from '../../../components/ui/Icon';
 import { useToast } from '../../../components/ui/toastContext';
 import { useNow } from '../../../hooks/useNow';
 import { useJob, useUpdateJob } from './jobApi';
-import { draftChanges, draftFromJob, hasChanges, type JobDraft } from './jobDraft';
+import { useClientSites, useClients } from '../form/formApi';
+import { currentDraft, draftChanges, hasChanges, type JobDraft } from './jobDraft';
+import { JobDetailsEdit } from './JobDetailsEdit';
 import { JobActivityPanel } from './JobActivityPanel';
 import { JobHeader } from './JobHeader';
 import { JobVisitsCard } from './JobVisitsCard';
@@ -25,14 +27,21 @@ export function JobPage() {
   const update = useUpdateJob();
   const open = useOpenJobs().find((j) => j.jobNumber === jobNumber);
   const [tab, setTab] = useState<Tab>('job');
+  // Which job's details form is open; switching tabs closes it.
+  const [editingJob, setEditingJob] = useState<number | null>(null);
+  const editing = editingJob === jobNumber;
 
   // Opening a job adds it to the workspace tabs.
   useEffect(() => {
     if (job) openJobsStore.open({ jobNumber: job.jobNumber, type: job.type, name: job.name });
   }, [job]);
 
-  const draft: JobDraft | undefined = job ? (open?.draft ?? draftFromJob(job)) : undefined;
+  const draft: JobDraft | undefined = job ? currentDraft(job, open?.draft) : undefined;
   const dirty = Boolean(job && draft && hasChanges(job, draft));
+
+  // Names for a client or site picked in the draft but not saved yet.
+  const clients = useClients();
+  const sites = useClientSites(draft && job && draft.clientId !== job.client.id ? draft.clientId : null);
 
   // Warn before leaving the site with unsaved edits.
   useEffect(() => {
@@ -42,7 +51,11 @@ export function JobPage() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  if (!Number.isInteger(jobNumber) || jobNumber <= 0 || (isError && error instanceof ApiError && error.status === 404)) {
+  if (
+    !Number.isInteger(jobNumber) ||
+    jobNumber <= 0 ||
+    (isError && error instanceof ApiError && error.status === 404)
+  ) {
     return <JobProblem title={`Job ${param} not found`} text="It may have been deleted, or the link is wrong." />;
   }
   if (isError) {
@@ -79,6 +92,11 @@ export function JobPage() {
   };
 
   const save = (finish: boolean) => {
+    if (draft.siteId === null) {
+      setEditingJob(job.jobNumber);
+      toast('Choose a site for the job before saving', { warn: true });
+      return;
+    }
     const patch = draftChanges(job, draft);
     if (!Object.keys(patch).length) {
       if (finish) closeTab();
@@ -105,6 +123,17 @@ export function JobPage() {
     closeTab();
   };
 
+  const clientName =
+    draft.clientId === job.client.id
+      ? job.client.name
+      : (clients.data?.find((c) => c.id === draft.clientId)?.name ?? '');
+  const site =
+    draft.siteId === job.site.id
+      ? job.site
+      : draft.siteId === null
+        ? null
+        : (sites.data?.find((x) => x.id === draft.siteId) ?? null);
+
   const actions = (
     <>
       <button type="button" className="btn" onClick={cancel} disabled={update.isPending}>
@@ -126,7 +155,13 @@ export function JobPage() {
   );
 
   const tabButton = (key: Tab, icon: 'jobs' | 'inv' | 'po', label: string, extra?: string) => (
-    <button type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'on' : undefined} onClick={() => setTab(key)}>
+    <button
+      type="button"
+      role="tab"
+      aria-selected={tab === key}
+      className={tab === key ? 'on' : undefined}
+      onClick={() => setTab(key)}
+    >
       <Icon name={icon} />
       {label}
       {extra && <span className="c">{extra}</span>}
@@ -136,8 +171,20 @@ export function JobPage() {
   return (
     <>
       <WorkspaceTabs activeJob={job.jobNumber} actions={actions} />
-      <section className="jph card">
-        <JobHeader job={job} draft={draft} change={change} now={now} />
+      <section className={editing ? 'jph card editing' : 'jph card'}>
+        {editing ? (
+          <JobDetailsEdit draft={draft} change={change} onDone={() => setEditingJob(null)} />
+        ) : (
+          <JobHeader
+            job={job}
+            draft={draft}
+            change={change}
+            now={now}
+            clientName={clientName}
+            site={site}
+            onEdit={() => setEditingJob(job.jobNumber)}
+          />
+        )}
         <nav className="jtabs jnav" role="tablist">
           {tabButton('job', 'jobs', 'Job')}
           {tabButton('costs', 'inv', 'Costs')}

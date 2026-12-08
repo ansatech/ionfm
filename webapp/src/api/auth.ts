@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AuthResponse, User } from '../types/api';
 import { openJobsStore } from '../features/jobs/job/openJobsStore';
+import { newJobStore } from '../features/jobs/new/newJobStore';
 import { api, isUnauthorized } from './client';
 
 export const authKeys = {
@@ -46,6 +47,7 @@ export function useLogout() {
       // Drop every cached record so nothing from this session survives sign-out.
       qc.clear();
       openJobsStore.clear();
+      newJobStore.close();
       qc.setQueryData(authKeys.me, null);
     },
   });

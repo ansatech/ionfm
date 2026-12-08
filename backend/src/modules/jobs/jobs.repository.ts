@@ -85,6 +85,10 @@ export class JobsRepository {
     });
   }
 
+  findSiteClient(siteId: number) {
+    return this.prisma.site.findUnique({ where: { id: siteId }, select: { id: true, clientId: true } });
+  }
+
   update(id: number, data: Prisma.JobUpdateInput) {
     return this.prisma.job.update({
       where: { id },

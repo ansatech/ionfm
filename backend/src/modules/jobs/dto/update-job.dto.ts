@@ -21,6 +21,15 @@ export class UpdateJobDto {
   @IsString()
   orderRef?: string;
 
+  /** Moving a job to another client also needs a siteId belonging to that client. */
+  @IsOptional()
+  @IsInt()
+  clientId?: number;
+
+  @IsOptional()
+  @IsInt()
+  siteId?: number;
+
   @IsOptional()
   @IsInt()
   @Min(1)
