@@ -21,6 +21,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { Layout } from '../components/Layout';
+import { EmailClientModal } from '../components/jobs/EmailClientModal';
 import { JobActivityPanel } from '../components/jobs/JobActivityPanel';
 import { JobCostsTab, type StockOpt } from '../components/jobs/JobCostsTab';
 import { ScheduleJobModal } from '../components/jobs/ScheduleJobModal';
@@ -1250,38 +1251,45 @@ export function QuotesPage() {
           </div>
         </div>
 
-        <Modal open={sendModalOpen} onClose={() => setSendModalOpen(false)} title="Send quote" maxWidth="max-w-xl">
-          <form
-            className="space-y-3 text-xs"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              await api('/gmail/send', {
-                method: 'POST',
-                body: JSON.stringify({ to: sendTo.trim(), subject: sendSubj.trim(), body: sendBody }),
-              }).catch(() => null);
-              await setQuoteStatus(activeQuote.id, 'SENT');
-              setSendModalOpen(false);
-              setBanner({ type: 'ok', text: `Quote ${activeQuote.quoteNumber} marked as sent` });
-            }}
-          >
-            <div>
-              <label className="block font-bold mb-1">To</label>
-              <input type="email" required value={sendTo} onChange={(e) => setSendTo(e.target.value)} className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]" placeholder="client@company.co.uk" />
-            </div>
-            <div>
-              <label className="block font-bold mb-1">Subject</label>
-              <input required value={sendSubj} onChange={(e) => setSendSubj(e.target.value)} className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]" />
-            </div>
-            <div>
-              <label className="block font-bold mb-1">Message</label>
-              <textarea rows={6} required value={sendBody} onChange={(e) => setSendBody(e.target.value)} className="w-full p-3 rounded-[12px] border border-[var(--line)]" />
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" type="button" onClick={() => setSendModalOpen(false)}>Cancel</Button>
-              <Button type="submit">Send quote</Button>
-            </div>
-          </form>
-        </Modal>
+        <EmailClientModal
+          open={sendModalOpen}
+          mode="quote"
+          quoteNumber={activeQuote.quoteNumber}
+          isRevised={activeQuote.status !== 'DRAFT'}
+          quoteDocs={quoteDocs}
+          onPreviewQuote={() => setPreviewQuoteOpen(true)}
+          job={{
+            id: -activeQuote.id,
+            jobNumber: 0,
+            type: 'QUOTE',
+            status: 'NEW',
+            name: activeQuote.title,
+            category: activeQuote.category,
+            clientId: activeQuote.client.id,
+            siteId: activeQuote.site.id,
+            priority: 3,
+            value: activeQuote.total,
+            orderRef: activeQuote.orderRef,
+            ramsRequired: false,
+            ramsSent: false,
+            autoLogged: false,
+            awaitingPo: false,
+            extraWorks: false,
+            returnVisit: false,
+            whatsappGroup: false,
+            createdAt: activeQuote.createdAt,
+            updatedAt: activeQuote.createdAt,
+            client: activeQuote.client,
+            site: activeQuote.site,
+            assignments: [],
+          }}
+          onClose={() => setSendModalOpen(false)}
+          onSent={async (msg) => {
+            setSendModalOpen(false);
+            await setQuoteStatus(activeQuote.id, 'SENT');
+            setBanner({ type: 'ok', text: msg });
+          }}
+        />
 
         <Modal open={editModalOpen} onClose={() => setEditModalOpen(false)} title="Edit quote">
           <form

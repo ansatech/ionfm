@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Mail, Plus, X } from 'lucide-react';
+import { Check, Download, Eye, FileText, Mail, Plus, X } from 'lucide-react';
 import { api, type Job } from '../../lib/api';
 
 interface Contact {
@@ -37,19 +37,34 @@ export function EmailClientModal({
   job,
   onClose,
   onSent,
+  mode = 'email',
+  quoteNumber,
+  isRevised = false,
+  quoteDocs = [],
+  onPreviewQuote,
 }: {
   open: boolean;
   job: Job;
   onClose: () => void;
   onSent: (msg: string) => void;
+  mode?: 'email' | 'quote';
+  quoteNumber?: string;
+  isRevised?: boolean;
+  quoteDocs?: { id: number; name: string }[];
+  onPreviewQuote?: () => void;
 }) {
+  const FN = mode === 'quote' ? 'Quotes' : 'Job reports';
   const [to, setTo] = useState('');
+  const [ccVal, setCcVal] = useState('');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [fromEmail, setFromEmail] = useState(SIG.email);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [attachments, setAttachments] = useState<{ id: string; name: string; sub: string; checked: boolean; isQuotePdf?: boolean }[]>([]);
+  const [pickDocOpen, setPickDocOpen] = useState(false);
+  const upRef = useRef<HTMLInputElement>(null);
   const toRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
 
@@ -91,16 +106,35 @@ export function EmailClientModal({
 
       const siteLine = [site.name, site.address, site.postcode].filter(Boolean).join(', ');
       const ref = job.orderRef || job.poNumber || '';
-      setSubject([ref, siteLine].filter(Boolean).join(' - ') || `Job ${job.jobNumber}`);
-      setBody(`Hi${greetName ? ` ${greetName}` : ''},\n\n\n\nThanks,\n\nION Group`);
-      // put the cursor on the empty line under the greeting
-      setTimeout(() => {
-        const b = bodyRef.current;
-        if (!b) return;
-        b.focus();
-        const p = b.value.indexOf('\n\n') + 2;
-        b.setSelectionRange(p, p);
-      }, 60);
+      if (mode === 'quote') {
+        const qNo = quoteNumber || `QU-${job.jobNumber}`;
+        setCcVal('');
+        setSubject(`${isRevised ? 'Revised quote' : 'Quote'} ${qNo}${siteLine ? ` - ${siteLine}` : ''}`);
+        setBody(
+          `Hi${greetName ? ` ${greetName}` : ''},\n\nPlease see our ${isRevised ? 'revised ' : ''}quote attached${siteLine ? ` for ${siteLine}` : ''}.\n\nIf you would like to proceed please provide a Purchase Order Number.\n\nThanks,\n\nION Group`,
+        );
+        setAttachments([
+          {
+            id: 'quote-pdf',
+            name: `${qNo}${isRevised ? ' rev 2' : ''}.pdf`,
+            sub: 'Quote',
+            checked: true,
+            isQuotePdf: true,
+          },
+        ]);
+        setPickDocOpen(false);
+      } else {
+        setSubject([ref, siteLine].filter(Boolean).join(' - ') || `Job ${job.jobNumber}`);
+        setBody(`Hi${greetName ? ` ${greetName}` : ''},\n\n\n\nThanks,\n\nION Group`);
+        // put the cursor on the empty line under the greeting
+        setTimeout(() => {
+          const b = bodyRef.current;
+          if (!b) return;
+          b.focus();
+          const p = b.value.indexOf('\n\n') + 2;
+          b.setSelectionRange(p, p);
+        }, 60);
+      }
     });
     return () => {
       alive = false;
@@ -161,11 +195,13 @@ export function EmailClientModal({
           body: JSON.stringify({ to: r, subject: subject.trim(), body: body + SIG_TEXT }),
         });
       }
-      await api(`/jobs/${job.id}/activities`, {
-        method: 'POST',
-        body: JSON.stringify({ message: `Email sent to ${recips.join(', ')}: ${subject.trim()}` }),
-      }).catch(() => null);
-      onSent(`Email sent to ${recips.join(', ')}`);
+      if (mode === 'email') {
+        await api(`/jobs/${job.id}/activities`, {
+          method: 'POST',
+          body: JSON.stringify({ message: `Email sent to ${recips.join(', ')}: ${subject.trim()}` }),
+        }).catch(() => null);
+      }
+      onSent(`${mode === 'quote' ? 'Quote sent' : 'Email sent'} to ${recips.join(', ')}`);
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : 'Email could not be sent');
     } finally {
@@ -182,7 +218,7 @@ export function EmailClientModal({
     >
       <form className="ecm" role="dialog" aria-modal="true" aria-labelledby="ecmT" onSubmit={send}>
         <div className="ecm-h">
-          <h2 id="ecmT">Email client</h2>
+          <h2 id="ecmT">{mode === 'quote' ? 'Send quote' : 'Email client'}</h2>
           <button type="button" className="ecm-x" aria-label="Close" onClick={onClose}>
             <X />
           </button>
@@ -219,12 +255,128 @@ export function EmailClientModal({
             )}
           </div>
 
+          {mode === 'quote' && (
+            <label className="ecm-f">
+              <span>Cc</span>
+              <input
+                className="ecm-in"
+                value={ccVal}
+                onChange={(e) => setCcVal(e.target.value)}
+                placeholder="Optional. Separate addresses with a comma"
+              />
+            </label>
+          )}
+
           <label className="ecm-f">
             <span>Subject</span>
             <input className="ecm-in" value={subject} onChange={(e) => setSubject(e.target.value)} />
           </label>
 
-          <textarea ref={bodyRef} className="ecm-in ecm-body" rows={9} value={body} onChange={(e) => setBody(e.target.value)} />
+          <textarea ref={bodyRef} className="ecm-in ecm-body" rows={mode === 'quote' ? 7 : 9} value={body} onChange={(e) => setBody(e.target.value)} />
+
+          {mode === 'quote' && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <b className="text-[13px] text-[var(--head)] mr-auto">Attach documents</b>
+                {quoteDocs.length > 0 && (
+                  <button type="button" onClick={() => setPickDocOpen((v) => !v)} className="ion-btn ion-btn-sm h-8 px-3">
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>From this quote</span>
+                  </button>
+                )}
+                <button type="button" onClick={() => upRef.current?.click()} className="ion-btn ion-btn-sm h-8 px-3">
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Upload</span>
+                </button>
+                <input
+                  ref={upRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files || []).map((f, i) => ({
+                      id: `up_${Date.now()}_${i}`,
+                      name: f.name,
+                      sub: 'Uploaded',
+                      checked: true,
+                    }));
+                    setAttachments((prev) => [...prev, ...files]);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+
+              {pickDocOpen && quoteDocs.length > 0 && (
+                <div className="p-2 rounded-xl border border-[var(--line)] bg-[var(--soft)] flex flex-wrap gap-1.5">
+                  {quoteDocs.map((qd) => (
+                    <button
+                      key={qd.id}
+                      type="button"
+                      onClick={() => {
+                        setAttachments((prev) =>
+                          prev.some((a) => a.name === qd.name)
+                            ? prev
+                            : [...prev, { id: `qd_${qd.id}`, name: qd.name, sub: 'Quote doc', checked: true }],
+                        );
+                        setPickDocOpen(false);
+                      }}
+                      className="px-2.5 py-1 rounded-full bg-white border border-[var(--line)] text-xs font-semibold cursor-pointer hover:border-[var(--lime)]"
+                    >
+                      + {qd.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="rounded-[12px] border border-[var(--line)] divide-y divide-[var(--line2)] bg-white">
+                {attachments.map((att) => (
+                  <div key={att.id} className="flex items-center gap-2.5 px-3 py-2.5">
+                    <input
+                      type="checkbox"
+                      checked={att.checked}
+                      onChange={() =>
+                        setAttachments((prev) => prev.map((a) => (a.id === att.id ? { ...a, checked: !a.checked } : a)))
+                      }
+                      className="w-4 h-4 accent-[var(--limeDeep)] cursor-pointer"
+                    />
+                    <span className="w-8 h-8 rounded-lg bg-[var(--soft)] flex items-center justify-center text-[var(--muted)] shrink-0">
+                      <FileText className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-bold text-[var(--head)] truncate">{att.name}</div>
+                      <div className="text-[11px] text-[var(--muted)]">{att.sub}</div>
+                    </div>
+                    {att.isQuotePdf && onPreviewQuote && (
+                      <button
+                        type="button"
+                        onClick={onPreviewQuote}
+                        className="w-8 h-8 rounded-full hover:bg-[var(--soft)] flex items-center justify-center text-[var(--head)] cursor-pointer"
+                        title="Preview"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onPreviewQuote?.()}
+                      className="w-8 h-8 rounded-full hover:bg-[var(--soft)] flex items-center justify-center text-[var(--head)] cursor-pointer"
+                      title="Download"
+                    >
+                      <Download className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
+                      className="w-8 h-8 rounded-full hover:bg-[var(--soft)] flex items-center justify-center text-[var(--muted)] cursor-pointer"
+                      title="Remove"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="ecm-sig">
             <img className="siglogo" src="/email-sig/logo.png" alt="ION Group" />
@@ -257,13 +409,13 @@ export function EmailClientModal({
         </div>
 
         <div className="ecm-f2">
-          <span className="hint">Sends from {fromEmail} and saves a copy to the job.</span>
+          <span className="hint">Sends from {fromEmail} and saves a copy to the {mode === 'quote' ? 'quote' : 'job'}.</span>
           <button type="button" className="ecm-btn" onClick={onClose}>
             Cancel
           </button>
           <button type="submit" className="ecm-btn go" disabled={busy}>
             <Mail />
-            {busy ? 'Sending…' : 'Send email'}
+            {busy ? 'Sending…' : mode === 'quote' ? 'Send quote' : 'Send email'}
           </button>
         </div>
       </form>
