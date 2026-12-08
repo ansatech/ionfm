@@ -18,12 +18,13 @@ import {
   MapPin,
   Plus,
   Receipt,
+  Search,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { ServiceSheetModal } from '../components/jobs/ServiceSheetModal';
-import { Avatar, Button, Modal, TypeBadge } from '../components/ui';
+import { Avatar, Button, Modal, StatusBadge, TypeBadge } from '../components/ui';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { api, type Engineer, type Job, type JobAssetItem, type JobCostLine } from '../lib/api';
 import {
@@ -108,6 +109,8 @@ export function JobDetailPage() {
   const [job, setJob] = useState<Job | null>(null);
   const [engineers, setEngineers] = useState<Engineer[]>([]);
   const [siteAssets, setSiteAssets] = useState<SiteAssetOpt[]>([]);
+  const [siteHistory, setSiteHistory] = useState<Job[]>([]);
+  const [historyQuery, setHistoryQuery] = useState('');
   const [stockItems, setStockItems] = useState<StockOpt[]>([]);
   const [reportsCount, setReportsCount] = useState(0);
   const [tab, setTab] = useState<JobTab>('job');
@@ -205,6 +208,12 @@ export function JobDetailPage() {
       path: `/jobs/${j.jobNumber}`,
     });
     api<SiteAssetOpt[]>(`/assets?siteId=${j.siteId}`).then(setSiteAssets).catch(() => {});
+    api<{ items?: Job[] } | Job[]>('/jobs')
+      .then((res) => {
+        const list = Array.isArray(res) ? res : res.items || [];
+        setSiteHistory(list.filter((x) => x.siteId === j.siteId && x.id !== j.id));
+      })
+      .catch(() => {});
   }, [id, openTab]);
 
   useEffect(() => {
@@ -1254,6 +1263,123 @@ export function JobDetailPage() {
                   )}
                 </section>
               </div>
+
+              {/* WhatsApp group Card (matching prototype) */}
+              <section className="ion-card p-5 space-y-3">
+                <div>
+                  <h2 className="m-0 text-[18px] font-bold text-[var(--head)]">WhatsApp group</h2>
+                  <p className="m-0 mt-0.5 text-[13px] text-[var(--muted)]">
+                    Project updates in one group. Messages and photos from the group save to the job.
+                  </p>
+                </div>
+                <div
+                  role="switch"
+                  aria-checked={job.whatsappGroup}
+                  tabIndex={0}
+                  onClick={() => patchJob({ whatsappGroup: !job.whatsappGroup })}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      patchJob({ whatsappGroup: !job.whatsappGroup });
+                    }
+                  }}
+                  className={`ion-toggle h-auto min-h-[58px] py-3 ${job.whatsappGroup ? 'on' : ''}`}
+                >
+                  <span className="sw" />
+                  <div>
+                    <b className="text-[13.5px] text-[var(--head)] block">
+                      {job.whatsappGroup ? 'WhatsApp group enabled for this job' : 'Set up a WhatsApp group now'}
+                    </b>
+                    <small className="text-[12.5px] text-[var(--muted)]">
+                      Optional. You can add one later from the job.
+                    </small>
+                  </div>
+                </div>
+              </section>
+
+              {/* Site history Card (matching prototype) */}
+              {(() => {
+                const hq = historyQuery.trim().toLowerCase();
+                const filteredHistory = siteHistory.filter((hj) => {
+                  if (!hq) return true;
+                  const hay = `${hj.jobNumber} ${hj.name} ${hj.category} ${hj.assignments?.map((a) => a.engineer.name).join(' ') || ''}`.toLowerCase();
+                  return hay.includes(hq);
+                });
+                return (
+                  <section className="ion-card p-5 space-y-3">
+                    <div className="flex items-start justify-between gap-3 flex-wrap">
+                      <div>
+                        <h2 className="m-0 text-[18px] font-bold text-[var(--head)]">Site history</h2>
+                        <p className="m-0 mt-0.5 text-[13px] text-[var(--muted)]">
+                          {siteHistory.length} other job{siteHistory.length === 1 ? '' : 's'} at {job.site.name}. Engineers see this in the app.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 px-3 h-10 rounded-full border border-[var(--line)] bg-white min-w-[210px]">
+                        <Search className="w-4 h-4 text-[var(--muted)]" />
+                        <input
+                          type="text"
+                          value={historyQuery}
+                          onChange={(e) => setHistoryQuery(e.target.value)}
+                          placeholder="Search history"
+                          className="w-full bg-transparent text-[13px] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    {filteredHistory.length === 0 ? (
+                      <div className="p-5 text-center text-xs text-[var(--muted)] bg-[var(--soft)] rounded-[14px]">
+                        No other jobs recorded at this site.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="ion-table text-xs">
+                          <thead>
+                            <tr>
+                              <th>Date ↓</th>
+                              <th>Job</th>
+                              <th>Engineer and notes</th>
+                              <th>Status</th>
+                              <th></th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredHistory.map((hj) => {
+                              const engNames = hj.assignments?.map((a) => a.engineer.name).join(', ') || '—';
+                              return (
+                                <tr
+                                  key={hj.id}
+                                  onClick={() => navigate(`/jobs/${hj.jobNumber}`)}
+                                  className="cursor-pointer"
+                                >
+                                  <td className="num text-[var(--muted)] whitespace-nowrap">
+                                    {new Date(hj.createdAt).toLocaleDateString('en-GB', {
+                                      day: '2-digit',
+                                      month: '2-digit',
+                                      year: '2-digit',
+                                    })}
+                                  </td>
+                                  <td>
+                                    <div className="flex items-center gap-2">
+                                      <TypeBadge type={hj.type} />
+                                      <b className="num text-[var(--head)]">{hj.jobNumber}</b>
+                                      <span className="font-semibold text-[var(--head)]">{hj.name}</span>
+                                    </div>
+                                  </td>
+                                  <td className="text-[var(--muted)]">{engNames}</td>
+                                  <td>
+                                    <StatusBadge status={hj.status} />
+                                  </td>
+                                  <td className="text-right text-[var(--muted)] font-bold">›</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
             </div>
 
             {/* Right Sticky Activity Sidebar */}
