@@ -66,6 +66,11 @@ export class JobsController {
     return this.jobs.update(id, dto, user.name);
   }
 
+  @Delete(':id')
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.jobs.deleteJob(id);
+  }
+
   @Post(':id/activities')
   addActivity(
     @Param('id', ParseIntPipe) id: number,

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ChevronLeft, ChevronRight, Plus, User, Users } from 'lucide-react';
 import { Layout } from '../components/Layout';
-import { AlertBanner, Avatar, Button, Modal, StatusBadge } from '../components/ui';
+import { AlertBanner, Avatar, Button, Dropdown, Modal, StatusBadge } from '../components/ui';
 import { api } from '../lib/api';
 import type { JobStatus } from '../lib/constants';
 
@@ -597,18 +597,17 @@ export function SchedulePage() {
         <form onSubmit={submitBooking} className="space-y-3 text-xs">
           <div>
             <label className="block font-bold mb-1">Job</label>
-            <select
-              required
+            <Dropdown
+              searchable
               value={bookJobId}
-              onChange={(e) => setBookJobId(e.target.value)}
-              className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white"
-            >
-              {jobs.map((j) => (
-                <option key={j.id} value={j.id}>
-                  #{j.jobNumber} · {j.name} ({j.client.name})
-                </option>
-              ))}
-            </select>
+              placeholder="Search or choose a job"
+              options={jobs.map((j) => ({
+                value: String(j.id),
+                label: `#${j.jobNumber} · ${j.name}`,
+                sub: j.client.name,
+              }))}
+              onChange={setBookJobId}
+            />
           </div>
           <div>
             <label className="block font-bold mb-1">Engineers</label>

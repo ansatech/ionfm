@@ -1196,3 +1196,45 @@ textarea.ecm-in.ecm-body{height:auto;min-height:210px;padding:10px 12px;line-hei
 .pofoot{display:flex;gap:8px;align-items:center;margin-top:18px}
 .pofoot .grow{flex:1}
 @media (max-width:820px){.pof .ng{grid-template-columns:1fr}.por{grid-template-columns:auto 1fr}.poamt,.poa{grid-column:2}}
+
+/* Prototype searchable dropdown (.dd) for PO Supplier & Saved item */
+.pof-dd{position:relative;width:100%}
+.pof-ddb{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;height:42px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--head);font:inherit;font-size:13.5px;font-weight:500;cursor:pointer;text-align:left}
+.pof-ddb.ph{color:var(--muted)}
+.pof-ddb[aria-expanded="true"]{border-color:var(--limeDeep);box-shadow:0 0 0 2px rgba(142,192,68,.18)}
+.pof-ddb svg{width:16px;height:16px;color:var(--muted);flex:none;transition:transform .15s}
+.pof-ddb[aria-expanded="true"] svg{transform:rotate(180deg)}
+.pof-ddm{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:45;padding:8px;border-radius:16px;border:1px solid var(--line);background:#fff;box-shadow:0 14px 34px rgba(0,0,0,.14)}
+.pof-dds{display:flex;align-items:center;gap:8px;height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--limeDeep);background:#fff;margin-bottom:6px}
+.pof-dds svg{width:15px;height:15px;color:var(--muted);flex:none}
+.pof-dds input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:13.5px;color:var(--head)}
+.pof-ddl{max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+.pof-ddl button{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:0;border-radius:10px;background:transparent;text-align:left;cursor:pointer;color:var(--head)}
+.pof-ddl button:hover{background:var(--soft)}
+.pof-ddl button.on{background:var(--limeSoft)}
+.pof-ddl .grow{flex:1;min-width:0}
+.pof-ddl b{display:block;font-size:13.5px;font-weight:700;color:var(--head)}
+.pof-ddl small{display:block;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pof-ddl svg{width:16px;height:16px;color:var(--limeInk);flex:none}
+
+/* ===== Global prototype Dropdown component (.ion-dd) ===== */
+.ion-dd{position:relative;width:100%}
+.ion-ddb{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;height:42px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--head);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;text-align:left;transition:border-color .15s,box-shadow .15s}
+.ion-dd.sm .ion-ddb{height:36px;font-size:13px;border-radius:10px}
+.ion-ddb.ph{color:var(--muted);font-weight:500}
+.ion-ddb:disabled{opacity:.55;cursor:not-allowed}
+.ion-ddb[aria-expanded="true"]{border-color:var(--limeDeep);box-shadow:0 0 0 2px rgba(142,192,68,.18)}
+.ion-ddb svg{width:16px;height:16px;color:var(--muted);flex:none;transition:transform .15s}
+.ion-ddb[aria-expanded="true"] svg{transform:rotate(180deg)}
+.ion-ddm{position:absolute;left:0;right:0;min-width:220px;top:calc(100% + 6px);z-index:50;padding:8px;border-radius:16px;border:1px solid var(--line);background:#fff;box-shadow:0 14px 34px rgba(0,0,0,.14)}
+.ion-dds{display:flex;align-items:center;gap:8px;height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--limeDeep);background:#fff;margin-bottom:6px}
+.ion-dds svg{width:15px;height:15px;color:var(--muted);flex:none}
+.ion-dds input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:13.5px;color:var(--head)}
+.ion-ddl{max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+.ion-ddl button{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:0;border-radius:10px;background:transparent;text-align:left;cursor:pointer;color:var(--head)}
+.ion-ddl button:hover{background:var(--soft)}
+.ion-ddl button.on{background:var(--limeSoft)}
+.ion-ddl .grow{flex:1;min-width:0}
+.ion-ddl b{display:block;font-size:13.5px;font-weight:700;color:var(--head)}
+.ion-ddl small{display:block;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ion-ddl svg{width:16px;height:16px;color:var(--limeInk);flex:none}

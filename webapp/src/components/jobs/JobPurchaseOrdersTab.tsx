@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Check, ClipboardList, Download, Eye, Mail, Plus, Smartphone, X } from 'lucide-react';
 import { api, type Job } from '../../lib/api';
 import { formatGBP } from '../../lib/constants';
-import { Modal } from '../ui';
+import { Dropdown, Modal } from '../ui';
 
 interface Supplier {
   id: number;
@@ -328,15 +328,17 @@ export function JobPurchaseOrdersTab({
               </div>
             ) : (
               <>
-                <select className="in" value={supName} onChange={(e) => setSupName(e.target.value)}>
-                  <option value="">Search or choose a supplier</option>
-                  {suppliers.map((s) => (
-                    <option key={s.id} value={s.name}>
-                      {s.name}
-                      {s.accountCode ? ` (${s.accountCode})` : ''}
-                    </option>
-                  ))}
-                </select>
+                <Dropdown
+                  searchable
+                  value={supName}
+                  placeholder="Search or choose a supplier"
+                  options={suppliers.map((s) => ({
+                    value: s.name,
+                    label: s.name,
+                    sub: [s.accountCode ? `Account ${s.accountCode}` : '', s.email || ''].filter(Boolean).join(', '),
+                  }))}
+                  onChange={(val) => setSupName(val)}
+                />
                 {selectedSup && (
                   <small className="psupi">
                     {selectedSup.accountCode && (
@@ -509,11 +511,19 @@ export function JobPurchaseOrdersTab({
           </div>
 
           <div className="poadd">
-            <select
-              className="in"
+            <Dropdown
+              searchable
+              size="sm"
+              className="max-w-[420px]"
               value={pickItemIdx}
-              onChange={(e) => {
-                const idx = Number(e.target.value);
+              placeholder="Add a saved item"
+              options={catalogueOpts.map((o, i) => ({
+                value: String(i),
+                label: o.label,
+                sub: o.sub,
+              }))}
+              onChange={(val) => {
+                const idx = Number(val);
                 const opt = catalogueOpts[idx];
                 if (!opt) return;
                 setItems((p) => [
@@ -529,14 +539,7 @@ export function JobPurchaseOrdersTab({
                 ]);
                 setPickItemIdx('');
               }}
-            >
-              <option value="">Add a saved item</option>
-              {catalogueOpts.map((o, i) => (
-                <option key={`${o.label}_${i}`} value={i}>
-                  {o.label} ({o.sub})
-                </option>
-              ))}
-            </select>
+            />
             <button
               type="button"
               className="c4-btn sm"

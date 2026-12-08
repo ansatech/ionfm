@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRightCircle, Download, Plus, Trash2 } from 'lucide-react';
 import { Layout } from '../components/Layout';
-import { AlertBanner, Button, EmptyState, Modal, SearchInput } from '../components/ui';
+import { AlertBanner, Button, Dropdown, EmptyState, Modal, SearchInput } from '../components/ui';
 import { api } from '../lib/api';
 import { CATEGORIES, formatDateShort, formatGBP } from '../lib/constants';
 import { exportToCsv } from '../lib/csv';
@@ -339,22 +339,16 @@ export function QuotesPage() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-[var(--head)] mb-1">Client</label>
-              <select
-                required
+              <Dropdown
+                searchable
                 value={clientId}
-                onChange={(e) => {
-                  setClientId(e.target.value);
+                placeholder="Select client..."
+                options={clients.map((c) => ({ value: String(c.id), label: c.name }))}
+                onChange={(val) => {
+                  setClientId(val);
                   setSiteId('');
                 }}
-                className="w-full px-3 py-2 rounded-lg border border-[var(--line)] bg-white"
-              >
-                <option value="">Select client...</option>
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
             <div>
               <label className="block font-semibold text-[var(--head)] mb-1">Site</label>

@@ -1,6 +1,6 @@
 import { Download } from 'lucide-react';
 import type { Client, Engineer } from '../../lib/api';
-import { SearchInput } from '../ui';
+import { Dropdown, SearchInput } from '../ui';
 
 const TYPE_OPTIONS = [
   ['ALL', 'All types'],
@@ -61,46 +61,30 @@ export function JobFiltersBar({
       )}
 
       <div className="ml-auto flex flex-wrap items-center gap-2.5">
-        <select
+        <Dropdown
+          size="sm"
+          className="w-[200px]"
           value={clientId}
-          onChange={(e) => onChange({ clientId: e.target.value })}
-          className="h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-[13px] font-semibold text-[var(--head)] max-w-[200px]"
-        >
-          <option value="">All clients</option>
-          {clients.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-
-        <select
-          value={engineerId}
-          onChange={(e) => onChange({ engineerId: e.target.value })}
-          className="h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white text-[13px] font-semibold text-[var(--head)] max-w-[180px]"
-        >
-          <option value="">All engineers</option>
-          <option value="none">Unassigned</option>
-          {engineers.map((eng) => (
-            <option key={eng.id} value={eng.id}>
-              {eng.name}
-            </option>
-          ))}
-        </select>
-
-        <SearchInput
-          value={q}
-          onChange={(val) => onChange({ q: val })}
-          placeholder="Search jobs..."
-          className="w-56"
+          placeholder="All clients"
+          options={[
+            { value: '', label: 'All clients' },
+            ...clients.map((c) => ({ value: String(c.id), label: c.name })),
+          ]}
+          onChange={(v) => onChange({ clientId: v })}
         />
 
-        {onExportCsv && (
-          <button type="button" onClick={onExportCsv} className="ion-btn ion-btn-sm">
-            <Download className="w-3.5 h-3.5" />
-            <span>Export{selectedCount ? ` (${selectedCount})` : ''}</span>
-          </button>
-        )}
+        <Dropdown
+          size="sm"
+          className="w-[180px]"
+          value={engineerId}
+          placeholder="All engineers"
+          options={[
+            { value: '', label: 'All engineers' },
+            { value: 'none', label: 'Unassigned' },
+            ...engineers.map((eng) => ({ value: String(eng.id), label: eng.name })),
+          ]}
+          onChange={(v) => onChange({ engineerId: v })}
+        />
       </div>
     </div>
   );

@@ -7,6 +7,7 @@ import {
   ArrowUpDown,
   Calendar,
   Check,
+  ChevronDown,
   ClipboardCheck,
   Download,
   Edit3,
@@ -16,6 +17,7 @@ import {
   ListOrdered,
   Mail,
   MapPin,
+  MoreHorizontal,
   Plus,
   Receipt,
   Search,
@@ -136,8 +138,15 @@ export function JobDetailPage() {
   const [showExtraBox, setShowExtraBox] = useState(false);
   const [assetsExpanded, setAssetsExpanded] = useState(false);
 
-  // Edit modal
+  // Edit modal & header ... menu
   const [editModalOpen, setEditModalOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  const [priMenuOpen, setPriMenuOpen] = useState(false);
+  const [delJobOpen, setDelJobOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const statusMenuRef = useRef<HTMLDivElement>(null);
+  const priMenuRef = useRef<HTMLDivElement>(null);
 
   // Activity sidebar
   const [note, setNote] = useState('');
@@ -223,6 +232,18 @@ export function JobDetailPage() {
       })
       .catch(() => {});
   }, [id, openTab]);
+
+  useEffect(() => {
+    if (!moreMenuOpen && !statusMenuOpen && !priMenuOpen) return;
+    const off = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (moreMenuRef.current && !moreMenuRef.current.contains(t)) setMoreMenuOpen(false);
+      if (statusMenuRef.current && !statusMenuRef.current.contains(t)) setStatusMenuOpen(false);
+      if (priMenuRef.current && !priMenuRef.current.contains(t)) setPriMenuOpen(false);
+    };
+    document.addEventListener('mousedown', off);
+    return () => document.removeEventListener('mousedown', off);
+  }, [moreMenuOpen, statusMenuOpen, priMenuOpen]);
 
   useEffect(() => {
     load();
@@ -547,7 +568,7 @@ export function JobDetailPage() {
           </div>
         )}
         {/* Top Prototype Header Card + Sub-tabs */}
-        <section className="ion-card overflow-hidden">
+        <section className="ion-card">
           <div className="p-5 pb-4 flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-[260px] flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2.5 text-xs">
@@ -604,102 +625,224 @@ export function JobDetailPage() {
               </div>
             </div>
 
-            {/* Right Status / Priority / Target / Edit Pills */}
+            {/* Right Status / Priority pill + Edit + More (...) menu */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1.5 h-10 px-3 rounded-[14px] border border-[var(--line)] bg-white">
-                <span className="text-[11px] font-semibold text-[var(--muted)]">Status</span>
-                <select
-                  value={job.status}
-                  onChange={(e) => patchJob({ status: e.target.value as JobStatus, subStatus: null })}
-                  className="h-7 px-2 rounded-full text-xs font-bold border-0 cursor-pointer focus:outline-none"
-                  style={{ background: st.bg, color: st.ink }}
-                >
-                  {STATUS_ORDER.map((s) => (
-                    <option key={s} value={s}>
-                      {STATUS_META[s].label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="inline-flex items-center gap-2 h-10 px-3 rounded-[14px] border border-[var(--line)] bg-white text-xs">
-                <span className="text-[11px] font-semibold text-[var(--muted)]">Priority</span>
-                <span className={`prb p${job.priority}`}>{priMeta?.label || `P${job.priority}`}</span>
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-bold ${
-                    slaInfo.tone === 'red'
-                      ? 'bg-[var(--redSoft)] text-[var(--redInk)]'
-                      : slaInfo.tone === 'ok'
-                        ? 'bg-[var(--limeSoft)] text-[var(--limeInk)]'
-                        : 'bg-[var(--soft)] text-[var(--muted)]'
-                  }`}
-                >
-                  <i
-                    className="w-1.5 h-1.5 rounded-full"
-                    style={{
-                      background:
-                        slaInfo.tone === 'red'
-                          ? 'var(--red)'
-                          : slaInfo.tone === 'ok'
-                            ? 'var(--limeDeep)'
-                            : 'var(--muted)',
+              <div className="inline-flex items-center gap-3 h-11 px-4 rounded-full border border-[var(--line)] bg-[var(--soft)]/80">
+                <div className="inline-flex items-center gap-2 relative" ref={statusMenuRef}>
+                  <span className="text-[12px] font-semibold text-[var(--muted)]">Status</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStatusMenuOpen((v) => !v);
+                      setPriMenuOpen(false);
                     }}
-                  />
-                  {slaInfo.text}
-                </span>
-              </div>
-
-              {!job.noTarget && (
-                <div className="inline-flex items-center gap-1.5 h-10 px-3 rounded-[14px] border border-[var(--line)] bg-white text-xs">
-                  <span className="text-[11px] font-semibold text-[var(--muted)]">Target</span>
-                  <input
-                    type="date"
-                    value={targetParts.date}
-                    onChange={(e) => {
-                      if (!e.target.value) return;
-                      patchJob({
-                        targetAt: new Date(`${e.target.value}T${targetParts.time || '09:15'}`).toISOString(),
-                      });
-                    }}
-                    className="bg-transparent font-bold text-[var(--head)] num focus:outline-none"
-                  />
-                  <select
-                    value={targetParts.time}
-                    onChange={(e) => {
-                      if (!targetParts.date) return;
-                      patchJob({
-                        targetAt: new Date(`${targetParts.date}T${e.target.value}`).toISOString(),
-                      });
-                    }}
-                    className="bg-transparent font-bold text-[var(--head)] num focus:outline-none"
+                    className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-[12.5px] font-bold cursor-pointer"
+                    style={{ background: st.bg, color: st.ink }}
                   >
-                    {timeOpts.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
+                    <i className="w-2 h-2 rounded-full" style={{ background: st.color }} />
+                    <span>{job.subStatus || st.label}</span>
+                    <ChevronDown className="w-3.5 h-3.5 opacity-75" />
+                  </button>
+                  {statusMenuOpen && (
+                    <div className="absolute left-0 top-[calc(100%+10px)] z-50 w-64 max-h-[70vh] overflow-y-auto p-2 rounded-[18px] bg-white border border-[var(--line)] shadow-[0_14px_34px_rgba(0,0,0,0.14)] flex flex-col gap-0.5">
+                      {STATUS_ORDER.map((sKey) => {
+                        const meta = STATUS_META[sKey];
+                        const isMain = job.status === sKey && !job.subStatus;
+                        return (
+                          <React.Fragment key={sKey}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStatusMenuOpen(false);
+                                patchJob({ status: sKey, subStatus: null });
+                              }}
+                              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-[12px] cursor-pointer hover:bg-[var(--soft)] ${isMain ? 'bg-[var(--soft)]' : ''}`}
+                            >
+                              <span
+                                className="inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[12.5px] font-bold"
+                                style={{ background: meta.bg, color: meta.ink }}
+                              >
+                                <i className="w-2 h-2 rounded-full" style={{ background: meta.color }} />
+                                {meta.label}
+                              </span>
+                              {isMain && <Check className="w-4 h-4 text-[var(--head)]" />}
+                            </button>
+                            {(meta.subs || []).map((sub) => {
+                              const isSub = job.status === sKey && job.subStatus === sub;
+                              return (
+                                <button
+                                  key={sub}
+                                  type="button"
+                                  onClick={() => {
+                                    setStatusMenuOpen(false);
+                                    patchJob({ status: sKey, subStatus: sub });
+                                  }}
+                                  className={`w-full flex items-center justify-between pl-4 pr-2.5 py-2 rounded-[12px] text-[13px] font-medium text-[var(--head)] cursor-pointer hover:bg-[var(--soft)] ${isSub ? 'bg-[var(--soft)] font-bold' : ''}`}
+                                >
+                                  <span className="inline-flex items-center gap-2">
+                                    <i className="w-2 h-2 rounded-full" style={{ background: meta.color }} />
+                                    {sub}
+                                  </span>
+                                  {isSub && <Check className="w-4 h-4 text-[var(--head)]" />}
+                                </button>
+                              );
+                            })}
+                          </React.Fragment>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              )}
+
+                <span className="w-px h-5 bg-[var(--line)]" />
+
+                <div className="inline-flex items-center gap-2 text-xs relative" ref={priMenuRef}>
+                  <span className="text-[12px] font-semibold text-[var(--muted)]">Priority</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPriMenuOpen((v) => !v);
+                      setStatusMenuOpen(false);
+                    }}
+                    className="inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span className={`prb p${job.priority}`}>{priMeta?.label || `P${job.priority}`}</span>
+                    <ChevronDown className="w-3.5 h-3.5 text-[var(--muted)]" />
+                  </button>
+                  {priMenuOpen && (
+                    <div className="absolute left-0 top-[calc(100%+10px)] z-50 w-64 p-2 rounded-[18px] bg-white border border-[var(--line)] shadow-[0_14px_34px_rgba(0,0,0,0.14)] flex flex-col gap-0.5">
+                      {[
+                        [1, 'Due in 2 hours'],
+                        [2, 'Due in 4 hours'],
+                        [3, 'Due in 24 hours'],
+                        [4, 'Due in 3 days'],
+                        [5, 'Due in 10 days'],
+                        [6, 'Due in 30 days'],
+                        [7, 'By target date'],
+                      ].map(([pk, desc]) => {
+                        const pNum = Number(pk);
+                        const pm = PRIORITY_META[pNum];
+                        const on = job.priority === pNum;
+                        return (
+                          <button
+                            key={pNum}
+                            type="button"
+                            onClick={() => {
+                              setPriMenuOpen(false);
+                              patchJob({ priority: pNum });
+                            }}
+                            className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-[12px] cursor-pointer hover:bg-[var(--soft)] ${on ? 'bg-[var(--soft)]' : ''}`}
+                          >
+                            <span className={`prb p${pNum}`}>{pm?.label || `P${pNum}`}</span>
+                            <span className="text-[13px] font-medium text-[var(--head)]">{desc}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-[12px] font-bold ${
+                      slaInfo.tone === 'red'
+                        ? 'text-[var(--redInk)]'
+                        : slaInfo.tone === 'ok'
+                          ? 'text-[var(--limeInk)]'
+                          : 'text-[var(--muted)]'
+                    }`}
+                  >
+                    <i
+                      className="w-2 h-2 rounded-full"
+                      style={{
+                        background:
+                          slaInfo.tone === 'red'
+                            ? 'var(--red)'
+                            : slaInfo.tone === 'ok'
+                              ? 'var(--lime)'
+                              : 'var(--muted)',
+                      }}
+                    />
+                    {slaInfo.text}
+                  </span>
+                </div>
+              </div>
 
               <button
                 type="button"
                 onClick={() => setEditModalOpen(true)}
-                className="ion-btn ion-btn-sm h-10"
+                className="ion-btn h-11 px-4"
               >
-                <Edit3 className="w-3.5 h-3.5 text-[var(--muted)]" />
+                <Edit3 className="w-4 h-4 text-[var(--head)]" />
                 <span>Edit</span>
               </button>
 
-              <button
-                type="button"
-                onClick={raiseInvoice}
-                title="Raise invoice from job"
-                className="ion-btn ion-btn-sm h-10"
-              >
-                <Receipt className="w-3.5 h-3.5 text-[var(--muted)]" />
-                <span>Invoice</span>
-              </button>
+              <div className="relative" ref={moreMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setMoreMenuOpen((v) => !v)}
+                  aria-label="Job options"
+                  className={`w-11 h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
+                    moreMenuOpen
+                      ? 'bg-[var(--limeSoft)] border-[var(--limeLine)] text-[var(--limeInk)]'
+                      : 'bg-[var(--soft)] border-[var(--line)] text-[var(--head)] hover:bg-[var(--limeSoft)]'
+                  }`}
+                >
+                  <MoreHorizontal className="w-4 h-4" />
+                </button>
+                {moreMenuOpen && (
+                  <div className="absolute right-0 top-[calc(100%+8px)] z-50 w-48 p-2 rounded-[18px] bg-white border border-[var(--line)] shadow-[0_14px_34px_rgba(0,0,0,0.14)] flex flex-col gap-0.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setMoreMenuOpen(false);
+                        const dup = await api<Job>('/jobs', {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            type: job.type,
+                            name: job.name,
+                            category: job.category,
+                            clientId: job.clientId,
+                            siteId: job.siteId,
+                            priority: job.priority,
+                            description: job.description,
+                            officeNotesForEngineer: job.officeNotesForEngineer,
+                            engineerNoteImportant: job.engineerNoteImportant,
+                            internalNotes: job.internalNotes,
+                            ramsRequired: job.ramsRequired,
+                            orderRef: job.orderRef,
+                            poNumber: job.poNumber,
+                            value: job.value,
+                          }),
+                        });
+                        navigate(`/jobs/${dup.jobNumber}`);
+                      }}
+                      className="w-full text-left px-3 py-2.5 rounded-[12px] text-[13.5px] font-semibold text-[var(--head)] hover:bg-[var(--soft)] cursor-pointer"
+                    >
+                      Duplicate job
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setMoreMenuOpen(false);
+                        await patchJob({ status: 'ARCHIVED', subStatus: null });
+                        setSchedMsg('Job archived');
+                        window.setTimeout(() => setSchedMsg(''), 3500);
+                      }}
+                      className="w-full text-left px-3 py-2.5 rounded-[12px] text-[13.5px] font-semibold text-[var(--head)] hover:bg-[var(--soft)] cursor-pointer"
+                    >
+                      Archive job
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setDelJobOpen(true);
+                      }}
+                      className="w-full text-left px-3 py-2.5 rounded-[12px] text-[13.5px] font-semibold text-[var(--redInk)] hover:bg-[var(--redSoft)] cursor-pointer"
+                    >
+                      Delete job
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -1649,6 +1792,35 @@ export function JobDetailPage() {
             <Button type="submit">Raise PO</Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Delete Job Modal */}
+      <Modal open={delJobOpen} onClose={() => setDelJobOpen(false)} title={`Delete job ${job.jobNumber}?`}>
+        <div className="space-y-4 text-xs">
+          <div className="p-3.5 rounded-[14px] bg-[var(--redSoft)] text-[var(--redInk)] flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>
+              <b className="block text-[13px]">This can&apos;t be undone</b>
+              <span>All visits, notes, documents, costs and activity for this job will be lost.</span>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" type="button" onClick={() => setDelJobOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="!bg-[var(--red)] !border-[var(--red)] !text-white"
+              onClick={async () => {
+                await api(`/jobs/${job.id}`, { method: 'DELETE' });
+                closeTab(`job-${job.jobNumber}`);
+                navigate('/jobs');
+              }}
+            >
+              Delete job
+            </Button>
+          </div>
+        </div>
       </Modal>
 
       {/* Schedule job popup (diary) */}

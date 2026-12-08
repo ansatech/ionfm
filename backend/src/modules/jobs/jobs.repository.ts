@@ -256,6 +256,10 @@ export class JobsRepository {
     return this.prisma.jobCostLine.delete({ where: { id } });
   }
 
+  deleteJob(id: number) {
+    return this.prisma.job.delete({ where: { id } });
+  }
+
   async reorderCostLines(jobId: number, lineIds: number[]) {
     await Promise.all(
       lineIds.map((id, idx) =>

@@ -860,4 +860,10 @@ export class JobsService {
 
     return updated;
   }
+
+  async deleteJob(idOrNo: number) {
+    const job = await this.get(idOrNo);
+    await this.repo.deleteJob(job.id);
+    return { ok: true };
+  }
 }

@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { api, type Job, type JobCostLine } from '../../lib/api';
 import { formatGBP } from '../../lib/constants';
-import { Avatar } from '../ui';
+import { Avatar, Dropdown } from '../ui';
 
 export interface StockOpt {
   id: number;
@@ -451,26 +451,29 @@ export function JobCostsTab({
                       : 'Engineer van stock'}
               </b>
               {addTab === 'cat' && (
-                <select className="c4-sel" value={supFilter} onChange={(e) => setSupFilter(e.target.value)}>
-                  <option value="">All suppliers</option>
-                  {suppliers.map((s) => (
-                    <option key={s.id} value={s.name}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
+                <Dropdown
+                  size="sm"
+                  className="w-[200px]"
+                  value={supFilter}
+                  placeholder="All suppliers"
+                  options={[{ value: '', label: 'All suppliers' }, ...suppliers.map((s) => ({ value: s.name, label: s.name }))]}
+                  onChange={setSupFilter}
+                />
               )}
               {addTab === 'van' && (
-                <select className="c4-sel" value={vanEngFilter} onChange={(e) => setVanEngFilter(e.target.value)}>
-                  <option value="">All vans</option>
-                  {[...new Map(stockItems.filter((s) => s.engineerId).map((s) => [s.engineerId, s.location || `Van #${s.engineerId}`])).entries()].map(
-                    ([eid, loc]) => (
-                      <option key={String(eid)} value={String(eid)}>
-                        {loc}
-                      </option>
+                <Dropdown
+                  size="sm"
+                  className="w-[200px]"
+                  value={vanEngFilter}
+                  placeholder="All vans"
+                  options={[
+                    { value: '', label: 'All vans' },
+                    ...[...new Map(stockItems.filter((s) => s.engineerId).map((s) => [s.engineerId, s.location || `Van #${s.engineerId}`])).entries()].map(
+                      ([eid, loc]) => ({ value: String(eid), label: String(loc) }),
                     ),
-                  )}
-                </select>
+                  ]}
+                  onChange={setVanEngFilter}
+                />
               )}
               <label className="fsearch">
                 <Search />
