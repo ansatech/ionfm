@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Download, Eye, FileText, Plus, Smartphone, X } from 'lucide-react';
 import { Layout } from '../components/Layout';
@@ -147,6 +147,10 @@ export function PurchaseOrdersPage() {
   const [invNet, setInvNet] = useState('0');
 
   const [raiseModal, setRaiseModal] = useState(false);
+  const [raiseMenuOpen, setRaiseMenuOpen] = useState(false);
+  const raiseMenuRef = useRef<HTMLDivElement | null>(null);
+  const [raiseMode, setRaiseMode] = useState<'job' | 'gen'>('job');
+  const [raiseGenCategory, setRaiseGenCategory] = useState('Van stock');
   const [raiseJobId, setRaiseJobId] = useState('');
   const [raiseSupplier, setRaiseSupplier] = useState('CEF Liverpool');
   const [raiseDelivery, setRaiseDelivery] = useState('Delivery');
@@ -168,6 +172,16 @@ export function PurchaseOrdersPage() {
     api<{ items: JobOpt[] }>('/jobs?limit=100')
       .then((r) => setJobsList(r.items || []))
       .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    function onDocClick(e: MouseEvent) {
+      if (raiseMenuRef.current && !raiseMenuRef.current.contains(e.target as Node)) {
+        setRaiseMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
   const staffOptions = useMemo(() => {
@@ -329,17 +343,22 @@ export function PurchaseOrdersPage() {
 
   async function submitRaisePo(e: React.FormEvent) {
     e.preventDefault();
-    if (!raiseJobId) return;
+    const targetJobId = raiseMode === 'job' ? raiseJobId : String(jobsList[0]?.id || '');
+    if (!targetJobId) return;
     const qty = Number(raiseQty) || 1;
     const unitCost = Number(raiseUnitCost) || 0;
-    await api(`/jobs/${raiseJobId}/purchase-orders`, {
+    await api(`/jobs/${targetJobId}/purchase-orders`, {
       method: 'POST',
       body: JSON.stringify({
         supplier: raiseSupplier.trim(),
         deliveryType: raiseDelivery,
-        description: raiseDesc.trim(),
+        description:
+          raiseMode === 'gen'
+            ? `[${raiseGenCategory}] ${raiseDesc.trim()}`
+            : raiseDesc.trim(),
         qty,
         unitPrice: unitCost,
+        notes: raiseMode === 'gen' ? raiseGenCategory : undefined,
         lines: [{ description: raiseDesc.trim(), qty, unitCost }],
       }),
     });
@@ -443,12 +462,48 @@ export function PurchaseOrdersPage() {
           </div>
 
           <div className="ml-auto flex items-center gap-2">
-            <Button variant="secondary" onClick={() => setInvModal(true)} className="h-11 px-4">
+            <button
+              type="button"
+              onClick={() => setInvModal(true)}
+              className="h-11 px-4 rounded-full bg-[var(--limeSoft)] border border-[var(--limeLine)] text-[var(--limeInk)] text-[13px] font-bold inline-flex items-center gap-2 hover:brightness-95 cursor-pointer"
+            >
               <FileText className="w-4 h-4" /> Log supplier invoice
-            </Button>
-            <Button onClick={() => setRaiseModal(true)} className="h-11 px-5">
-              <Plus className="w-4 h-4" /> Raise PO
-            </Button>
+            </button>
+
+            <div className="relative" ref={raiseMenuRef}>
+              <Button onClick={() => setRaiseMenuOpen((v) => !v)} className="h-11 px-5">
+                <Plus className="w-4 h-4" /> Raise PO
+              </Button>
+              {raiseMenuOpen && (
+                <div className="absolute right-0 top-[calc(100%+8px)] z-40 w-72 rounded-[16px] border border-[var(--line)] bg-[var(--card)] shadow-[0_14px_34px_rgba(0,0,0,0.14)] py-2 text-left">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRaiseMenuOpen(false);
+                      setRaiseMode('job');
+                      setRaiseModal(true);
+                    }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-[var(--soft)] text-[13.5px] font-medium text-[var(--head)] cursor-pointer"
+                  >
+                    For a job
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRaiseMenuOpen(false);
+                      setRaiseMode('gen');
+                      setRaiseModal(true);
+                    }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-[var(--soft)] text-[13.5px] font-medium text-[var(--head)] cursor-pointer flex items-baseline gap-2"
+                  >
+                    <span>Not for a job</span>
+                    <span className="text-[11.5px] font-normal text-[var(--muted)]">
+                      Van stock, tools, PPE, office
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </section>
 
@@ -1197,24 +1252,45 @@ export function PurchaseOrdersPage() {
       </Modal>
 
       {/* Raise PO Modal */}
-      <Modal open={raiseModal} title="Raise Purchase Order" onClose={() => setRaiseModal(false)}>
+      <Modal
+        open={raiseModal}
+        title={raiseMode === 'gen' ? 'Raise PO, not for a job' : 'Raise Purchase Order'}
+        onClose={() => setRaiseModal(false)}
+      >
         <form onSubmit={submitRaisePo} className="space-y-3 text-xs">
-          <div>
-            <label className="block font-semibold mb-1">Job *</label>
-            <select
-              required
-              value={raiseJobId}
-              onChange={(e) => setRaiseJobId(e.target.value)}
-              className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white"
-            >
-              <option value="">Select a job...</option>
-              {jobsList.map((j) => (
-                <option key={j.id} value={j.id}>
-                  #{j.jobNumber} · {j.name} ({j.client?.name})
-                </option>
-              ))}
-            </select>
-          </div>
+          {raiseMode === 'job' ? (
+            <div>
+              <label className="block font-semibold mb-1">Job *</label>
+              <select
+                required
+                value={raiseJobId}
+                onChange={(e) => setRaiseJobId(e.target.value)}
+                className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white"
+              >
+                <option value="">Select a job...</option>
+                {jobsList.map((j) => (
+                  <option key={j.id} value={j.id}>
+                    #{j.jobNumber} · {j.name} ({j.client?.name})
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div>
+              <label className="block font-semibold mb-1">What it&apos;s for</label>
+              <Dropdown
+                value={raiseGenCategory}
+                options={[
+                  { value: 'Van stock', label: 'Van stock' },
+                  { value: 'Tools and equipment', label: 'Tools and equipment' },
+                  { value: 'PPE and workwear', label: 'PPE and workwear' },
+                  { value: 'Office and overheads', label: 'Office and overheads' },
+                  { value: 'Vehicle costs', label: 'Vehicle costs' },
+                ]}
+                onChange={setRaiseGenCategory}
+              />
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block font-semibold mb-1">Supplier *</label>
