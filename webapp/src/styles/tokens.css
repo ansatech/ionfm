@@ -1,0 +1,24 @@
+/* ION: charcoal + lime from the logo on a cool, faintly green grey ground.
+   Layout: Host Alert shell (floating sidebar card + roomy main), Green & Fresh density. */
+:root{
+  color-scheme:light;
+  --ground:#EDEFEC;--card:#FFFFFF;--soft:#F5F6F3;--line:#E1E4DE;--line2:#ECEEE9;
+  --head:#2F3133;--ink:#545454;--muted:#74786F;--faint:#A9ADA4;
+  --lime:#8EC044;--limeDeep:#6E9C2B;--limeInk:#3F6614;--limeSoft:#EEF6E2;--limeLine:#CFE5AE;
+  --amber:#E39B2D;--amberSoft:#FFF2DD;--amberInk:#8A5208;--amberLine:#F3D3A0;
+  --red:#D64545;--redSoft:#FCEBEA;--redInk:#A92F2F;--redLine:#F2C4C1;
+  --slate:#4F7CA3;--violet:#7A62C2;
+  --font:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+}
+*,*::before,*::after{box-sizing:border-box}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;min-height:100%;background:var(--ground);color:var(--ink);font-family:var(--font);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font-family:inherit;font-size:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--limeDeep);outline-offset:2px;border-radius:8px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+h1,h2,h3,b,strong{color:var(--head)}
+.ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.num{font-variant-numeric:tabular-nums}
+

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import ionLogo from '../../assets/ion-logo.png';
+import { SidebarNav } from './SidebarNav';
 import { TodaySummaryCard } from './TodaySummaryCard';
 
 interface AppShellProps {
@@ -17,7 +18,7 @@ export function AppShell({ reactContent }: AppShellProps) {
           <div className="logo">
             <img alt="ION Group" src={ionLogo} />
           </div>
-          <nav className="nav" id="nav" />
+          <SidebarNav />
           <button
             type="button"
             className="phbtn"

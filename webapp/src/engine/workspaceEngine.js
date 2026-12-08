@@ -4,6 +4,7 @@ import { STATUS, SUBST, SMAP, OPEN_STATUSES as OPEN, JOB_TYPES as TYPES, isQuote
 import { SAMPLES } from './data/sampleDocs';
 import { SIG } from './data/signatureAssets';
 import { b64bytes, qpDecode, decodeWords, cleanMail, parseEml, pdfTextOf, renderPdfInto } from './parsers/documentParser';
+import { snapshotAccessors, applySnapshot, savePersistSnapshot, loadPersistSnapshot } from './persistence';
 let __initialized = false;
 export function initWorkspaceApp() {
   if (__initialized) return;
@@ -166,7 +167,9 @@ const ATTN = [
 
 /* render */
 function renderNav(){
-  document.getElementById('nav').innerHTML = NAV.map(g=>
+  const navEl = document.getElementById('nav');
+  if (!navEl || __reactOwnedRoutes.size > 0) return;
+  navEl.innerHTML = NAV.map(g=>
     (g.h?`<div class="navh">${g.h}</div>`:'')+g.items.map(([k,l,i,b])=>{
       const badge = k==='inbox'&&window.INBOX? INBOX.filter(m=>!m.done).length : k==='quotes'? JOBS.filter(j=>isQ(j)&&j.qst==='sent').length : k==='invoices'&&window.INBOX? ivRows().filter(r=>r.st==='overdue').length : k==='jobs'? JOBS.filter(isOpen).length : k==='assets'? Object.values(ASSETS).flat().filter(a=>a&&a.next&&a.next<NOW).length : k==='pos'&&window._poReady? poAll().filter(r=>poNeedsAppr(r.p)).length : k==='jreports'? (window._repReady?repQueue().filter(g=>!repSt(g).sent).length:0) : 0;
       const qctx=(S.page==='job'&&isQ(JOBS.find(x=>x.no===S.jobNo)))||(S.page==='newjob'&&NJ&&NJ.q);return `<button class="${(S.page===k&&!(k==='newjob'))||(k==='jobs'&&S.page==='job'&&!qctx)||(k==='quotes'&&qctx)?'on':''}" data-nav="${k}" data-tip="${esc(l)}${badge?` (${badge})`:''}" aria-label="${esc(l)}" ${S.page===k?'aria-current="page"':''}>${ic(i)}<span>${l}</span>${badge?`<span class="badge ${k==='inbox'?'hot':''}">${badge}</span>`:''}</button>`;
@@ -7289,31 +7292,36 @@ window.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('
 
 /*REV11*/
 /* ---------- keep the demo data between visits (IndexedDB, this browser only) ---------- */
-const PST=['NOW','ENG','SUBS','CLIENTS','JOBS','SCHED','MULTI','NOTIFS','CONTACTS','SITE_ADDR','SITE_EDIT','SITE_CONTACTS','ASSETS','PARTS','WA_CONTACTS','CLIENT_INFO','ERATE','CLIENT_RATES','NOTES','A','ABSL','SUPPLIERS','ITEMS','POSEQ','LABRATES','MAILN','MAILS','VANS','CDOCS','STAFFDOCS','REP','QUOTES','QNO','SENTX','VANLOG','INBOX','RX','GENJ','GENPO','PINV','POQ','CATMAT','TERMS','SBOARD'];
 const PDB={name:'ion-prototype',store:'state',key:'v1',v:1};
+const PST_ACCESSORS={
+  NOW:{get:()=>NOW},ENG:{get:()=>ENG},SUBS:{get:()=>SUBS},CLIENTS:{get:()=>CLIENTS},
+  JOBS:{get:()=>JOBS,set:v=>{JOBS=v;}},SCHED:{get:()=>SCHED},MULTI:{get:()=>MULTI},
+  NOTIFS:{get:()=>NOTIFS},CONTACTS:{get:()=>CONTACTS},SITE_ADDR:{get:()=>SITE_ADDR},
+  SITE_EDIT:{get:()=>SITE_EDIT},SITE_CONTACTS:{get:()=>SITE_CONTACTS},ASSETS:{get:()=>ASSETS},
+  PARTS:{get:()=>PARTS},WA_CONTACTS:{get:()=>WA_CONTACTS},CLIENT_INFO:{get:()=>CLIENT_INFO},
+  ERATE:{get:()=>ERATE},CLIENT_RATES:{get:()=>CLIENT_RATES},NOTES:{get:()=>NOTES},
+  A:{get:()=>A},ABSL:{get:()=>ABSL,set:v=>{ABSL=v;}},SUPPLIERS:{get:()=>SUPPLIERS},
+  ITEMS:{get:()=>ITEMS},POSEQ:{get:()=>POSEQ,set:v=>{POSEQ=v;}},LABRATES:{get:()=>LABRATES},
+  MAILN:{get:()=>MAILN,set:v=>{MAILN=v;}},MAILS:{get:()=>MAILS},VANS:{get:()=>VANS},
+  CDOCS:{get:()=>CDOCS},STAFFDOCS:{get:()=>STAFFDOCS},REP:{get:()=>REP},
+  QUOTES:{get:()=>QUOTES},QNO:{get:()=>QNO,set:v=>{QNO=v;}},SENTX:{get:()=>SENTX},
+  VANLOG:{get:()=>VANLOG},INBOX:{get:()=>INBOX,set:v=>{INBOX=v;}},
+  RX:{get:()=>RX,set:v=>{RX=v;}},GENJ:{get:()=>GENJ,set:v=>{GENJ=v;}},
+  GENPO:{get:()=>GENPO,set:v=>{GENPO=v;}},PINV:{get:()=>PINV,set:v=>{PINV=v;}},
+  POQ:{get:()=>POQ,set:v=>{POQ=v;}},CATMAT:{get:()=>CATMAT},TERMS:{get:()=>TERMS},
+  SBOARD:{get:()=>SBOARD}
+};
 let pstReady=false,pstT=null,pstBusy=false,pstAgain=false;
-function pstOpen(){return new Promise((res,rej)=>{try{const r=indexedDB.open(PDB.name,1);r.onupgradeneeded=()=>{try{r.result.createObjectStore(PDB.store);}catch(e){}};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);r.onblocked=()=>rej(new Error('blocked'));}catch(e){rej(e);}});}
-function pstClone(v,seen){if(v===null||typeof v!=='object')return typeof v==='function'||typeof v==='symbol'?undefined:v;if(seen.has(v))return seen.get(v);
-  if(v instanceof Date)return new Date(+v);if(typeof Blob!=='undefined'&&v instanceof Blob)return v;if(typeof Node!=='undefined'&&v instanceof Node)return undefined;
-  if(Array.isArray(v)){const a=[];seen.set(v,a);for(let i=0;i<v.length;i++){const c=pstClone(v[i],seen);a.push(c===undefined?null:c);}return a;}
-  if(v instanceof Set){const s=new Set();seen.set(v,s);v.forEach(x=>{const c=pstClone(x,seen);if(c!==undefined)s.add(c);});return s;}
-  if(v instanceof Map){const m=new Map();seen.set(v,m);v.forEach((x,k)=>{const c=pstClone(x,seen);if(c!==undefined)m.set(pstClone(k,seen),c);});return m;}
-  const p=Object.getPrototypeOf(v);if(p!==Object.prototype&&p!==null)return undefined;
-  const o={};seen.set(v,o);for(const k of Object.keys(v)){const c=pstClone(v[k],seen);if(c!==undefined)o[k]=c;}return o;}
-function pstSnap(){const o={},seen=new Map();PST.forEach(n=>{try{o[n]=pstClone(eval(n),seen);}catch(e){}});try{if(o.A){o.A.toast=null;o.A.ask=false;}}catch(e){}return o;}
+function pstSnap(){const o=snapshotAccessors(PST_ACCESSORS);try{if(o.A){o.A.toast=null;o.A.ask=false;}}catch(e){}return o;}
 async function pstSave(){if(!pstReady)return;if(pstBusy){pstAgain=true;return;}pstBusy=true;
-  try{const data=pstSnap();const db=await pstOpen();await new Promise((res,rej)=>{let tx;try{tx=db.transaction(PDB.store,'readwrite');tx.objectStore(PDB.store).put({v:PDB.v,t:Date.now(),data},PDB.key);}catch(e){rej(e);return;}tx.oncomplete=res;tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error);});db.close();window.__pstSaved=Date.now();}
+  try{const data=pstSnap();await savePersistSnapshot(PDB.name,PDB.store,PDB.key,PDB.v,data);window.__pstSaved=Date.now();}
   catch(e){window.__pstErr=String(e&&e.message||e);}
   pstBusy=false;if(pstAgain){pstAgain=false;pstQueue();}}
 function pstQueue(){clearTimeout(pstT);pstT=setTimeout(pstSave,900);}
-function pstApply(d){PST.forEach(n=>{if(!(n in d))return;const v=d[n];let cur;try{cur=eval(n);}catch(e){return;}
-  if(cur instanceof Date){if(v instanceof Date)cur.setTime(+v);return;}
-  if(Array.isArray(cur)&&Array.isArray(v)){cur.length=0;v.forEach(x=>cur.push(x));return;}
-  if(cur&&typeof cur==='object'&&v&&typeof v==='object'&&!Array.isArray(v)){Object.keys(cur).forEach(k=>delete cur[k]);Object.assign(cur,v);return;}
-  try{window.__pv=v;eval(n+'=window.__pv');}catch(e){}});
+function pstApply(d){applySnapshot(PST_ACCESSORS,d);
   try{A.ovs=[];A.ov=null;A.ask=false;A.sheet=null;A.toast=null;A.porec=null;A.gal=null;}catch(e){}}
-async function pstLoad(){try{const db=await pstOpen();const rec=await new Promise((res,rej)=>{const tx=db.transaction(PDB.store,'readonly');const r=tx.objectStore(PDB.store).get(PDB.key);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});db.close();
-  if(rec&&rec.v===PDB.v&&rec.data&&Array.isArray(rec.data.JOBS)&&rec.data.JOBS.length){pstApply(rec.data);window.__pstLoaded=rec.t;return true;}}catch(e){window.__pstErr=String(e&&e.message||e);}return false;}
+async function pstLoad(){try{const loaded=await loadPersistSnapshot(PDB.name,PDB.store,PDB.key,PDB.v);
+  if(loaded){pstApply(loaded.data);window.__pstLoaded=loaded.timestamp;return true;}}catch(e){window.__pstErr=String(e&&e.message||e);}return false;}
 function pstReset(){pstReady=false;clearTimeout(pstT);const done=()=>location.reload();try{const r=indexedDB.deleteDatabase(PDB.name);r.onsuccess=done;r.onerror=done;r.onblocked=done;}catch(e){done();}}
 ['click','input','change','keyup'].forEach(k=>window.addEventListener(k,()=>{if(pstReady)pstQueue();},true));
 window.addEventListener('pagehide',()=>{pstSave();});document.addEventListener('visibilitychange',()=>{if(document.hidden)pstSave();});
