@@ -64,6 +64,8 @@ export interface PoDetailRecord {
 
 interface PoDetailViewProps {
   po: PoDetailRecord;
+  initialTab?: 'order' | 'invoice';
+  initialLogInv?: boolean;
   onBack: () => void;
   onReload: () => Promise<void> | void;
   onReceiveClick: (po: PoDetailRecord) => void;
@@ -95,6 +97,8 @@ const STATUS_BADGE: Record<string, { label: string; dot: string; bg: string; ink
 
 export function PoDetailView({
   po,
+  initialTab = 'order',
+  initialLogInv = false,
   onBack,
   onReload,
   onReceiveClick,
@@ -102,8 +106,8 @@ export function PoDetailView({
   onLogInvoiceClick,
   onPreviewDocClick,
 }: PoDetailViewProps) {
-  const [subTab, setSubTab] = useState<'order' | 'invoice'>('order');
-  const [logInvMode, setLogInvMode] = useState(false);
+  const [subTab, setSubTab] = useState<'order' | 'invoice'>(initialTab);
+  const [logInvMode, setLogInvMode] = useState(initialLogInv);
   const [siNo, setSiNo] = useState('');
   const [siDate, setSiDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [siRecd, setSiRecd] = useState(() => new Date().toISOString().slice(0, 10));

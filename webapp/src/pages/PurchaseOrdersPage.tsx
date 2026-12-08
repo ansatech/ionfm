@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Download, Eye, FileText, Plus, Smartphone, X } from 'lucide-react';
+import { AlertTriangle, Check, Download, Eye, FileText, Plus, Smartphone, X } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { PoDetailView, type PoDetailRecord } from '../components/pos/PoDetailView';
 import { AlertBanner, Avatar, Button, Dropdown, EmptyState, Modal, SearchInput } from '../components/ui';
@@ -129,6 +129,8 @@ function normPoTab(status: string): PoTabKey {
 export function PurchaseOrdersPage() {
   const [view, setView] = useState<'pos' | 'sinv'>('pos');
   const [openPoId, setOpenPoId] = useState<number | null>(null);
+  const [openPoTab, setOpenPoTab] = useState<'order' | 'invoice'>('order');
+  const [openPoLogInv, setOpenPoLogInv] = useState(false);
   const [pos, setPos] = useState<PoRow[]>([]);
   const [sinvs, setSinvs] = useState<SupplierInvRow[]>([]);
   const [jobsList, setJobsList] = useState<JobOpt[]>([]);
@@ -155,6 +157,8 @@ export function PurchaseOrdersPage() {
   const [queryReason, setQueryReason] = useState('');
 
   const [invModal, setInvModal] = useState(false);
+  const [invModalMode, setInvModalMode] = useState<'pick' | 'no-po'>('pick');
+  const [invPickQ, setInvPickQ] = useState('');
   const [invPoId, setInvPoId] = useState('');
   const [invSupplier, setInvSupplier] = useState('');
   const [invNum, setInvNum] = useState('');
@@ -442,8 +446,15 @@ export function PurchaseOrdersPage() {
     <Layout title="Purchase orders">
       {openPo ? (
         <PoDetailView
+          key={`${openPo.id}-${openPoTab}-${openPoLogInv ? 'log' : 'view'}`}
           po={openPo as PoDetailRecord}
-          onBack={() => setOpenPoId(null)}
+          initialTab={openPoTab}
+          initialLogInv={openPoLogInv}
+          onBack={() => {
+            setOpenPoId(null);
+            setOpenPoTab('order');
+            setOpenPoLogInv(false);
+          }}
           onReload={load}
           onReceiveClick={(po) => {
             const init: Record<number, number> = {};
@@ -518,7 +529,11 @@ export function PurchaseOrdersPage() {
           <div className="ml-auto flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setInvModal(true)}
+              onClick={() => {
+                setInvModalMode('pick');
+                setInvPickQ('');
+                setInvModal(true);
+              }}
               className="h-11 px-4 rounded-full bg-white border border-[var(--line)] text-[var(--head)] text-[13px] font-bold inline-flex items-center gap-2 hover:border-[#C9CDC4] cursor-pointer"
             >
               <FileText className="w-4 h-4 text-[var(--muted)]" /> Log supplier invoice
@@ -880,10 +895,9 @@ export function PurchaseOrdersPage() {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setInvPoId(String(po.id));
-                                    setInvSupplier(po.supplier);
-                                    setInvNet(String(po.total));
-                                    setInvModal(true);
+                                    setOpenPoTab('invoice');
+                                    setOpenPoLogInv(true);
+                                    setOpenPoId(po.id);
                                   }}
                                   className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFF2DD] text-[#8A5208] text-[11px] font-bold cursor-pointer hover:brightness-95"
                                 >
@@ -910,10 +924,9 @@ export function PurchaseOrdersPage() {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      setInvPoId(String(po.id));
-                                      setInvSupplier(po.supplier);
-                                      setInvNet(String(po.total));
-                                      setInvModal(true);
+                                      setOpenPoTab('invoice');
+                                      setOpenPoLogInv(true);
+                                      setOpenPoId(po.id);
                                     }}
                                     className="h-7 px-3 rounded-full border border-[var(--line)] bg-[var(--card)] hover:bg-[var(--soft)] text-[11.5px] font-semibold text-[var(--head)] cursor-pointer"
                                   >
@@ -1255,68 +1268,231 @@ export function PurchaseOrdersPage() {
       </Modal>
 
       {/* Log Supplier Invoice Modal */}
-      <Modal open={invModal} title="Log Supplier Invoice" onClose={() => setInvModal(false)}>
-        <form onSubmit={submitSupplierInv} className="space-y-3 text-xs">
-          <div>
-            <label className="block font-semibold mb-1">Link to PO (optional)</label>
-            <select
-              value={invPoId}
-              onChange={(e) => {
-                setInvPoId(e.target.value);
-                const p = pos.find((x) => String(x.id) === e.target.value);
-                if (p) {
-                  setInvSupplier(p.supplier);
-                  setInvNet(String(p.total));
-                }
-              }}
-              className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)] bg-white"
-            >
-              <option value="">Unlinked / direct invoice</option>
-              {pos.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.poNumber} · {p.supplier} ({formatGBP(p.total)})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Supplier *</label>
-            <input
-              required
-              value={invSupplier}
-              onChange={(e) => setInvSupplier(e.target.value)}
-              className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
+      <Modal
+        open={invModal}
+        title="Log supplier invoice"
+        maxWidth={invModalMode === 'pick' ? 'max-w-[1080px]' : 'max-w-md'}
+        onClose={() => setInvModal(false)}
+      >
+        {invModalMode === 'pick' ? (
+          (() => {
+            const uninvoiced = pos.filter(
+              (p) => p.status !== 'CANCELLED' && (!p.supplierInvoices || p.supplierInvoices.length === 0),
+            );
+            const iq = invPickQ.trim().toLowerCase();
+            const matched = uninvoiced.filter((p) => {
+              if (!iq) return true;
+              return `${p.poNumber} ${p.supplier} ${p.description} ${p.job?.jobNumber || ''} ${p.job?.name || ''} ${p.job?.client?.name || ''} ${p.job?.site?.name || ''}`
+                .toLowerCase()
+                .includes(iq);
+            });
+            return (
+              <div className="space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 -mt-2">
+                  <p className="m-0 text-[var(--muted)]">
+                    Choose the order the invoice is for. Next you upload the invoice and check it against the order.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      setInvPoId('');
+                      setInvSupplier('');
+                      setInvNum('');
+                      setInvNet('0');
+                      setInvModalMode('no-po');
+                    }}
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" /> The invoice has no PO
+                  </Button>
+                </div>
+
+                <SearchInput
+                  value={invPickQ}
+                  onChange={setInvPickQ}
+                  placeholder="Search by PO number, supplier, job, site or item"
+                  className="w-full"
+                />
+
+                <div className="max-h-[400px] overflow-y-auto border border-[var(--line2)] rounded-[14px]">
+                  {matched.length === 0 ? (
+                    <div className="p-6 text-center text-[var(--muted)]">
+                      {uninvoiced.length === 0
+                        ? 'Every order already has an invoice logged.'
+                        : 'No orders match.'}
+                    </div>
+                  ) : (
+                    <table className="w-full text-left border-collapse table-fixed">
+                      <colgroup>
+                        <col style={{ width: '9%' }} />
+                        <col style={{ width: '14%' }} />
+                        <col style={{ width: '24%' }} />
+                        <col style={{ width: '18%' }} />
+                        <col style={{ width: '9%' }} />
+                        <col style={{ width: '8%' }} />
+                        <col style={{ width: '13%' }} />
+                        <col style={{ width: '5%' }} />
+                      </colgroup>
+                      <thead className="sticky top-0 bg-[var(--soft)] text-[var(--muted)] border-b border-[var(--line2)] text-[11px]">
+                        <tr>
+                          <th className="px-3 py-2.5">PO</th>
+                          <th className="px-3 py-2.5">Supplier</th>
+                          <th className="px-3 py-2.5">Charged to</th>
+                          <th className="px-3 py-2.5">Items</th>
+                          <th className="px-3 py-2.5">Raised</th>
+                          <th className="px-3 py-2.5">Net</th>
+                          <th className="px-3 py-2.5">Status</th>
+                          <th className="px-2 py-2.5" />
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--line2)]">
+                        {matched.map((po) => {
+                          const isCollection = (po.deliveryType || '').toLowerCase() === 'collection';
+                          const st =
+                            po.status === 'RAISED' && isCollection
+                              ? { label: 'Ready to collect', dot: '#2A9D8F', bg: '#E1F5F2', ink: '#17665D' }
+                              : PO_STATUS_STYLE[po.status] || PO_STATUS_STYLE.APPROVED;
+                          const itemCount = po.lines && po.lines.length > 0 ? po.lines.length : 1;
+                          const firstItem =
+                            po.lines && po.lines.length > 0
+                              ? `${po.lines[0].qty} × ${po.lines[0].description}`
+                              : `${po.qty} × ${po.description}`;
+                          return (
+                            <tr
+                              key={po.id}
+                              onClick={() => {
+                                setInvModal(false);
+                                setOpenPoTab('invoice');
+                                setOpenPoLogInv(true);
+                                setOpenPoId(po.id);
+                              }}
+                              className="hover:bg-[var(--soft)] cursor-pointer transition-colors"
+                            >
+                              <td className="px-3 py-2.5 font-bold text-[var(--head)] num whitespace-nowrap">
+                                {po.poNumber}
+                              </td>
+                              <td className="px-3 py-2.5 font-semibold text-[var(--head)] truncate">
+                                {po.supplier}
+                              </td>
+                              <td className="px-3 py-2.5">
+                                {po.job ? (
+                                  <>
+                                    <div className="font-semibold text-[var(--head)] truncate">
+                                      <span className="num mr-1">{po.job.jobNumber}</span>
+                                      {po.job.name}
+                                    </div>
+                                    <div className="text-[11px] text-[var(--muted)] truncate">
+                                      {[po.job.client?.name, po.job.site?.name].filter(Boolean).join(', ')}
+                                    </div>
+                                  </>
+                                ) : (
+                                  <span className="text-[var(--muted)]">Not for a job</span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <div className="font-bold text-[var(--head)] num">
+                                  {itemCount} item{itemCount === 1 ? '' : 's'}
+                                </div>
+                                <div className="text-[11px] text-[var(--muted)] truncate">{firstItem}</div>
+                              </td>
+                              <td className="px-3 py-2.5 num whitespace-nowrap">{dmyShort(po.createdAt)}</td>
+                              <td className="px-3 py-2.5 font-bold text-[var(--head)] num whitespace-nowrap">
+                                {formatGBP(po.total)}
+                              </td>
+                              <td className="px-3 py-2.5 whitespace-nowrap">
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold"
+                                  style={{ backgroundColor: st.bg, color: st.ink }}
+                                >
+                                  <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: st.dot }} />
+                                  {st.label}
+                                </span>
+                              </td>
+                              <td
+                                className="px-2 py-2.5 text-right"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPreviewPo(po);
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  title={`Preview ${po.poNumber}`}
+                                  className="w-7 h-7 rounded-full hover:bg-white inline-flex items-center justify-center text-[var(--muted)] hover:text-[var(--head)] cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-[var(--muted)] num">
+                    {matched.length} of {uninvoiced.length} orders without an invoice
+                  </span>
+                  <Button type="button" variant="secondary" onClick={() => setInvModal(false)}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            );
+          })()
+        ) : (
+          <form onSubmit={submitSupplierInv} className="space-y-3 text-xs">
+            <div className="flex items-center justify-between -mt-1">
+              <span className="text-[var(--muted)]">Invoice with no purchase order</span>
+              <button
+                type="button"
+                onClick={() => setInvModalMode('pick')}
+                className="text-[var(--limeInk)] font-semibold hover:underline cursor-pointer"
+              >
+                Pick a PO instead
+              </button>
+            </div>
             <div>
-              <label className="block font-semibold mb-1">Supplier Invoice # *</label>
+              <label className="block font-semibold mb-1">Supplier *</label>
               <input
                 required
-                value={invNum}
-                onChange={(e) => setInvNum(e.target.value)}
+                value={invSupplier}
+                onChange={(e) => setInvSupplier(e.target.value)}
                 className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
               />
             </div>
-            <div>
-              <label className="block font-semibold mb-1">Net Amount (£) *</label>
-              <input
-                type="number"
-                step="0.01"
-                required
-                value={invNet}
-                onChange={(e) => setInvNet(e.target.value)}
-                className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
-              />
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block font-semibold mb-1">Supplier Invoice # *</label>
+                <input
+                  required
+                  value={invNum}
+                  onChange={(e) => setInvNum(e.target.value)}
+                  className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Net Amount (£) *</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  value={invNet}
+                  onChange={(e) => setInvNet(e.target.value)}
+                  className="w-full h-10 px-3 rounded-[12px] border border-[var(--line)]"
+                />
+              </div>
             </div>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setInvModal(false)}>
-              Cancel
-            </Button>
-            <Button type="submit">Log & Match</Button>
-          </div>
-        </form>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="secondary" onClick={() => setInvModal(false)}>
+                Cancel
+              </Button>
+              <Button type="submit">Log Invoice</Button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       {/* Raise PO Modal */}
@@ -1329,7 +1505,7 @@ export function PurchaseOrdersPage() {
               ? 'Raise PO, not for a job'
               : `Raise PO · Job #${jobsList.find((j) => String(j.id) === raiseJobId)?.jobNumber || ''}`
         }
-        maxWidth={raiseMode === 'job-pick' ? 'max-w-[920px]' : 'max-w-[680px]'}
+        maxWidth={raiseMode === 'job-pick' ? 'max-w-[1080px]' : 'max-w-[680px]'}
         onClose={() => setRaiseModal(false)}
       >
         {raiseMode === 'job-pick' ? (
