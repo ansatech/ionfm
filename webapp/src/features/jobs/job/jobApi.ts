@@ -3,6 +3,7 @@ import { api } from '../../../api/client';
 import { jobKeys } from '../jobsApi';
 import type { JobEngineer, JobListItem } from '../types';
 import type { CostLine } from './costs/costApi';
+import type { PurchaseOrder } from './po/poApi';
 
 /** A visit as returned inside GET /api/jobs/:id. */
 export type JobVisitDetail = {
@@ -38,6 +39,7 @@ export type JobDetail = Omit<JobListItem, 'visits'> & {
   visits: JobVisitDetail[];
   activities: JobActivity[];
   costLines: CostLine[];
+  purchaseOrders: PurchaseOrder[];
 };
 
 /** Fields PATCH /api/jobs/:id accepts that the job page edits. */

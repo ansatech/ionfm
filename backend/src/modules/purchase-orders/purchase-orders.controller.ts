@@ -58,8 +58,8 @@ export class PurchaseOrdersController {
 
   @Roles(UserRole.DIRECTOR, UserRole.OFFICE)
   @Patch(':id')
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdatePoDto) {
-    return this.pos.update(id, dto);
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdatePoDto, @CurrentUser() user: AuthUser) {
+    return this.pos.update(id, dto, user.name);
   }
 
   @Roles(UserRole.DIRECTOR, UserRole.OFFICE)

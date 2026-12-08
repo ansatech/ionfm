@@ -159,6 +159,13 @@ export class JobsRepository {
     return this.prisma.purchaseOrder.count();
   }
 
+  /** PO-1051, PO-1052, … skipping numbers already used (a count alone repeats after a delete). */
+  async nextPurchaseOrderNumber(): Promise<string> {
+    let n = 1050 + (await this.prisma.purchaseOrder.count()) + 1;
+    while (await this.prisma.purchaseOrder.findUnique({ where: { poNumber: `PO-${n}` }, select: { id: true } })) n++;
+    return `PO-${n}`;
+  }
+
   createPurchaseOrder(data: Prisma.PurchaseOrderCreateInput) {
     return this.prisma.purchaseOrder.create({
       data,

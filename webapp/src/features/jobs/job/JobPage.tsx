@@ -9,6 +9,7 @@ import { useClientSites, useClients } from '../form/formApi';
 import { currentDraft, draftChanges, hasChanges, type JobDraft } from './jobDraft';
 import { JobDetailsEdit } from './JobDetailsEdit';
 import { JobCostsCard } from './costs/JobCostsCard';
+import { JobPurchaseOrders } from './po/JobPurchaseOrders';
 import { JobActivityPanel } from './JobActivityPanel';
 import { JobHeader } from './JobHeader';
 import { JobVisitsCard } from './JobVisitsCard';
@@ -155,6 +156,7 @@ export function JobPage() {
     </>
   );
 
+  const openPos = (job.purchaseOrders ?? []).filter((p) => p.status !== 'CANCELLED').length;
   const tabButton = (key: Tab, icon: 'jobs' | 'inv' | 'po', label: string, extra?: string) => (
     <button
       type="button"
@@ -189,7 +191,7 @@ export function JobPage() {
         <nav className="jtabs jnav" role="tablist">
           {tabButton('job', 'jobs', 'Job')}
           {tabButton('costs', 'inv', 'Costs')}
-          {tabButton('po', 'po', 'Purchase orders')}
+          {tabButton('po', 'po', 'Purchase orders', openPos ? String(openPos) : undefined)}
         </nav>
       </section>
       <div className="jlay">
@@ -200,12 +202,13 @@ export function JobPage() {
               <JobVisitsCard visits={job.visits} />
             </>
           ) : tab === 'costs' ? (
-            <JobCostsCard jobId={job.id} lines={job.costLines ?? []} />
-          ) : (
-            <NotPortedCard
-              title="Purchase orders"
-              text="Raising, sending and receiving purchase orders for this job are being moved over next."
+            <JobCostsCard
+              jobId={job.id}
+              lines={job.costLines ?? []}
+              poNumbers={Object.fromEntries((job.purchaseOrders ?? []).map((p) => [p.id, p.poNumber]))}
             />
+          ) : (
+            <JobPurchaseOrders job={job} />
           )}
         </div>
         <aside className="jside2">
@@ -213,21 +216,6 @@ export function JobPage() {
         </aside>
       </div>
     </>
-  );
-}
-
-function NotPortedCard({ title, text }: { title: string; text: string }) {
-  return (
-    <section className="card">
-      <div className="ph">
-        <span className="stepchip">
-          <Icon name="clock" />
-          Not ported yet
-        </span>
-        <h2>{title}</h2>
-        <p>{text}</p>
-      </div>
-    </section>
   );
 }
 

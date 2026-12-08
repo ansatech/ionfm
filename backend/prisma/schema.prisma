@@ -339,12 +339,15 @@ model JobCostLine {
   tbc         Boolean  @default(false)
   /// Non-billable lines still count as cost but are not charged to the client.
   billable    Boolean  @default(true)
+  /// The purchase order this line came from; removed with it when the PO is cancelled.
+  poId        Int?
   addedBy     String?
   createdAt   DateTime @default(now())
 
   job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
 
   @@index([jobId])
+  @@index([poId])
 }
 
 model JobMaterial {

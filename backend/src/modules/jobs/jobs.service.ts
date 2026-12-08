@@ -440,8 +440,8 @@ export class JobsService {
 
   async raisePo(idOrNo: number, dto: RaisePoDto, actorName: string) {
     const existing = await this.get(idOrNo);
-    const count = await this.repo.getPurchaseOrderCount();
-    const poNumber = `PO-${1050 + count + 1}`;
+    const poNumber = await this.repo.nextPurchaseOrderNumber();
+    const markups = dto.lines?.map((l) => l.markupPct ?? 20) ?? [20];
     const lines =
       dto.lines && dto.lines.length > 0
         ? dto.lines.map((l) => ({
@@ -486,6 +486,26 @@ export class JobsService {
       'po',
       `Raised ${poNumber} with ${dto.supplier.trim()} (£${total.toFixed(2)})`,
     );
+
+    // The items go into the job's costs straight away, as in the prototype.
+    const existingLines = await this.repo.listCostLines(existing.id);
+    for (const [i, l] of lines.entries()) {
+      const markupPct = markups[i] ?? 20;
+      await this.repo.createCostLine({
+        jobId: existing.id,
+        sortOrder: existingLines.length + i,
+        kind: 'po',
+        description: l.description,
+        qty: l.qty,
+        unitCost: l.unitCost,
+        markupPct,
+        unitSell: Number((l.unitCost * (1 + markupPct / 100)).toFixed(2)),
+        vatCode: 'std',
+        poId: po.id,
+        addedBy: actorName,
+      });
+    }
+    await this.recomputeJobValue(existing.id);
     return po;
   }
 

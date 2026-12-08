@@ -48,9 +48,18 @@ export class PurchaseOrdersService {
     };
   }
 
-  async update(id: number, dto: UpdatePoDto) {
+  async update(id: number, dto: UpdatePoDto, actorName = 'System') {
     const existing = await this.repo.findById(id);
     if (!existing) throw new NotFoundException('Purchase order not found');
+
+    if (dto.status === 'CANCELLED' && existing.status !== 'CANCELLED') {
+      await this.repo.removeCostLinesOfPo(id, existing.jobId);
+      await this.repo.createJobActivity(
+        existing.jobId,
+        actorName,
+        `${existing.poNumber} cancelled and its items taken off the costs`,
+      );
+    }
 
     const qty = dto.qty ?? existing.qty;
     const unitPrice = dto.unitPrice ?? existing.unitPrice;
@@ -73,15 +82,21 @@ export class PurchaseOrdersService {
     const po = await this.repo.findById(id);
     if (!po) throw new NotFoundException('Purchase order not found');
 
+    // POs raised from the job page are already in the costs; older ones and the
+    // engineer app's go in as their items arrive.
+    const costedAtRaise = (await this.repo.countCostLinesOfPo(id)) > 0;
+    let received = 0;
     for (const row of dto.lines) {
       const line = po.lines.find((l) => l.id === row.lineId);
       if (!line) continue;
       const nextRec = Math.min(line.qty, Math.max(0, row.receivedQty));
       const delta = nextRec - line.receivedQty;
       await this.repo.updateLineReceived(line.id, nextRec);
-      if (delta > 0) {
+      if (delta > 0) received += delta;
+      if (delta > 0 && !costedAtRaise) {
         await this.repo.addCostLineFromPo(
           po.jobId,
+          po.id,
           `${po.poNumber}: ${line.description}`,
           delta,
           line.unitCost,
@@ -90,11 +105,20 @@ export class PurchaseOrdersService {
       }
     }
 
+    if (!costedAtRaise && received > 0) await this.repo.recomputeJobValue(po.jobId);
+
     const refreshed = await this.repo.findById(id);
     if (!refreshed) return null;
     const allRec = refreshed.lines.length > 0 && refreshed.lines.every((l) => l.receivedQty >= l.qty);
     const anyRec = refreshed.lines.some((l) => l.receivedQty > 0);
     const nextStatus = allRec ? 'RECEIVED' : anyRec ? 'PARTIAL' : refreshed.status;
+    if (received > 0) {
+      await this.repo.createJobActivity(
+        po.jobId,
+        actorName,
+        `${po.poNumber}: ${received} item${received === 1 ? '' : 's'} received${allRec ? ', all in' : ''}`,
+      );
+    }
 
     return this.repo.update(id, { status: nextStatus });
   }
@@ -102,6 +126,7 @@ export class PurchaseOrdersService {
   async remove(id: number) {
     const existing = await this.repo.findById(id);
     if (!existing) throw new NotFoundException('Purchase order not found');
+    await this.repo.removeCostLinesOfPo(id, existing.jobId);
     await this.repo.delete(id);
     return { ok: true };
   }

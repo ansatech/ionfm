@@ -134,9 +134,10 @@ type RowProps = {
   update: (patch: CostLinePatch) => void;
   remove: () => void;
   focusDesc: boolean;
+  poNumber?: string;
 };
 
-function CostRow({ line: l, selected, onSelect, update, remove, focusDesc }: RowProps) {
+function CostRow({ line: l, selected, onSelect, update, remove, focusDesc, poNumber }: RowProps) {
   const lockQty = l.kind === 'time' || l.kind === 'sub';
   const lockCost = lockQty || l.kind === 'po';
   const mk = markupOf(l.unitCost, l.unitSell);
@@ -192,7 +193,7 @@ function CostRow({ line: l, selected, onSelect, update, remove, focusDesc }: Row
             ariaLabel="Description"
             onCommit={(t) => update({ description: t })}
           />
-          <span className={`stag ${l.kind}`}>{kindTag(l.kind)}</span>
+          <span className={`stag ${l.kind}`}>{poNumber ?? kindTag(l.kind)}</span>
         </div>
       </td>
       <td className="r">
@@ -276,7 +277,16 @@ function CostRow({ line: l, selected, onSelect, update, remove, focusDesc }: Row
 }
 
 /** The job page's Costs tab (the prototype's jpCosts, cost lines table and summary). */
-export function JobCostsCard({ jobId, lines }: { jobId: number; lines: CostLine[] }) {
+export function JobCostsCard({
+  jobId,
+  lines,
+  poNumbers = {},
+}: {
+  jobId: number;
+  lines: CostLine[];
+  /** PO numbers by id, to label lines that came from a purchase order. */
+  poNumbers?: Record<number, string>;
+}) {
   const toast = useToast();
   const add = useAddCostLine(jobId);
   const updateOne = useUpdateCostLine(jobId);
@@ -443,6 +453,7 @@ export function JobCostsCard({ jobId, lines }: { jobId: number; lines: CostLine[
                   update={(patch) => update(l.id, patch)}
                   remove={() => remove([l.id])}
                   focusDesc={focusId === l.id}
+                  poNumber={l.poId ? poNumbers[l.poId] : undefined}
                 />
               )),
             ])}

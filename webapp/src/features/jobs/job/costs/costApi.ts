@@ -21,6 +21,8 @@ export type CostLine = {
   engineerId: number | null;
   tbc: boolean;
   billable: boolean;
+  /** Set on lines that came from a purchase order. */
+  poId: number | null;
   addedBy: string | null;
   createdAt: string;
 };

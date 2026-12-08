@@ -16,6 +16,12 @@ export class PoLineInputDto {
   @IsNumber()
   @Min(0)
   unitCost!: number;
+
+  /** Markup for the job's cost line; 20% when left out. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  markupPct?: number;
 }
 
 export class RaisePoDto {

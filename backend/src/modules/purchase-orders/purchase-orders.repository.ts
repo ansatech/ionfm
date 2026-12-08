@@ -91,12 +91,41 @@ export class PurchaseOrdersRepository {
     });
   }
 
-  async addCostLineFromPo(jobId: number, description: string, qty: number, unitCost: number, actorName: string) {
+  countCostLinesOfPo(poId: number) {
+    return this.prisma.jobCostLine.count({ where: { poId } });
+  }
+
+  /** Takes a PO's items off the job's costs (cancelled or deleted PO). */
+  async removeCostLinesOfPo(poId: number, jobId: number) {
+    await this.prisma.jobCostLine.deleteMany({ where: { poId } });
+    await this.recomputeJobValue(jobId);
+  }
+
+  /** Same rule as JobsService: the job's value is the sell total of its billable lines. */
+  async recomputeJobValue(jobId: number) {
+    const lines = await this.prisma.jobCostLine.findMany({ where: { jobId, billable: true } });
+    const value = lines.reduce((sum, l) => sum + l.qty * l.unitSell, 0);
+    await this.prisma.job.update({ where: { id: jobId }, data: { value: Number(value.toFixed(2)) } });
+  }
+
+  createJobActivity(jobId: number, actorName: string, message: string) {
+    return this.prisma.jobActivity.create({ data: { jobId, actorName, kind: 'po', message } });
+  }
+
+  async addCostLineFromPo(
+    jobId: number,
+    poId: number,
+    description: string,
+    qty: number,
+    unitCost: number,
+    actorName: string,
+  ) {
     const unitSell = Number((unitCost * 1.2).toFixed(2));
     return this.prisma.jobCostLine.create({
       data: {
         jobId,
-        kind: 'item',
+        poId,
+        kind: 'po',
         description,
         qty,
         unitCost,
