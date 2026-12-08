@@ -1,0 +1,14 @@
+/* Additions for the React app that the prototype didn't need. */
+
+/* Sidebar entries are links (so they can open in a new tab), styled like the prototype's buttons. */
+.nav a,
+#navFly a,
+.top a.btn,
+.ph a.btn {
+  text-decoration: none;
+}
+
+/* Sign-out link inside the user pill. */
+.me .linkb {
+  margin-left: 4px;
+}

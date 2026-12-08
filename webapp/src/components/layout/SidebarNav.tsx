@@ -1,0 +1,140 @@
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { NavLink, useLocation } from 'react-router';
+import { NAV, PAGES, type NavEntry, type PageKey } from '../../app/navigation';
+import { Icon } from '../ui/Icon';
+
+type Tip = { text: string; top: number; left: number; path: string } | null;
+type Fly = { top: number; left: number; path: string } | null;
+
+const FLY_CLOSE_DELAY = 180;
+
+/** Narrow icon rail with hover tooltips and the "Team and suppliers" fly-out. */
+export function SidebarNav() {
+  const { pathname } = useLocation();
+  const [tipState, setTip] = useState<Tip>(null);
+  const [flyState, setFly] = useState<Fly>(null);
+  // Overlays opened on another page are treated as closed, so navigating hides them.
+  const tip = tipState?.path === pathname ? tipState : null;
+  const fly = flyState?.path === pathname ? flyState : null;
+  const flyTimer = useRef<number | undefined>(undefined);
+  const groupBtn = useRef<HTMLButtonElement>(null);
+
+  const isActive = (key: PageKey) => pathname === PAGES[key].path || pathname.startsWith(`${PAGES[key].path}/`);
+
+  const showTip = (e: ReactMouseEvent<HTMLElement>, text: string) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setTip({ text, top: r.top + r.height / 2, left: r.right + 12, path: pathname });
+  };
+  const hideTip = () => setTip(null);
+
+  const openFly = useCallback(() => {
+    window.clearTimeout(flyTimer.current);
+    const r = groupBtn.current?.getBoundingClientRect();
+    if (!r) return;
+    setTip(null);
+    setFly({ left: r.right + 10, top: Math.max(8, Math.min(window.innerHeight - 170, r.top - 8)), path: pathname });
+  }, [pathname]);
+  const closeFlySoon = () => {
+    window.clearTimeout(flyTimer.current);
+    flyTimer.current = window.setTimeout(() => setFly(null), FLY_CLOSE_DELAY);
+  };
+
+  // Hide the tooltip on any scroll, as the prototype does.
+  useEffect(() => {
+    const close = () => setTip(null);
+    document.addEventListener('scroll', close, true);
+    return () => {
+      document.removeEventListener('scroll', close, true);
+      window.clearTimeout(flyTimer.current);
+    };
+  }, []);
+
+  const renderEntry = (entry: NavEntry) => {
+    if (entry.kind === 'page') {
+      const p = PAGES[entry.key];
+      return (
+        <NavLink
+          key={p.key}
+          to={p.path}
+          className={isActive(p.key) ? 'on' : undefined}
+          aria-label={p.label}
+          onMouseEnter={(e) => showTip(e, p.label)}
+          onMouseLeave={hideTip}
+          onClick={hideTip}
+        >
+          <Icon name={p.icon} />
+          <span>{p.label}</span>
+        </NavLink>
+      );
+    }
+    const groupActive = entry.keys.some(isActive);
+    return (
+      <button
+        key={entry.label}
+        ref={groupBtn}
+        type="button"
+        className={groupActive ? 'on' : undefined}
+        aria-label={entry.label}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(fly)}
+        onMouseEnter={openFly}
+        onMouseLeave={closeFlySoon}
+        onFocus={openFly}
+        onClick={openFly}
+      >
+        <Icon name={entry.icon} />
+        <span>{entry.label}</span>
+      </button>
+    );
+  };
+
+  const group = NAV.flatMap((s) => s.entries).find((e) => e.kind === 'group');
+
+  return (
+    <>
+      <nav className="nav" aria-label="Main navigation">
+        {NAV.map((section) => (
+          <div key={section.heading ?? 'main'} style={{ display: 'contents' }}>
+            {section.heading && <div className="navh">{section.heading}</div>}
+            {section.entries.map(renderEntry)}
+          </div>
+        ))}
+      </nav>
+
+      {createPortal(
+        <>
+          <div
+            className={tip ? 'navtip show' : 'navtip'}
+            style={tip ? { top: tip.top, left: tip.left } : undefined}
+            aria-hidden="true"
+          >
+            {tip?.text}
+          </div>
+          {group?.kind === 'group' && (
+            <div
+              id="navFly"
+              role="menu"
+              className={fly ? 'show' : undefined}
+              style={fly ? { top: fly.top, left: fly.left } : undefined}
+              onMouseEnter={() => window.clearTimeout(flyTimer.current)}
+              onMouseLeave={closeFlySoon}
+            >
+              <small>{group.label}</small>
+              {group.keys.map((key) => {
+                const p = PAGES[key];
+                return (
+                  <NavLink key={key} to={p.path} role="menuitem" className={isActive(key) ? 'on' : undefined}>
+                    <Icon name={p.icon} />
+                    {p.label}
+                  </NavLink>
+                );
+              })}
+            </div>
+          )}
+        </>,
+        document.body,
+      )}
+    </>
+  );
+}
