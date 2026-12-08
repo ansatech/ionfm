@@ -29,3 +29,9 @@
 .dtone .jptime:focus {
   box-shadow: none;
 }
+
+/* Invoice lines without the prototype's drag handle (reordering isn't ported). */
+.ilr.nodrag {
+  grid-template-columns: minmax(0, 1fr) 112px 62px 76px;
+  cursor: default;
+}

@@ -5,7 +5,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { AuthUser } from '../../common/types/auth-user.type';
-import { CreateInvoiceDto } from './dto/create-invoice.dto';
+import { CreateFromJobDto, CreateInvoiceDto } from './dto/create-invoice.dto';
 import { BulkChaseDto, CreateCreditNoteDto, UpdateInvoiceDto } from './dto/update-invoice.dto';
 import { InvoicesService } from './invoices.service';
 
@@ -36,8 +36,12 @@ export class InvoicesController {
   }
 
   @Post('from-job/:jobId')
-  createFromJob(@Param('jobId', ParseIntPipe) jobId: number, @CurrentUser() user: AuthUser) {
-    return this.invoices.createFromJob(jobId, user.name);
+  createFromJob(
+    @Param('jobId', ParseIntPipe) jobId: number,
+    @Body() dto: CreateFromJobDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.invoices.createFromJob(jobId, dto ?? {}, user.name);
   }
 
   @Post(':id/credit-notes')
@@ -50,7 +54,7 @@ export class InvoicesController {
   }
 
   @Patch(':id')
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateInvoiceDto) {
-    return this.invoices.update(id, dto);
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateInvoiceDto, @CurrentUser() user: AuthUser) {
+    return this.invoices.update(id, dto, user.name);
   }
 }

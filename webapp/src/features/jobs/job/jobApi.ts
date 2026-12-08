@@ -4,6 +4,7 @@ import { jobKeys } from '../jobsApi';
 import type { JobEngineer, JobListItem } from '../types';
 import type { CostLine } from './costs/costApi';
 import type { PurchaseOrder } from './po/poApi';
+import type { Invoice } from './invoice/invoiceApi';
 
 /** A visit as returned inside GET /api/jobs/:id. */
 export type JobVisitDetail = {
@@ -40,6 +41,9 @@ export type JobDetail = Omit<JobListItem, 'visits'> & {
   activities: JobActivity[];
   costLines: CostLine[];
   purchaseOrders: PurchaseOrder[];
+  invoices: Invoice[];
+  /** The detail includes the whole client; these are the extra fields used. */
+  client: { paymentTermsDays?: number; invoiceEmail?: string | null };
 };
 
 /** Fields PATCH /api/jobs/:id accepts that the job page edits. */

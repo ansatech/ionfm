@@ -53,6 +53,24 @@ export class InvoicesRepository {
     return this.prisma.invoice.count();
   }
 
+  /** ION2401, ION2402, … skipping numbers already used (a count alone repeats after a delete). */
+  async nextInvoiceNumber(): Promise<string> {
+    let n = 2400 + (await this.prisma.invoice.count()) + 1;
+    while (await this.prisma.invoice.findUnique({ where: { invoiceNumber: `ION${n}` }, select: { id: true } })) n++;
+    return `ION${n}`;
+  }
+
+  findOpenInvoiceForJob(jobId: number) {
+    return this.prisma.invoice.findFirst({
+      where: { jobId, status: { notIn: ['VOID', 'CREDITED'] } },
+      select: { id: true, invoiceNumber: true },
+    });
+  }
+
+  addJobActivity(jobId: number, actorName: string, message: string) {
+    return this.prisma.jobActivity.create({ data: { jobId, actorName, kind: 'invoice', message } });
+  }
+
   create(data: Prisma.InvoiceCreateInput) {
     return this.prisma.invoice.create({
       data,
@@ -99,7 +117,7 @@ export class InvoicesRepository {
           create: {
             actorName,
             kind: 'invoice',
-            message: `Invoice ${invoiceNumber} raised`,
+            message: `Invoice ${invoiceNumber} marked as sent`,
           },
         },
       },

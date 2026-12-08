@@ -10,6 +10,7 @@ import { currentDraft, draftChanges, hasChanges, type JobDraft } from './jobDraf
 import { JobDetailsEdit } from './JobDetailsEdit';
 import { JobCostsCard } from './costs/JobCostsCard';
 import { JobPurchaseOrders } from './po/JobPurchaseOrders';
+import { JobInvoiceTab } from './invoice/JobInvoiceTab';
 import { JobActivityPanel } from './JobActivityPanel';
 import { JobHeader } from './JobHeader';
 import { JobVisitsCard } from './JobVisitsCard';
@@ -17,7 +18,7 @@ import { JobWorksCard } from './JobWorksCard';
 import { openJobsStore, useOpenJobs } from './openJobsStore';
 import { WorkspaceTabs } from './WorkspaceTabs';
 
-type Tab = 'job' | 'costs' | 'po';
+type Tab = 'job' | 'costs' | 'po' | 'invoice';
 
 export function JobPage() {
   const { jobNumber: param } = useParams();
@@ -156,6 +157,7 @@ export function JobPage() {
     </>
   );
 
+  const currentInvoice = (job.invoices ?? []).find((i) => i.status !== 'VOID' && i.status !== 'CREDITED');
   const openPos = (job.purchaseOrders ?? []).filter((p) => p.status !== 'CANCELLED').length;
   const tabButton = (key: Tab, icon: 'jobs' | 'inv' | 'po', label: string, extra?: string) => (
     <button
@@ -192,6 +194,7 @@ export function JobPage() {
           {tabButton('job', 'jobs', 'Job')}
           {tabButton('costs', 'inv', 'Costs')}
           {tabButton('po', 'po', 'Purchase orders', openPos ? String(openPos) : undefined)}
+          {(currentInvoice || tab === 'invoice') && tabButton('invoice', 'inv', 'Invoice')}
         </nav>
       </section>
       <div className="jlay">
@@ -206,7 +209,11 @@ export function JobPage() {
               jobId={job.id}
               lines={job.costLines ?? []}
               poNumbers={Object.fromEntries((job.purchaseOrders ?? []).map((p) => [p.id, p.poNumber]))}
+              onInvoice={() => setTab('invoice')}
+              invoiceNumber={currentInvoice?.invoiceNumber}
             />
+          ) : tab === 'invoice' ? (
+            <JobInvoiceTab job={job} onBack={() => setTab('costs')} />
           ) : (
             <JobPurchaseOrders job={job} />
           )}

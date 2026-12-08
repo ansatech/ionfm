@@ -50,6 +50,10 @@ export class JobsRepository {
           include: { lines: { orderBy: { id: 'asc' } } },
           orderBy: { createdAt: 'desc' },
         },
+        invoices: {
+          include: { lines: { orderBy: { id: 'asc' } } },
+          orderBy: { createdAt: 'desc' },
+        },
         attachments: { orderBy: { createdAt: 'desc' } },
       },
     });

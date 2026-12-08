@@ -1,8 +1,35 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { CreateInvoiceDto } from './dto/create-invoice.dto';
+import { CreateFromJobDto, CreateInvoiceDto } from './dto/create-invoice.dto';
 import { BulkChaseDto, CreateCreditNoteDto, UpdateInvoiceDto } from './dto/update-invoice.dto';
 import { InvoicesRepository } from './invoices.repository';
+
+type InvoiceLineData = { description: string; qty: number; unitPrice: number; total: number; vatCode: string };
+
+const round2 = (n: number) => Number(n.toFixed(2));
+const gbp = (n: number) => `£${n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** Net, VAT (20% on standard-rated lines only) and total. */
+function totalsOf(lines: InvoiceLineData[]) {
+  const subtotal = round2(lines.reduce((sum, l) => sum + l.total, 0));
+  const vatAmount = round2(lines.filter((l) => l.vatCode === 'std').reduce((sum, l) => sum + l.total, 0) * 0.2);
+  return { subtotal, vatAmount, total: round2(subtotal + vatAmount) };
+}
+
+/** Due date for terms like "30 days" or "30 days end of month" (the prototype's dueFrom). */
+function dueFrom(from: Date, terms: string) {
+  const days = Number.parseInt(terms, 10) || 30;
+  const d = new Date(from.getTime() + days * 86_400_000);
+  return /end of month/i.test(terms) ? new Date(d.getFullYear(), d.getMonth() + 1, 0) : d;
+}
+
+const groupOf = (kind: string) =>
+  kind === 'quote' ? 'quote' : ['time', 'labour', 'sub'].includes(kind) ? 'labour' : 'materials';
+const SUMMARY_LABEL: Record<string, string> = {
+  quote: 'Works as quoted',
+  labour: 'Labour',
+  materials: 'Materials and parts',
+};
 
 @Injectable()
 export class InvoicesService {
@@ -38,17 +65,15 @@ export class InvoicesService {
   }
 
   async create(dto: CreateInvoiceDto, actorName: string) {
-    const count = await this.repo.count();
-    const invoiceNumber = `ION${2400 + count + 1}`;
+    const invoiceNumber = await this.repo.nextInvoiceNumber();
     const lines = (dto.lines || []).map((l) => ({
       description: l.description.trim(),
       qty: l.qty,
       unitPrice: l.unitPrice,
-      total: l.qty * l.unitPrice,
+      total: round2(l.qty * l.unitPrice),
+      vatCode: l.vatCode || 'std',
     }));
-    const subtotal = lines.reduce((sum, l) => sum + l.total, 0);
-    const vatAmount = Number((subtotal * 0.2).toFixed(2));
-    const total = Number((subtotal + vatAmount).toFixed(2));
+    const { subtotal, vatAmount, total } = totalsOf(lines);
 
     return this.repo.create({
       invoiceNumber,
@@ -65,40 +90,47 @@ export class InvoicesService {
     });
   }
 
-  async createFromJob(jobId: number, actorName: string) {
+  /**
+   * A draft invoice from the job's billable cost lines. The job moves to Invoiced
+   * when the invoice is marked as sent, not here.
+   */
+  async createFromJob(jobId: number, dto: CreateFromJobDto, actorName: string) {
     const job = await this.repo.findJobForInvoicing(jobId);
     if (!job) throw new NotFoundException('Job not found');
+    const open = await this.repo.findOpenInvoiceForJob(job.id);
+    if (open) throw new BadRequestException(`Job ${job.jobNumber} already has invoice ${open.invoiceNumber}`);
 
-    const itemCostLines = (job.costLines || []).filter((l) => l.billable);
-    const lines: { description: string; qty: number; unitPrice: number; total: number }[] =
-      itemCostLines.length > 0
-        ? itemCostLines.map((l) => ({
-            description: l.description,
-            qty: Math.max(1, Math.round(l.qty)),
-            unitPrice: l.unitSell,
-            total: Number((l.qty * l.unitSell).toFixed(2)),
-          }))
-        : [
-            {
-              description: `Job #${job.jobNumber}: ${job.name}`,
-              qty: 1,
-              unitPrice: job.value || 0,
-              total: job.value || 0,
-            },
-            ...job.materials.map((m) => ({
-              description: `Material: ${m.name}`,
-              qty: m.qty,
-              unitPrice: m.unitPrice,
-              total: m.qty * m.unitPrice,
-            })),
-          ];
+    const billable = (job.costLines || []).filter((l) => l.billable && l.qty * l.unitSell !== 0);
+    let lines: InvoiceLineData[] = billable.map((l) => ({
+      description: l.description,
+      qty: l.qty,
+      unitPrice: l.unitSell,
+      total: round2(l.qty * l.unitSell),
+      vatCode: l.vatCode || 'std',
+    }));
+    if (dto.summarise && billable.length) {
+      // One line per group and VAT code, as the prototype's summarised invoice.
+      const byKey = new Map<string, InvoiceLineData>();
+      for (const l of billable) {
+        const label = SUMMARY_LABEL[groupOf(l.kind)];
+        const key = `${label}|${l.vatCode || 'std'}`;
+        const row = byKey.get(key) ?? { description: label, qty: 1, unitPrice: 0, total: 0, vatCode: l.vatCode || 'std' };
+        row.unitPrice = round2(row.unitPrice + l.qty * l.unitSell);
+        row.total = row.unitPrice;
+        byKey.set(key, row);
+      }
+      lines = [...byKey.values()];
+    }
+    if (!lines.length && job.value > 0) {
+      lines = [
+        { description: `Job ${job.jobNumber}: ${job.name}`, qty: 1, unitPrice: job.value, total: job.value, vatCode: 'std' },
+      ];
+    }
+    if (!lines.length) throw new BadRequestException('There are no billable costs to invoice');
 
-    const count = await this.repo.count();
-    const invoiceNumber = `ION${2400 + count + 1}`;
-    const subtotal = Number(lines.reduce((sum, l) => sum + l.total, 0).toFixed(2));
-    const vatAmount = Number((subtotal * 0.2).toFixed(2));
-    const total = Number((subtotal + vatAmount).toFixed(2));
-    const dueDate = new Date(Date.now() + (job.client.paymentTermsDays || 30) * 86400000);
+    const invoiceNumber = await this.repo.nextInvoiceNumber();
+    const { subtotal, vatAmount, total } = totalsOf(lines);
+    const paymentTerms = dto.paymentTerms?.trim() || `${job.client.paymentTermsDays || 30} days`;
 
     const invoice = await this.repo.create({
       invoiceNumber,
@@ -108,16 +140,16 @@ export class InvoicesService {
       subtotal,
       vatAmount,
       total,
-      dueDate,
+      paymentTerms,
+      dueDate: dueFrom(new Date(), paymentTerms),
       createdBy: actorName,
       lines: { create: lines },
     });
-
-    await this.repo.markJobInvoiced(job.id, invoiceNumber, actorName);
+    await this.repo.addJobActivity(job.id, actorName, `Invoice ${invoiceNumber} drafted, ${gbp(total)} including VAT`);
     return invoice;
   }
 
-  async update(id: number, dto: UpdateInvoiceDto) {
+  async update(id: number, dto: UpdateInvoiceDto, actorName = 'System') {
     const existing = await this.repo.findById(id);
     if (!existing) throw new NotFoundException('Invoice not found');
 
@@ -140,6 +172,19 @@ export class InvoicesService {
     } else if (nextStatus === 'PAID') {
       nextPaidAmount = existing.total;
       paidAt = paidAt || new Date();
+    }
+
+    if (existing.jobId && nextStatus !== existing.status) {
+      if (nextStatus === 'SENT' && existing.status === 'DRAFT') {
+        await this.repo.markJobInvoiced(existing.jobId, existing.invoiceNumber, actorName);
+      } else if (nextStatus === 'VOID') {
+        await this.repo.addJobActivity(existing.jobId, actorName, `Invoice ${existing.invoiceNumber} voided`);
+      } else if (nextStatus === 'PAID') {
+        await this.repo.addJobActivity(existing.jobId, actorName, `Invoice ${existing.invoiceNumber} paid`);
+      }
+    }
+    if (dto.paymentTerms !== undefined && dto.dueDate === undefined) {
+      dto.dueDate = dueFrom(existing.createdAt, dto.paymentTerms).toISOString();
     }
 
     return this.repo.update(id, {

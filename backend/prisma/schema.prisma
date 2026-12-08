@@ -607,9 +607,12 @@ model InvoiceLine {
   id          Int    @id @default(autoincrement())
   invoiceId   Int
   description String
-  qty         Int    @default(1)
+  /// Hours of labour can be fractional, so this is not a whole number.
+  qty         Float  @default(1)
   unitPrice   Float  @default(0)
   total       Float  @default(0)
+  /// std (20%), drc (domestic reverse charge) or zero.
+  vatCode     String @default("std")
 
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 

@@ -281,11 +281,16 @@ export function JobCostsCard({
   jobId,
   lines,
   poNumbers = {},
+  onInvoice,
+  invoiceNumber,
 }: {
   jobId: number;
   lines: CostLine[];
   /** PO numbers by id, to label lines that came from a purchase order. */
   poNumbers?: Record<number, string>;
+  /** Opens the Invoice tab; `invoiceNumber` is the job's current invoice, if any. */
+  onInvoice?: () => void;
+  invoiceNumber?: string;
 }) {
   const toast = useToast();
   const add = useAddCostLine(jobId);
@@ -341,6 +346,14 @@ export function JobCostsCard({
           <h2>Costs</h2>
           <p>Materials the engineers log in the app are added for you.</p>
         </div>
+        {onInvoice && (
+          <div className="njbtns">
+            <button type="button" className={invoiceNumber ? 'btn' : 'btn go'} onClick={onInvoice}>
+              <Icon name="inv" />
+              {invoiceNumber ? `Invoice ${invoiceNumber}` : 'Create invoice'}
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="addbar">
