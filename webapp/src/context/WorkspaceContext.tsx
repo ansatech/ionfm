@@ -64,17 +64,18 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const closeTab = useCallback(
     (key: string) => {
+      const cur = location.pathname + location.search;
       setTabs((prev) => {
         const closing = prev.find((t) => t.key === key);
         const next = prev.filter((t) => t.key !== key);
-        if (closing && location.pathname === closing.path) {
-          const fallback = next[next.length - 1]?.path || '/jobs';
+        if (closing && (cur === closing.path || location.pathname === closing.path)) {
+          const fallback = next[next.length - 1]?.path || (closing.key.includes('quote') ? '/quotes' : '/jobs');
           setTimeout(() => navigate(fallback), 0);
         }
         return next;
       });
     },
-    [location.pathname, navigate],
+    [location.pathname, location.search, navigate],
   );
 
   return (

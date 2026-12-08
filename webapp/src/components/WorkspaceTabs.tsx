@@ -11,6 +11,8 @@ export function WorkspaceTabs({ actions }: { actions?: React.ReactNode }) {
   if (tabs.length === 0 && !actions) return null;
 
   const isQuoteContext = location.pathname === '/quotes';
+  const currentUrl = location.pathname + location.search;
+  const isRootActive = currentUrl === '/jobs' || currentUrl === '/quotes';
 
   return (
     <div className="flex items-end gap-1.5 px-1 -mt-1 -mb-1 flex-wrap" role="tablist">
@@ -18,7 +20,7 @@ export function WorkspaceTabs({ actions }: { actions?: React.ReactNode }) {
         <Link
           to={isQuoteContext ? '/quotes' : '/jobs'}
           className={`inline-flex items-center gap-2 h-10 px-3.5 rounded-[14px] border text-[13px] font-bold whitespace-nowrap transition-colors ${
-            location.pathname === '/jobs' || location.pathname === '/quotes'
+            isRootActive
               ? 'bg-[#E7EAE4] border-[#D6DAD2] text-[var(--head)]'
               : 'bg-white border-[var(--line)] text-[var(--muted)] hover:text-[var(--head)]'
           }`}
@@ -33,25 +35,27 @@ export function WorkspaceTabs({ actions }: { actions?: React.ReactNode }) {
       )}
 
       {tabs.map((t) => {
-        const active = location.pathname === t.path;
-        const isNewJob = t.key === 'new-job';
+        const active = currentUrl === t.path || (t.path.indexOf('?') === -1 && location.pathname === t.path);
+        const isNewDot = t.key === 'new-job' || t.key === 'new-quote';
         return (
           <div
             key={t.key}
             role="tab"
             className={`inline-flex items-center gap-2 h-10 pl-3.5 pr-2 rounded-[14px] border text-[13px] font-bold whitespace-nowrap transition-colors ${
               active
-                ? isNewJob
+                ? isNewDot
                   ? 'bg-[#E7EAE4] border-[#D6DAD2] text-[var(--head)]'
                   : 'bg-[var(--limeSoft)] border-[var(--limeLine)] text-[var(--limeInk)]'
                 : 'bg-white border-[var(--line)] text-[var(--muted)] hover:text-[var(--head)]'
             }`}
           >
             <Link to={t.path} className="inline-flex items-center gap-2 max-w-[230px] truncate">
-              {isNewJob && <span className="w-2 h-2 rounded-full bg-[var(--lime)] shrink-0" />}
+              {isNewDot && <span className="w-2 h-2 rounded-full bg-[var(--lime)] shrink-0" />}
               {t.jobType && <TypeBadge type={t.jobType} />}
               {t.jobNumber !== undefined && (
-                <span className="num font-extrabold">#{t.jobNumber}</span>
+                <span className="num font-extrabold">
+                  {String(t.jobNumber).startsWith('QU-') ? t.jobNumber : `#${t.jobNumber}`}
+                </span>
               )}
               <span className="truncate">{t.label}</span>
             </Link>

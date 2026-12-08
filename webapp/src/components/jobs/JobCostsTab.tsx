@@ -108,6 +108,12 @@ export function JobCostsTab({
   onRequestPo,
   onRaiseInvoice,
   onPreviewAtt,
+  onPreviewQuote,
+  onSendQuote,
+  onCustomAddLine,
+  onCustomPatchLine,
+  onCustomDeleteLine,
+  onCustomReorderLines,
 }: {
   job: Job;
   stockItems: StockOpt[];
@@ -115,6 +121,19 @@ export function JobCostsTab({
   onRequestPo: () => void;
   onRaiseInvoice: () => void;
   onPreviewAtt: (att: { filename: string; mimeType: string; dataUrl: string }) => void;
+  onPreviewQuote?: () => void;
+  onSendQuote?: () => void;
+  onCustomAddLine?: (line: {
+    description: string;
+    qty: number;
+    unitCost: number;
+    markupPct: number;
+    unitSell: number;
+    stockItemId?: number;
+  }) => Promise<void> | void;
+  onCustomPatchLine?: (lineId: number, body: Record<string, unknown>) => Promise<void> | void;
+  onCustomDeleteLine?: (line: JobCostLine) => Promise<void> | void;
+  onCustomReorderLines?: (lineIds: number[]) => Promise<void> | void;
 }) {
   const [addTab, setAddTab] = useState<AddTab>('');
   const [q, setQ] = useState('');
@@ -197,6 +216,10 @@ export function JobCostsTab({
     unitSell: number;
     stockItemId?: number;
   }) {
+    if (onCustomAddLine) {
+      await onCustomAddLine(payload);
+      return;
+    }
     await api(`/jobs/${job.id}/cost-lines`, {
       method: 'POST',
       body: JSON.stringify({
@@ -214,6 +237,10 @@ export function JobCostsTab({
   }
 
   async function patchLine(lineId: number, body: Record<string, unknown>) {
+    if (onCustomPatchLine) {
+      await onCustomPatchLine(lineId, body);
+      return;
+    }
     await api(`/jobs/${job.id}/cost-lines/${lineId}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
@@ -222,6 +249,15 @@ export function JobCostsTab({
   }
 
   async function deleteLine(l: JobCostLine) {
+    if (onCustomDeleteLine) {
+      await onCustomDeleteLine(l);
+      setSel((prev) => {
+        const n = new Set(prev);
+        n.delete(l.id);
+        return n;
+      });
+      return;
+    }
     const qs = l.stockItemId ? '?returnToVan=true' : '';
     await api(`/jobs/${job.id}/cost-lines/${l.id}${qs}`, { method: 'DELETE' });
     setSel((prev) => {
@@ -238,17 +274,13 @@ export function JobCostsTab({
       const line = lines.find((l) => l.id === id);
       if (!line) continue;
       if (action === 'del') {
-        const qs = line.stockItemId ? '?returnToVan=true' : '';
-        await api(`/jobs/${job.id}/cost-lines/${id}${qs}`, { method: 'DELETE' });
+        await deleteLine(line);
       } else {
-        await api(`/jobs/${job.id}/cost-lines/${id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ kind: action === 'nb' ? 'nonbillable' : 'item' }),
-        });
+        await patchLine(id, { kind: action === 'nb' ? 'nonbillable' : 'item' });
       }
     }
     setSel(new Set());
-    await onReload();
+    if (!onCustomPatchLine && !onCustomDeleteLine) await onReload();
   }
 
   async function handleDrop(targetId: number) {
@@ -265,6 +297,10 @@ export function JobCostsTab({
     ordered.splice(toIdx, 0, moved);
     setDragId(null);
     setOverId(null);
+    if (onCustomReorderLines) {
+      await onCustomReorderLines(ordered.map((x) => x.id));
+      return;
+    }
     await api(`/jobs/${job.id}/cost-lines/reorder`, {
       method: 'POST',
       body: JSON.stringify({ lineIds: ordered.map((x) => x.id) }),
@@ -369,14 +405,29 @@ export function JobCostsTab({
             </p>
           </div>
           <div className="njbtns">
-            <button type="button" className="c4-btn" onClick={onRequestPo}>
-              <Mail />
-              Request PO
-            </button>
-            <button type="button" className="c4-btn go" onClick={onRaiseInvoice}>
-              <Receipt />
-              Create invoice
-            </button>
+            {job.type === 'QUOTE' ? (
+              <>
+                <button type="button" className="c4-btn" onClick={onPreviewQuote || onRequestPo}>
+                  <Eye />
+                  Preview quote
+                </button>
+                <button type="button" className="c4-btn go" onClick={onSendQuote || onRaiseInvoice}>
+                  <Mail />
+                  Send quote
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="c4-btn" onClick={onRequestPo}>
+                  <Mail />
+                  Request PO
+                </button>
+                <button type="button" className="c4-btn go" onClick={onRaiseInvoice}>
+                  <Receipt />
+                  Create invoice
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -1178,6 +1229,7 @@ export function JobCostsTab({
       </section>
 
       {/* Bottom 3-column row: Engineer time | Parts / POs | Engineer documents */}
+      {job.type !== 'QUOTE' && (
       <div className="c3">
         <section className="ion-card cnb">
           <div className="njch">
@@ -1311,6 +1363,7 @@ export function JobCostsTab({
           )}
         </section>
       </div>
+      )}
     </div>
   );
 }

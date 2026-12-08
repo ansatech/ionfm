@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRightCircle,
   Calendar,
@@ -22,9 +22,11 @@ import {
 } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { JobActivityPanel } from '../components/jobs/JobActivityPanel';
+import { JobCostsTab, type StockOpt } from '../components/jobs/JobCostsTab';
 import { ScheduleJobModal } from '../components/jobs/ScheduleJobModal';
 import { AlertBanner, Button, Dropdown, EmptyState, Modal, SearchInput, StatusBadge, TypeBadge } from '../components/ui';
-import { api, type Engineer, type Job, type JobActivity } from '../lib/api';
+import { useWorkspace } from '../context/WorkspaceContext';
+import { api, type Engineer, type Job, type JobActivity, type JobCostLine } from '../lib/api';
 import { CATEGORIES, formatDateShort, formatGBP } from '../lib/constants';
 import { exportToCsv } from '../lib/csv';
 
@@ -93,6 +95,8 @@ const SAMPLES = [
 
 export function QuotesPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { openTab, closeTab } = useWorkspace();
   const [quotes, setQuotes] = useState<QuoteRow[]>([]);
   const [clients, setClients] = useState<ClientOpt[]>([]);
   const [sites, setSites] = useState<SiteOpt[]>([]);
@@ -139,6 +143,9 @@ export function QuotesPage() {
   const [siteHistory, setSiteHistory] = useState<Job[]>([]);
   const [historyQuery, setHistoryQuery] = useState('');
   const [quoteDocs, setQuoteDocs] = useState<{ id: number; name: string }[]>([]);
+  const [stockItems, setStockItems] = useState<StockOpt[]>([]);
+  const [quoteCostLines, setQuoteCostLines] = useState<Record<number, JobCostLine[]>>({});
+  const [previewQuoteOpen, setPreviewQuoteOpen] = useState(false);
   const [engineers, setEngineers] = useState<Engineer[]>([]);
   const [schedOpen, setSchedOpen] = useState(false);
   const [quoteVisits, setQuoteVisits] = useState<Record<number, { engineerId: number; date: string; start: string; end: string }[]>>({});
@@ -149,13 +156,15 @@ export function QuotesPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [qRes, cRes, sRes, eRes] = await Promise.all([
+      const [qRes, cRes, sRes, eRes, stRes] = await Promise.all([
         api<QuoteRow[]>('/quotes'),
         api<ClientOpt[]>('/clients'),
         api<SiteOpt[]>('/sites'),
         api<Engineer[]>('/engineers').catch(() => [] as Engineer[]),
+        api<{ items: StockOpt[] }>('/stock').catch(() => ({ items: [] })),
       ]);
       setEngineers(eRes);
+      setStockItems(stRes.items || []);
       setQuotes(qRes);
       setClients(cRes);
       setSites(sRes);
@@ -169,6 +178,24 @@ export function QuotesPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Sync view with URL search params (?id=... or ?new=1) so workspace tabs switch cleanly
+  useEffect(() => {
+    const qid = searchParams.get('id');
+    const isNew = searchParams.get('new');
+    if (isNew === '1') {
+      setView('new');
+      openTab({ key: 'new-quote', label: 'New quote', path: '/quotes?new=1' });
+    } else if (qid && quotes.length > 0) {
+      const found = quotes.find((x) => String(x.id) === qid);
+      if (found && (view !== 'detail' || activeQuoteId !== found.id)) {
+        openDetail(found, true);
+      }
+    } else if (!qid && !isNew && view !== 'list') {
+      setView('list');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, quotes.length]);
 
   useEffect(() => {
     if (rowStatusId === null && rowMenuId === null && !detStatusOpen && !detMoreOpen) return;
@@ -188,7 +215,7 @@ export function QuotesPage() {
     [quotes, activeQuoteId],
   );
 
-  function openDetail(qt: QuoteRow) {
+  function openDetail(qt: QuoteRow, skipNav = false) {
     setActiveQuoteId(qt.id);
     setDetailTab('quote');
     setDetDesc(qt.notes || '');
@@ -212,13 +239,40 @@ export function QuotesPage() {
       }));
     }
     setHistoryQuery('');
+    setQuoteCostLines((prev) => {
+      if (prev[qt.id]) return prev;
+      return {
+        ...prev,
+        [qt.id]: (qt.lines || []).map((l, idx) => ({
+          id: l.id || Date.now() + idx,
+          jobId: -qt.id,
+          sortOrder: idx,
+          kind: 'quote',
+          description: l.description,
+          qty: l.qty,
+          unitCost: 0,
+          markupPct: 0,
+          unitSell: l.unitPrice,
+          vatCode: 'std',
+          tbc: false,
+        })),
+      };
+    });
     api<{ items?: Job[] } | Job[]>('/jobs')
       .then((res) => {
         const list = Array.isArray(res) ? res : res.items || [];
         setSiteHistory(list.filter((x) => x.siteId === (qt.siteId ?? qt.site.id)));
       })
       .catch(() => setSiteHistory([]));
+    openTab({
+      key: `quote-${qt.quoteNumber}`,
+      label: qt.title,
+      jobType: 'QUOTE',
+      jobNumber: qt.quoteNumber,
+      path: `/quotes?id=${qt.id}`,
+    });
     setView('detail');
+    if (!skipNav) navigate(`/quotes?id=${qt.id}`);
   }
 
   function openNewQuote() {
@@ -230,7 +284,9 @@ export function QuotesPage() {
     setCategory(CATEGORIES[0]);
     setQuotedCost('');
     setNotes('');
+    openTab({ key: 'new-quote', label: 'New quote', path: '/quotes?new=1' });
     setView('new');
+    navigate('/quotes?new=1');
   }
 
   const filteredSites = sites.filter((s) => !clientId || s.clientId === Number(clientId));
@@ -345,7 +401,14 @@ export function QuotesPage() {
         hideTopBar
         headerActions={
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => setView('list')} className="ion-btn ion-btn-sm h-10 px-4">
+            <button
+              type="button"
+              onClick={() => {
+                closeTab('new-quote');
+                navigate('/quotes');
+              }}
+              className="ion-btn ion-btn-sm h-10 px-4"
+            >
               Cancel
             </button>
             <button
@@ -591,7 +654,14 @@ export function QuotesPage() {
         hideTopBar
         headerActions={
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => setView('list')} className="ion-btn ion-btn-sm h-10 px-4">
+            <button
+              type="button"
+              onClick={() => {
+                closeTab('new-quote');
+                navigate('/quotes');
+              }}
+              className="ion-btn ion-btn-sm h-10 px-4"
+            >
               Cancel
             </button>
             <button
@@ -617,7 +687,8 @@ export function QuotesPage() {
                   body: JSON.stringify({ notes: detDesc }),
                 });
                 await load();
-                setView('list');
+                closeTab(`quote-${activeQuote.quoteNumber}`);
+                navigate('/quotes');
               }}
               className="ion-btn ion-btn-go ion-btn-sm h-10 px-4"
             >
@@ -1059,56 +1130,101 @@ export function QuotesPage() {
                 </section>
               )}
 
-              {detailTab === 'costs' && (
-                <section className="ion-card cost4 space-y-4">
-                  <div className="njch">
-                    <div>
-                      <h2>Quote costs</h2>
-                      <p>Quoted items and pricing for {activeQuote.quoteNumber}.</p>
-                    </div>
-                    <div className="njbtns">
-                      <button type="button" className="c4-btn go" onClick={() => setSendModalOpen(true)}>
-                        <Mail />
-                        Send quote
-                      </button>
-                    </div>
-                  </div>
-                  <table className="c4t">
-                    <thead>
-                      <tr>
-                        <th>Item</th>
-                        <th className="r">Qty</th>
-                        <th className="r">Unit sell</th>
-                        <th className="r">Total</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {activeQuote.lines.map((l) => (
-                        <tr key={l.id}>
-                          <td className="font-semibold text-[var(--head)]">{l.description}</td>
-                          <td className="r num">{l.qty}</td>
-                          <td className="r num">{formatGBP(l.unitPrice)}</td>
-                          <td className="r num font-bold">{formatGBP(l.total)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <div className="cinv2">
-                    <div>
-                      <span>Net quoted</span>
-                      <b className="num">{formatGBP(activeQuote.total)}</b>
-                    </div>
-                    <div>
-                      <span>VAT (20%)</span>
-                      <b className="num">{formatGBP(activeQuote.total * 0.2)}</b>
-                    </div>
-                    <div className="cvt">
-                      <span>Quote total</span>
-                      <b className="num">{formatGBP(activeQuote.total * 1.2)}</b>
-                    </div>
-                  </div>
-                </section>
-              )}
+              {detailTab === 'costs' && (() => {
+                const qLines = quoteCostLines[activeQuote.id] || [];
+                const updateLines = (next: JobCostLine[]) => {
+                  setQuoteCostLines((prev) => ({ ...prev, [activeQuote.id]: next }));
+                  const net = next
+                    .filter((x) => x.kind !== 'nonbillable')
+                    .reduce((sum, x) => sum + Number(x.qty || 0) * Number(x.unitSell || 0), 0);
+                  setQuotes((prev) => prev.map((x) => (x.id === activeQuote.id ? { ...x, total: Number(net.toFixed(2)) } : x)));
+                };
+                return (
+                  <JobCostsTab
+                    job={{
+                      id: -activeQuote.id,
+                      jobNumber: 0,
+                      type: 'QUOTE',
+                      status: 'NEW',
+                      name: activeQuote.title,
+                      category: activeQuote.category,
+                      clientId: activeQuote.client.id,
+                      siteId: activeQuote.site.id,
+                      priority: 3,
+                      value: activeQuote.total,
+                      ramsRequired: false,
+                      ramsSent: false,
+                      autoLogged: false,
+                      awaitingPo: false,
+                      extraWorks: false,
+                      returnVisit: false,
+                      whatsappGroup: false,
+                      createdAt: activeQuote.createdAt,
+                      updatedAt: activeQuote.createdAt,
+                      client: activeQuote.client,
+                      site: activeQuote.site,
+                      assignments: [],
+                      costLines: qLines,
+                    }}
+                    stockItems={stockItems}
+                    onReload={() => {}}
+                    onRequestPo={() => setPreviewQuoteOpen(true)}
+                    onRaiseInvoice={() => setSendModalOpen(true)}
+                    onPreviewQuote={() => setPreviewQuoteOpen(true)}
+                    onSendQuote={() => setSendModalOpen(true)}
+                    onPreviewAtt={() => {}}
+                    onCustomAddLine={(line) => {
+                      updateLines([
+                        ...qLines,
+                        {
+                          id: Date.now() + Math.floor(Math.random() * 1000),
+                          jobId: -activeQuote.id,
+                          sortOrder: qLines.length,
+                          kind: 'quote',
+                          description: line.description,
+                          qty: line.qty,
+                          unitCost: line.unitCost,
+                          markupPct: line.markupPct,
+                          unitSell: line.unitSell,
+                          vatCode: 'std',
+                          stockItemId: line.stockItemId,
+                          tbc: false,
+                        },
+                      ]);
+                    }}
+                    onCustomPatchLine={(lineId, body) => {
+                      updateLines(
+                        qLines.map((x) => {
+                          if (x.id !== lineId) return x;
+                          const uc = body.unitCost !== undefined ? Number(body.unitCost) : x.unitCost;
+                          const mk = body.markupPct !== undefined ? Number(body.markupPct) : x.markupPct;
+                          const us =
+                            body.unitSell !== undefined
+                              ? Number(body.unitSell)
+                              : body.unitCost !== undefined || body.markupPct !== undefined
+                                ? Number((uc * (1 + mk / 100)).toFixed(2))
+                                : x.unitSell;
+                          return {
+                            ...x,
+                            ...(body.kind !== undefined ? { kind: String(body.kind) === 'item' ? 'quote' : String(body.kind) } : {}),
+                            ...(body.description !== undefined ? { description: String(body.description) } : {}),
+                            ...(body.qty !== undefined ? { qty: Number(body.qty) } : {}),
+                            ...(body.vatCode !== undefined ? { vatCode: String(body.vatCode) } : {}),
+                            unitCost: uc,
+                            markupPct: mk,
+                            unitSell: us,
+                          };
+                        }),
+                      );
+                    }}
+                    onCustomDeleteLine={(line) => updateLines(qLines.filter((x) => x.id !== line.id))}
+                    onCustomReorderLines={(ids) => {
+                      const byId = new Map(qLines.map((x) => [x.id, x]));
+                      updateLines(ids.map((id) => byId.get(id)!).filter(Boolean));
+                    }}
+                  />
+                );
+              })()}
             </div>
 
             <JobActivityPanel
@@ -1206,6 +1322,44 @@ export function QuotesPage() {
             </div>
           </form>
         </Modal>
+        <Modal open={previewQuoteOpen} onClose={() => setPreviewQuoteOpen(false)} title={`Quote ${activeQuote.quoteNumber}`} maxWidth="max-w-2xl">
+          <div className="space-y-4 text-xs">
+            <div className="flex items-start justify-between pb-3 border-b border-[var(--line2)]">
+              <img src="/email-sig/logo.png" alt="ION Group" className="h-10 w-auto" />
+              <div className="text-right">
+                <b className="text-sm text-[var(--head)] block">{activeQuote.quoteNumber}</b>
+                <span className="text-[var(--muted)]">{activeQuote.client.name} · {activeQuote.site.name}</span>
+              </div>
+            </div>
+            <p className="text-[13px] text-[var(--head)] whitespace-pre-wrap">{detDesc || activeQuote.title}</p>
+            <table className="ion-table text-xs">
+              <thead>
+                <tr>
+                  <th>Description</th>
+                  <th className="text-right">Qty</th>
+                  <th className="text-right">Unit</th>
+                  <th className="text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(quoteCostLines[activeQuote.id] || []).filter((l) => l.kind !== 'nonbillable').map((l) => (
+                  <tr key={l.id}>
+                    <td>{l.description}</td>
+                    <td className="text-right num">{l.qty}</td>
+                    <td className="text-right num">{formatGBP(l.unitSell)}</td>
+                    <td className="text-right num font-bold">{formatGBP(l.qty * l.unitSell)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="flex justify-end gap-6 pt-2 border-t border-[var(--line2)] font-bold text-[var(--head)]">
+              <span>Net: {formatGBP(activeQuote.total)}</span>
+              <span>VAT: {formatGBP(activeQuote.total * 0.2)}</span>
+              <span className="text-[var(--limeInk)]">Total: {formatGBP(activeQuote.total * 1.2)}</span>
+            </div>
+          </div>
+        </Modal>
+
         <ScheduleJobModal
           open={schedOpen}
           job={{
