@@ -187,8 +187,7 @@ const PLACE = {
 };
 
 const VALID_SLUGS = new Set(['dashboard','inbox','jobs','jreports','schedule','quotes','assets','forms','pos','suppliers','stock','invoices','reports','engineers','subs','tracker','clients','sites']);
-const initialSlug = (typeof window !== 'undefined' ? window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0] : '');
-const S = {page: VALID_SLUGS.has(initialSlug) ? initialSlug : 'jobs',tab:'all',sub:'',lastSel:null,type:'all',client:'',eng:'',q:'',attn:'',sort:'no',dir:-1,sel:new Set()};
+const S = {page:'jobs',tab:'all',sub:'',lastSel:null,type:'all',client:'',eng:'',q:'',attn:'',sort:'no',dir:-1,sel:new Set()};
 
 /* time helpers */
 const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -8267,6 +8266,9 @@ window.addEventListener('popstate', () => {
   }
 });
 
+const initialSlug = (typeof window !== 'undefined' ? window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0] : '');
+if (VALID_SLUGS.has(initialSlug)) S.page = initialSlug;
+
 JOBS.forEach(j=>jx(j));render();
 pstLoad().then(ok=>{if(__backendHydrated)return;try{seedProj3();certRefresh();}catch(e){}if(ok){try{window.addEventListener('popstate', () => {
   const slug = window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0];
@@ -8277,6 +8279,9 @@ pstLoad().then(ok=>{if(__backendHydrated)return;try{seedProj3();certRefresh();}c
     render();
   }
 });
+
+const initialSlug = (typeof window !== 'undefined' ? window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0] : '');
+if (VALID_SLUGS.has(initialSlug)) S.page = initialSlug;
 
 JOBS.forEach(j=>jx(j));render();}catch(e){}}pstReady=true;});
 
