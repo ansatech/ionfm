@@ -22,6 +22,8 @@ export type MailComposeProps = {
   keepTo?: boolean;
   /** "and saves a copy." or "and saves a copy to the quote." */
   saves?: string;
+  /** The address it sends from, when not the signed-in user's (an Inbox reply goes from the shared mailbox). */
+  from?: string;
   /** Offer "Attach file" (the general compose window does; the quote one doesn't). */
   upload?: boolean;
   /** Documents to add from, e.g. the quote's (the prototype's "Add from the quote documents"). */
@@ -90,7 +92,7 @@ export function MailCompose(p: MailComposeProps) {
       bodyClass="etab"
       footer={
         <>
-          <span className="hint grow">{sender ? `Sends from ${sender} ${p.saves ?? 'and saves a copy.'}` : ''}</span>
+          <span className="hint grow">{(p.from ?? sender) ? `Sends from ${p.from ?? sender} ${p.saves ?? 'and saves a copy.'}` : ''}</span>
           <button type="button" className="btn" onClick={p.onClose} disabled={busy}>
             Cancel
           </button>
