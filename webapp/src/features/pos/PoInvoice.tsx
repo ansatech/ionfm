@@ -264,7 +264,7 @@ function Pil({
         title: 'Attached, but not read',
         msg:
           d.kind === 'image'
-            ? "Photos and scans can't be read in this prototype, only PDFs with real text. The lines below are from the PO, so check them against the invoice."
+            ? "Photos and scans can't be read here, only PDFs with real text. The lines below are from the PO, so check them against the invoice."
             : d.kind === 'pdf'
               ? 'Reading a PDF needs an internet connection. The lines below are from the PO, so check them against the invoice.'
               : 'Only PDFs can be read. The lines below are from the PO.',

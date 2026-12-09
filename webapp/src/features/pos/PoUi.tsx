@@ -7,7 +7,8 @@ import { useToast } from '../../components/ui/toastContext';
 import { MailCompose } from '../mail/MailCompose';
 import type { MailAtt } from '../mail/mailTypes';
 import { poPath } from './poActions';
-import { mutate, poRow, supContacts } from './poData';
+import '../people/supSync';
+import { mutate, onSaveError, poRow, supContacts } from './poData';
 import { PoDocument } from './PoDocument';
 import {
   DocModal,
@@ -33,6 +34,8 @@ export function PoUiProvider({ children }: { children: ReactNode }) {
   const [done, setDone] = useState<{ no: string; title: string; sub: string; n: number } | null>(null);
   const anchor = useRef<HTMLElement | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  // Changes save in the background; say so when one does not.
+  useEffect(() => onSaveError((m) => toastFn('Not saved: ' + m, { warn: true })), [toastFn]);
 
   const ui = useMemo<PoUi>(
     () => ({
@@ -150,7 +153,7 @@ export function PoUiProvider({ children }: { children: ReactNode }) {
           onSend={async (email) => {
             const to = email.to.join(', ');
             mutate(() => mail.on?.());
-            ui.toast(`Logged as sent to ${to}. Sending is switched off in this prototype`);
+            ui.toast(`Logged as sent to ${to}. Email sending is not connected yet, so send it from your mailbox`);
           }}
         />
       )}

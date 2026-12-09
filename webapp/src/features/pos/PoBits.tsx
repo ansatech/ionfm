@@ -132,3 +132,21 @@ export const TypeTag = ({ type, l }: { type: string; l: string }) => (
 
 /** The chevron in status and method buttons. */
 export const Chev = () => <Icon name="chev" />;
+
+/** The first load of the orders, or why it failed. */
+export function PoLoading({ err, what = 'purchase orders' }: { err: string | null; what?: string }) {
+  return (
+    <section className="card">
+      <div className="empty">
+        {err ? (
+          <>
+            <b>Couldn&rsquo;t load the {what}</b>
+            <p>{err}</p>
+          </>
+        ) : (
+          <b>Loading {what}…</b>
+        )}
+      </div>
+    </section>
+  );
+}

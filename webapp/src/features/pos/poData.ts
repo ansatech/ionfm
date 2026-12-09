@@ -1,11 +1,14 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { api } from '../../api/client';
 import type { RecordContact } from '../clients/clientsApi';
-import sample from './poSample.json';
+import { STATUS_BY_KEY } from '../jobs/jobMeta';
 
-/* The prototype's purchase orders, supplier invoices and the suppliers they come from. Stage 1 shows
-   its sample data. Changes made on the pages last until the browser tab is reloaded. */
+/* The purchase orders, supplier invoices, suppliers and engineers the purchasing pages share. They load from
+   the API (GET /purchase-orders/register, /suppliers/register, /engineers) into this store; the pages change
+   them in place through mutate(), and every change is saved back to the API a moment later (see flush). */
 
-export type PoItem = { d: string; code: string; qty: number; cost: number; got: number };
+/** `id` is the PurchaseOrderLine's, once saved. */
+export type PoItem = { id?: number; d: string; code: string; qty: number; cost: number; got: number };
 export type PoJob = {
   gen?: boolean;
   no: number;
@@ -20,6 +23,8 @@ export type PoJob = {
 };
 export type PoAct = { d: string; who: string; t: string };
 export type Po = {
+  /** The row id, once saved. Orders are saved by number. */
+  id?: number;
   no: string;
   sup: string;
   type: string;
@@ -57,6 +62,8 @@ export type Po = {
 export type InvLine = { d: string; qty: number; cost: number; po: number | null };
 export type InvFile = { name: string; kind: 'pdf' | 'image' | 'other'; url: string };
 export type SupInv = {
+  /** The SupplierInvoice id, once saved. */
+  id?: number;
   no: string;
   sup: string;
   po: string;
@@ -93,8 +100,21 @@ export type SupInv = {
   paid?: string;
   pays?: { amt: number; d: string; how: string; ref: string }[];
 };
-export type SupContact = { name: string; role: string; email: string; phone: string; fn: string[]; main: string[] };
+export type SupContact = {
+  /** The RecordContact id, once saved. */
+  id?: number;
+  name: string;
+  role: string;
+  email: string;
+  phone: string;
+  fn: string[];
+  main: string[];
+};
 export type Sup = {
+  /** The Supplier id, once saved. */
+  id?: number;
+  /** Archived suppliers are kept but no longer offered in pickers. */
+  archived?: boolean;
   acc: string;
   email: string;
   phone: string;
@@ -120,34 +140,29 @@ export type PickJob = {
 };
 export type CatItem = { d: string; code: string; sup: string; cost: number };
 
-type Sample = {
-  now: string;
-  seq: number;
-  sups: Record<string, Sup>;
-  eng: Eng[];
-  vans: string[];
-  items: CatItem[];
-  pos: Po[];
-  invs: SupInv[];
-  jobs: PickJob[];
-};
-const S0 = sample as unknown as Sample;
-
 export const NOW = new Date();
 export const DAY = 864e5;
 /** The signed-in user's name, for activity entries. Set by api/auth.ts when the session loads. */
 export let ME = '';
 export const setMe = (name: string | null | undefined) => {
+  // Someone else signed in: drop what the last person loaded.
+  if (ME && name && ME !== name) resetPoStore();
   ME = name ?? '';
 };
 export const YARD = 'ION yard, North Mersey Business Centre, Knowsley, L33 7UY';
-export const SUPPLIERS = S0.sups;
-export const SUP_NAMES = Object.keys(S0.sups);
-export const ENG = S0.eng;
-export const STAFF = ENG.filter((e) => !e.sub);
-export const VANS = S0.vans.filter((k) => STAFF.some((e) => e.k === k));
-export const ITEMS = S0.items;
-export const PICK_JOBS = S0.jobs;
+/** Suppliers by name, filled from the API (people/supSync). */
+export const SUPPLIERS: Record<string, Sup> = {};
+/** Suppliers to pick from: not archived, A to Z. */
+export const SUP_NAMES: string[] = [];
+/** Engineers and subcontractors (k is the engineer's code), from /api/engineers. */
+export const ENG: Eng[] = [];
+export const STAFF: Eng[] = [];
+/** Engineers with a van: every staff engineer. */
+export const VANS: string[] = [];
+/** Every supplier's catalogue, one row per item. */
+export const ITEMS: CatItem[] = [];
+/** Open jobs to raise an order or log an invoice against. */
+export const PICK_JOBS: PickJob[] = [];
 export const engByKey = (k: string | undefined) => ENG.find((e) => e.k === k);
 export const TYPE_L: Record<string, string> = {
   call: 'Call-out',
@@ -158,15 +173,29 @@ export const TYPE_L: Record<string, string> = {
 };
 
 /* ---------- the store ---------- */
-type State = { pos: Po[]; invs: SupInv[]; seq: number; v: number };
-const st: State = { pos: structuredClone(S0.pos), invs: structuredClone(S0.invs), seq: S0.seq, v: 0 };
+type State = {
+  pos: Po[];
+  invs: SupInv[];
+  v: number;
+  /** The first load has finished. */
+  loaded: boolean;
+  /** The first load failed: the message. */
+  err: string | null;
+};
+const st: State = { pos: [], invs: [], v: 0, loaded: false, err: null };
 const subs = new Set<() => void>();
-/** Apply a change and redraw every page showing purchase orders. */
-export function mutate(fn: () => void) {
-  fn();
+const bump = () => {
   st.v++;
   subs.forEach((f) => f());
+};
+/** Apply a change, redraw every page showing purchase orders and save it a moment later. */
+export function mutate(fn: () => void) {
+  fn();
+  derive();
+  bump();
+  schedule();
 }
+/** The store, loading it from the API the first time and again when it is out of date. */
 export function usePoStore() {
   useSyncExternalStore(
     (f) => {
@@ -175,14 +204,241 @@ export function usePoStore() {
     },
     () => st.v,
   );
+  useEffect(() => {
+    ensureLoaded();
+  }, []);
   return st;
 }
 export const poAll = () => st.pos;
 export const poRow = (no: string) => st.pos.find((p) => p.no === no) ?? null;
-export const nextPoNo = () => 'PO-' + st.seq++;
-export const addPo = (p: Po) => st.pos.unshift(p);
 export const addInv = (i: SupInv) => st.invs.unshift(i);
 export const supInvs = (sup: string) => st.invs.filter((i) => i.sup === sup);
+
+/* ---------- loading and saving ---------- */
+
+/** Another part of the store that loads and saves with this one (the suppliers, in people/supSync). */
+export type Syncer = {
+  load: () => Promise<void>;
+  /** Save what changed since the last load or save. */
+  flush: () => Promise<void>;
+  /** Run once everything has loaded. */
+  after?: () => void;
+};
+const syncers: Syncer[] = [];
+export const addSyncer = (s: Syncer) => syncers.push(s);
+const errSubs = new Set<(msg: string) => void>();
+/** Hear about saves that failed (the pages show a toast). */
+export function onSaveError(f: (msg: string) => void) {
+  errSubs.add(f);
+  return () => {
+    errSubs.delete(f);
+  };
+}
+const saveErr = (e: unknown) => {
+  const msg = e instanceof Error ? e.message : String(e);
+  errSubs.forEach((f) => f(msg));
+};
+
+/** JSON for spotting changes: ids are left out, as the API adds them after a save. */
+export const sig = (o: unknown) => JSON.stringify(o, (k, v) => (k === 'id' ? undefined : v));
+/** Put the API's copy into the object the pages hold, so references they keep stay live. */
+export function replaceIn<T extends object>(target: T, src: T) {
+  for (const k of Object.keys(target)) if (!(k in src)) delete (target as Record<string, unknown>)[k];
+  Object.assign(target, src);
+  return target;
+}
+
+const savedPo = new Map<string, string>();
+const savedInv = new Map<number, string>();
+let loading: Promise<void> | null = null;
+let loadedAt = 0;
+let dirty = false;
+let timer: ReturnType<typeof setTimeout> | null = null;
+let queue: Promise<void> = Promise.resolve();
+
+type ApiPickJob = PoJob & { no: number; status: string; eng: string; vd: string; npos: number };
+type ApiEngineer = {
+  code: string;
+  name: string;
+  avatarColor: string;
+  isSubcontractor: boolean;
+  isActive: boolean;
+  poLimit: number;
+  permissionsJson?: { po?: boolean; poNoLimit?: boolean } | null;
+};
+
+/** Recompute the lists made from other lists. */
+function derive() {
+  SUP_NAMES.splice(
+    0,
+    SUP_NAMES.length,
+    ...Object.keys(SUPPLIERS)
+      .filter((k) => !SUPPLIERS[k].archived)
+      .sort((a, b) => a.localeCompare(b)),
+  );
+  STAFF.splice(0, STAFF.length, ...ENG.filter((e) => !e.sub));
+  VANS.splice(0, VANS.length, ...STAFF.map((e) => e.k));
+}
+
+const pickJob = (j: ApiPickJob): PickJob => {
+  const s = STATUS_BY_KEY[j.status as keyof typeof STATUS_BY_KEY] ?? STATUS_BY_KEY.NEW;
+  const name = j.name || (j.type === 'service' ? j.cat + ' service' : j.cat) || '';
+  return {
+    no: j.no,
+    type: j.type || 'call',
+    name,
+    sub: j.ref ? 'Order no. ' + j.ref : j.cat || '',
+    cl: j.cl || '',
+    site: j.site || '',
+    st: { l: s.label, c: s.c, bg: s.bg, ink: s.ink },
+    eng: j.eng,
+    vd: j.vd ? dmy(new Date(j.vd + 'T12:00')) : '',
+    npos: j.npos,
+    q: `${j.no} ${name} ${j.cat || ''} ${j.cl || ''} ${j.site || ''} ${j.ref || ''}`,
+  };
+};
+
+async function loadPos() {
+  const [reg, engs] = await Promise.all([
+    api.get<{ pos: Po[]; invs: SupInv[]; jobs: ApiPickJob[] }>('/purchase-orders/register'),
+    api.get<ApiEngineer[]>('/engineers'),
+  ]);
+  ENG.splice(
+    0,
+    ENG.length,
+    ...engs
+      .filter((e) => e.isActive !== false)
+      .map((e) => ({
+        k: e.code,
+        name: e.name,
+        c: e.avatarColor,
+        sub: e.isSubcontractor,
+        // 0: may not raise orders; -1: no limit.
+        lim: e.permissionsJson?.po === false ? 0 : e.permissionsJson?.poNoLimit ? -1 : e.poLimit,
+      })),
+  );
+  PICK_JOBS.splice(0, PICK_JOBS.length, ...reg.jobs.map(pickJob));
+  // Keep the objects the pages hold and put the API's copy in them.
+  const oldPo = new Map(st.pos.map((p) => [p.no, p]));
+  st.pos = reg.pos.map((p) => (oldPo.has(p.no) ? replaceIn(oldPo.get(p.no)!, p) : p));
+  savedPo.clear();
+  st.pos.forEach((p) => savedPo.set(p.no, sig(p)));
+  const oldInv = new Map(st.invs.filter((i) => i.id).map((i) => [i.id!, i]));
+  st.invs = reg.invs.map((i) => (oldInv.has(i.id!) ? replaceIn(oldInv.get(i.id!)!, i) : i));
+  savedInv.clear();
+  st.invs.forEach((i) => savedInv.set(i.id!, sig(i)));
+}
+
+/** Load everything from the API (again). Skipped while changes are waiting to be saved. */
+export function reload(): Promise<void> {
+  if (loading) return loading;
+  loading = (async () => {
+    try {
+      await queue;
+      if (dirty) return;
+      await Promise.all([loadPos(), ...syncers.map((s) => s.load())]);
+      derive();
+      syncers.forEach((s) => s.after?.());
+      st.loaded = true;
+      st.err = null;
+      loadedAt = Date.now();
+    } catch (e) {
+      if (!st.loaded) st.err = e instanceof Error ? e.message : String(e);
+      else saveErr(e);
+    } finally {
+      loading = null;
+      bump();
+    }
+  })();
+  return loading;
+}
+/** Load the first time, and again when the last load is over 30 seconds old (other pages change orders). */
+export function ensureLoaded() {
+  if (!st.loaded || Date.now() - loadedAt > 30_000) void reload();
+}
+/** Forget everything (sign out). */
+export function resetPoStore() {
+  st.pos = [];
+  st.invs = [];
+  st.loaded = false;
+  loadedAt = 0;
+  bump();
+}
+
+function schedule() {
+  dirty = true;
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => {
+    timer = null;
+    void flush();
+  }, 400);
+}
+/** Save every change now. Resolves once saved. */
+export function flush(): Promise<void> {
+  if (timer) {
+    clearTimeout(timer);
+    timer = null;
+  }
+  dirty = false;
+  queue = queue
+    .then(async () => {
+      if (!st.loaded) return;
+      for (const s of syncers) await s.flush();
+      await flushPos();
+    })
+    .catch(saveErr)
+    .finally(bump);
+  return queue;
+}
+// Save before the tab closes, if anything is waiting.
+if (typeof window !== 'undefined')
+  window.addEventListener('beforeunload', (e) => {
+    if (dirty || timer) {
+      void flush();
+      e.preventDefault();
+    }
+  });
+
+/** Take the ids the API gave a saved order and its items. The page's copy stays the one it holds. */
+function took(p: Po, v: Po, sent: string) {
+  p.id = v.id;
+  p.items.forEach((it, n) => (it.id = v.items[n]?.id ?? it.id));
+  savedPo.set(p.no, sent);
+}
+
+async function flushPos() {
+  for (const p of st.pos) {
+    const s = sig(p);
+    if (savedPo.get(p.no) === s) continue;
+    const v = await api.put<Po>(`/purchase-orders/register/${encodeURIComponent(p.no)}`, p);
+    took(p, v, s);
+  }
+  for (const i of st.invs) {
+    const s = sig(i);
+    if (i.id && savedInv.get(i.id) === s) continue;
+    const v = i.id
+      ? await api.put<SupInv>(`/purchase-orders/register-invoices/${i.id}`, i)
+      : await api.post<SupInv>('/purchase-orders/register-invoices', i);
+    i.id = v.id;
+    savedInv.set(v.id!, s);
+  }
+  const ids = new Set(st.invs.map((i) => i.id));
+  for (const id of [...savedInv.keys()])
+    if (!ids.has(id)) {
+      await api.delete(`/purchase-orders/register-invoices/${id}`);
+      savedInv.delete(id);
+    }
+}
+
+/** Raise an order: the API gives it its number. Resolves with the order as it now is in the store. */
+export async function createPo(p: Omit<Po, 'no'>): Promise<Po> {
+  await flush();
+  const v = await api.post<Po>('/purchase-orders/register', p);
+  st.pos.unshift(v);
+  savedPo.set(v.no, sig(v));
+  bump();
+  return v;
+}
 
 /* ---------- formatting ---------- */
 export const gbp = (v: number) =>
