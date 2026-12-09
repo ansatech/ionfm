@@ -12,6 +12,7 @@ import { ComingSoonPage } from '../features/placeholder/ComingSoonPage';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { TrackerPage } from '../features/tracker/TrackerPage';
 import { AssetByTag, AssetPage } from '../features/assets/AssetPage';
+import { FormsPage } from '../features/forms/FormsPage';
 import { AssetsPage } from '../features/assets/AssetsPage';
 import { PoPage } from '../features/pos/PoPage';
 import { PosPage } from '../features/pos/PosPage';
@@ -36,6 +37,7 @@ const PORTED: Partial<Record<PageKey, ReactNode>> = {
   invoices: <InvoicesPage />,
   tracker: <TrackerPage />,
   assets: <AssetsPage />,
+  forms: <FormsPage />,
   pos: <PosPage />,
   suppliers: <SuppliersPage />,
   subs: <SubsPage />,
