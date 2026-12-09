@@ -5,7 +5,6 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
-import { RegisterDto } from './dto/register.dto';
 
 function extractMeta(req: { headers: Record<string, string | string[] | undefined>; ip?: string }) {
   const fwd = req.headers['x-forwarded-for'];
@@ -38,12 +37,7 @@ function setSessionCookie(
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
-  @Post('register')
-  async register(@Body() dto: RegisterDto, @Req() req: any, @Res({ passthrough: true }) res: Response) {
-    const result = await this.auth.register(dto, extractMeta(req));
-    setSessionCookie(res, req, result.access_token);
-    return result;
-  }
+  // No public sign-up: users are added by a director or office user through POST /users.
 
   @Post('login')
   async login(@Body() dto: LoginDto, @Req() req: any, @Res({ passthrough: true }) res: Response) {
