@@ -16,11 +16,15 @@ import { RaisePoDto } from './dto/raise-po.dto';
 import { UpdateJobDto } from './dto/update-job.dto';
 import { CreateVisitDto, MoveVisitsDto, UpdateVisitDto } from './dto/visit.dto';
 import { JobsService } from './jobs.service';
+import { WorksOrderService } from './works-order/works-order.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('jobs')
 export class JobsController {
-  constructor(private readonly jobs: JobsService) {}
+  constructor(
+    private readonly jobs: JobsService,
+    private readonly worksOrders: WorksOrderService,
+  ) {}
 
   @Get()
   list(@Query() query: JobQueryDto) {
@@ -55,7 +59,7 @@ export class JobsController {
 
   @Post('parse-wo')
   parseWo(@Body() dto: ParseWoDto) {
-    return this.jobs.parseWorksOrder(dto.rawText);
+    return this.worksOrders.read(dto);
   }
 
   @Post('bulk-status')

@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
+import { api } from '../../../api/client';
 import { Dropdown } from '../../../components/ui/Dropdown';
 import { Icon } from '../../../components/ui/Icon';
 import { useToast } from '../../../components/ui/toastContext';
 import { Field } from '../form/Field';
 import { engineerOptions } from '../form/engineerOptions';
 import { ClientSiteFields } from '../form/ClientSiteFields';
-import { useCreateJob, type CreateJobBody } from '../form/formApi';
+import { useCreateJob, useCreateSite, type CreateJobBody } from '../form/formApi';
 import {
   CategoryField,
   EngineerNotesField,
@@ -20,7 +21,10 @@ import { joinCategories } from '../form/jobFormMeta';
 import { WorkspaceTabs } from '../job/WorkspaceTabs';
 import { useEngineerOptions } from '../jobsApi';
 import { targetForPriority, timesWith } from '../jobTiming';
+import { linkInboxMessage } from '../../inbox/inboxApi';
 import { emptyNewJob, isStarted, newJobStore, useNewJob, type NewJobForm } from './newJobStore';
+import { WorksOrderPanel } from './WorksOrderPanel';
+import { docFromRead, fileBase64, formFromRead, readWorksOrder, woFiles, type WoDoc } from './worksOrder';
 
 type Missing = Partial<Record<'client' | 'site' | 'description' | 'category' | 'visit', boolean>>;
 
@@ -51,6 +55,31 @@ const parseMoney = (s: string) => {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 };
 
+/** The prototype's "Filled from the document" mark on a field label. */
+const FROM_DOC = (
+  <em className="fdoc" title="Filled from the document">
+    <Icon name="doc" />
+  </em>
+);
+
+/** The works order's files and email, saved to the new job's documents. */
+async function saveUploadedDocs(jobId: number, doc: WoDoc) {
+  const uploads: { filename: string; mimeType: string; dataUrl: string }[] = [];
+  if (doc.kind === 'email' && doc.text) {
+    const mail = [doc.from && `From: ${doc.from}`, doc.date && `Date: ${doc.date}`, doc.subject && `Subject: ${doc.subject}`, '', doc.text]
+      .filter((l) => typeof l === 'string')
+      .join('\n');
+    const name = (doc.subject || doc.name).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'Email';
+    uploads.push({ filename: `${name}.txt`, mimeType: 'text/plain', dataUrl: await woFiles.dataUrlOf(new Blob([mail], { type: 'text/plain' })) });
+  }
+  for (const p of doc.pdfs) {
+    const url = p.fileKey ? await woFiles.dataUrl(p.fileKey) : null;
+    if (url) uploads.push({ filename: p.name, mimeType: 'application/pdf', dataUrl: url.replace(/^data:[^;,]*/, 'data:application/pdf') });
+  }
+  for (const u of uploads) await api.post(`/jobs/${jobId}/attachments`, { kind: 'doc', ...u });
+  return uploads.length;
+}
+
 /** The prototype's New job page (renderNewJob / njForm / createJob). */
 export function NewJobPage() {
   const stored = useNewJob();
@@ -60,6 +89,9 @@ export function NewJobPage() {
   const create = useCreateJob();
   const engineers = useEngineerOptions();
   const [tried, setTried] = useState(false);
+  const [scanning, setScanning] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const createSite = useCreateSite();
 
   // Visiting the page opens the New job tab.
   useEffect(() => newJobStore.open(), []);
@@ -72,7 +104,60 @@ export function NewJobPage() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [started]);
 
-  const set = (patch: Partial<NewJobForm>) => newJobStore.update(patch);
+  const set = (patch: Partial<NewJobForm>) => {
+    // A field the user changes is no longer "from the document".
+    const changed = Object.keys(patch);
+    const filled = form.filled.filter((k) => !changed.includes(k) && !(k === 'category' && changed.includes('categories')));
+    newJobStore.update(filled.length === form.filled.length ? patch : { ...patch, filled });
+  };
+  const isFilled = (k: string) => form.filled.includes(k);
+  const docAct = (k: string, hint?: ReactNode) => (isFilled(k) ? FROM_DOC : hint);
+
+  /** Reads an uploaded works order and fills the form in from it (the prototype's ingest). */
+  const readFile = async (file: File) => {
+    if (file.size > 12 * 1024 * 1024) return toast(`${file.name} is over 12 MB`, { warn: true });
+    setScanning(file.name);
+    try {
+      const r = await readWorksOrder({
+        file: { name: file.name, mimeType: file.type || undefined, dataBase64: await fileBase64(file) },
+      });
+      const doc = await docFromRead(r, file);
+      const now = newJobStore.current() ?? form;
+      newJobStore.update({ ...formFromRead(r, now, doc), fromInbox: null });
+      setTried(false);
+      toast(r.found.length ? `${r.found.length} details filled in from ${doc.name}` : `Couldn't find job details in ${doc.name}`);
+    } catch (e) {
+      toast(`Couldn't read ${file.name}: ${e instanceof Error ? e.message : 'unknown error'}`, { warn: true });
+    } finally {
+      setScanning(null);
+    }
+  };
+
+  const removeDoc = () => {
+    woFiles.clear();
+    set({ woDoc: null, filled: [], fromInbox: null });
+  };
+
+  const addSuggestedSite = () => {
+    const ns = form.woDoc?.newSite;
+    if (!ns || form.clientId === null) return;
+    createSite.mutate(
+      {
+        clientId: form.clientId,
+        name: ns.name,
+        address: ns.address || undefined,
+        postcode: ns.postcode ? ns.postcode.toUpperCase() : undefined,
+        openingHours: ns.hours || undefined,
+      },
+      {
+        onSuccess: (site) => {
+          set({ siteId: site.id, woDoc: form.woDoc && { ...form.woDoc, newSite: null } });
+          toast(`${site.name} added to the client's sites`);
+        },
+        onError: (e) => toast(`Couldn't add the site: ${e.message}`, { warn: true }),
+      },
+    );
+  };
   const missing = tried ? findMissing(form) : {};
 
   const isQuote = form.quote;
@@ -102,7 +187,8 @@ export function NewJobPage() {
       return;
     }
     const text = (s: string) => s.trim() || undefined;
-    const body: CreateJobBody = {
+    const body: CreateJobBody & { clientPriority?: string } = {
+      clientPriority: text(form.clientPriority),
       type: isQuote ? 'QUOTE' : form.type,
       ...(isQuote ? { quoteFor: form.type } : {}),
       name: form.name.trim(),
@@ -124,9 +210,27 @@ export function NewJobPage() {
         : undefined,
     };
     create.mutate(body, {
-      onSuccess: (job) => {
+      onSuccess: async (job) => {
+        const label = isQuote ? `Quote QU-${job.jobNumber}` : `Job ${job.jobNumber}`;
+        // The works order goes on the job: from the Inbox the server copies the email and its files.
+        setSaving(true);
+        let docs = '';
+        try {
+          if (form.fromInbox !== null) {
+            await linkInboxMessage(form.fromInbox, { jobNumber: job.jobNumber, created: true, saveDocs: true });
+            docs = ', with the email and its files';
+          } else if (form.woDoc) {
+            const n = await saveUploadedDocs(job.id, form.woDoc);
+            if (n) docs = `, with the works order`;
+          }
+        } catch (e) {
+          toast(`${label} created, but the works order wasn't saved to it: ${e instanceof Error ? e.message : ''}`, {
+            warn: true,
+          });
+        }
+        setSaving(false);
         newJobStore.close();
-        toast(isQuote ? `Quote QU-${job.jobNumber} created` : `Job ${job.jobNumber} created`);
+        toast(`${label} created${docs}`);
         navigate(`/jobs/${job.jobNumber}`);
       },
       onError: (e) => toast(`Couldn't create the ${what}: ${e.message}`, { warn: true }),
@@ -135,12 +239,12 @@ export function NewJobPage() {
 
   const actions = (
     <>
-      <button type="button" className="btn" onClick={cancel} disabled={create.isPending}>
+      <button type="button" className="btn" onClick={cancel} disabled={create.isPending || saving}>
         Cancel
       </button>
-      <button type="button" className="btn go" onClick={submit} disabled={create.isPending}>
+      <button type="button" className="btn go" onClick={submit} disabled={create.isPending || saving || !!scanning}>
         <Icon name="check" />
-        {create.isPending ? 'Creating…' : isQuote ? 'Create quote' : 'Create job'}
+        {create.isPending || saving ? 'Creating…' : isQuote ? 'Create quote' : 'Create job'}
       </button>
     </>
   );
@@ -151,7 +255,11 @@ export function NewJobPage() {
       <div className="njhead">
         <div>
           <h1>{isQuote ? 'New quote' : 'New job'}</h1>
-          <p>{isQuote ? 'Fill in what the client has asked for.' : 'Fill in the works order details.'}</p>
+          <p>
+            {isQuote
+              ? 'Upload the client request to fill this in, or type it yourself.'
+              : 'Upload the works order to fill this in, or type it yourself.'}
+          </p>
         </div>
         <div className="row-r">{actions}</div>
       </div>
@@ -169,12 +277,42 @@ export function NewJobPage() {
                 missingSite={missing.site}
               />
             </div>
+            {form.woDoc?.clientName && form.clientId === null && (
+              <p className="njsub" style={{ margin: '10px 0 0' }}>
+                The document names <b>{form.woDoc.clientName}</b>, which isn&apos;t a client yet. Pick the client, or
+                add it with New.
+              </p>
+            )}
+            {form.woDoc?.newSite && form.clientId !== null && form.siteId === null && (
+              <div className="newbox" style={{ marginTop: 12 }}>
+                <div className="nbh">
+                  <b>Site on the document</b>
+                  <button type="button" className="linkb" onClick={() => set({ woDoc: { ...form.woDoc!, newSite: null } })}>
+                    Dismiss
+                  </button>
+                </div>
+                <p style={{ margin: '0 0 10px' }}>
+                  {[form.woDoc.newSite.name, form.woDoc.newSite.address, form.woDoc.newSite.postcode]
+                    .filter((x, i, a) => x && a.indexOf(x) === i)
+                    .join(', ')}
+                </p>
+                <button
+                  type="button"
+                  className="btn sm go savebtn"
+                  onClick={addSuggestedSite}
+                  disabled={createSite.isPending}
+                >
+                  <Icon name="plus" />
+                  Add this site to the client
+                </button>
+              </div>
+            )}
           </section>
 
           <section className="card njc">
             <h2>{isQuote ? 'The quote' : 'The job'}</h2>
             <div className="ng">
-              <Field label={isQuote ? 'Quote name' : 'Job name'}>
+              <Field label={isQuote ? 'Quote name' : 'Job name'} className={isFilled('name') ? 'filled' : undefined} act={docAct('name')}>
                 <input
                   className="in"
                   value={form.name}
@@ -194,7 +332,12 @@ export function NewJobPage() {
                   missing={missing.category}
                 />
               )}
-              <Field label="Client order no." hint="PO or WO">
+              <Field
+                label="Client order no."
+                hint="PO or WO"
+                className={isFilled('orderRef') ? 'filled' : undefined}
+                act={docAct('orderRef')}
+              >
                 <input
                   className="in"
                   value={form.orderRef}
@@ -222,6 +365,8 @@ export function NewJobPage() {
                 req
                 full
                 missing={missing.description}
+                className={isFilled('description') ? 'filled' : undefined}
+                act={docAct('description')}
               >
                 <textarea
                   className="in"
@@ -334,19 +479,14 @@ export function NewJobPage() {
         </div>
 
         <aside className="njr">
-          <section className="card">
-            <div className="ph">
-              <span className="stepchip">
-                <Icon name="clock" />
-                Not ported yet
-              </span>
-              <h2>Works order</h2>
-              <p>
-                Uploading a PDF or email works order to fill this form in is being moved over next. For now, type the
-                details in.
-              </p>
-            </div>
-          </section>
+          <WorksOrderPanel
+            doc={form.woDoc}
+            scanning={scanning}
+            isQuote={isQuote}
+            onFile={readFile}
+            onRemove={removeDoc}
+            onView={(view) => form.woDoc && set({ woDoc: { ...form.woDoc, view } })}
+          />
         </aside>
       </div>
     </>

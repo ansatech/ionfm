@@ -78,17 +78,6 @@ export class JobsRepository {
     });
   }
 
-  findAllClientsAndSitesForParser() {
-    return this.prisma.client.findMany({
-      select: {
-        id: true,
-        name: true,
-        accountRef: true,
-        sites: { select: { id: true, name: true, postcode: true, address: true } },
-      },
-    });
-  }
-
   async getMaxJobNumber(): Promise<number> {
     const agg = await this.prisma.job.aggregate({ _max: { jobNumber: true } });
     return agg._max.jobNumber || 4100;
