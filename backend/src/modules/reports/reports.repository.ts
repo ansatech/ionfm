@@ -5,80 +5,55 @@ import { PrismaService } from '../../prisma/prisma.service';
 export class ReportsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  findAllJobs() {
+  findJobs() {
     return this.prisma.job.findMany({
       select: {
-        id: true,
-        status: true,
         type: true,
-        value: true,
         noTarget: true,
         targetAt: true,
         completedAt: true,
         createdAt: true,
+        quoteStatus: true,
         client: { select: { id: true, name: true } },
-        materials: { select: { qty: true, unitPrice: true } },
-        purchaseOrders: { select: { total: true, status: true } },
-        visits: {
-          select: {
-            id: true,
-            date: true,
-            travelMins: true,
-            onSiteMins: true,
-            outcome: true,
-            engineer: {
-              select: {
-                id: true,
-                code: true,
-                name: true,
-                avatarColor: true,
-                isSubcontractor: true,
-              },
-            },
-          },
-        },
       },
     });
   }
 
-  findAllInvoices() {
+  findInvoices() {
     return this.prisma.invoice.findMany({
+      where: { status: { notIn: ['DRAFT', 'VOID'] } },
       select: {
         status: true,
         subtotal: true,
         total: true,
         paidAmount: true,
         dueDate: true,
+        sentAt: true,
         createdAt: true,
-        clientId: true,
         client: { select: { id: true, name: true } },
       },
     });
   }
 
-  findAllAssets() {
-    return this.prisma.siteAsset.findMany({
+  findStaffVisits(from: string, to: string) {
+    return this.prisma.jobVisit.findMany({
+      where: { date: { gte: from, lte: to }, engineer: { isSubcontractor: false }, job: { type: { not: 'QUOTE' } } },
       select: {
-        status: true,
-        nextServiceDue: true,
-        site: {
-          select: {
-            id: true,
-            name: true,
-            client: { select: { name: true } },
-          },
-        },
+        travelStartedAt: true,
+        arrivedAt: true,
+        leftAt: true,
+        travelMins: true,
+        onSiteMins: true,
+        engineer: { select: { id: true, code: true, name: true, avatarColor: true } },
       },
     });
   }
 
-  findAllQuotes() {
-    return this.prisma.quote.findMany({
+  findAssets() {
+    return this.prisma.siteAsset.findMany({
       select: {
-        id: true,
-        status: true,
-        total: true,
-        createdAt: true,
+        nextServiceDue: true,
+        site: { select: { id: true, name: true, client: { select: { name: true } } } },
       },
     });
   }

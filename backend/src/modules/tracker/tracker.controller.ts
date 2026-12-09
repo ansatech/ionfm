@@ -15,6 +15,12 @@ export class TrackerController {
     return this.tracker.listPings();
   }
 
+  /** Staff and their last position, for the tracker and the dashboard. */
+  @Get('latest')
+  latest() {
+    return this.tracker.latest();
+  }
+
   @Post('pings')
   recordPing(@CurrentUser() user: AuthUser, @Body() dto: CreatePingDto) {
     return this.tracker.recordPing(user.id, dto);

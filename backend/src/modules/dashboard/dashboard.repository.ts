@@ -5,81 +5,68 @@ import { PrismaService } from '../../prisma/prisma.service';
 export class DashboardRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  findAllNonQuoteJobs() {
+  /** Every job (quotes included) with what the tiles need. */
+  findJobs() {
     return this.prisma.job.findMany({
-      where: { type: { not: 'QUOTE' } },
-      include: {
-        client: { select: { id: true, name: true } },
-        site: { select: { id: true, name: true, postcode: true } },
-        assignments: { include: { engineer: true } },
-        invoices: { select: { id: true } },
-      },
-      orderBy: { targetAt: 'asc' },
-    });
-  }
-
-  findRecentActivities(take = 10) {
-    return this.prisma.jobActivity.findMany({
-      take,
-      orderBy: { createdAt: 'desc' },
-      include: { job: { select: { id: true, jobNumber: true, name: true } } },
-    });
-  }
-
-  findAllInvoices() {
-    return this.prisma.invoice.findMany({
       select: {
         id: true,
+        type: true,
+        status: true,
+        subStatus: true,
+        value: true,
+        noTarget: true,
+        targetAt: true,
+        ramsRequired: true,
+        ramsSent: true,
+        autoLogged: true,
+        createdAt: true,
+        quoteStatus: true,
+        costLines: { select: { qty: true, unitSell: true, vatCode: true, billable: true } },
+        invoices: { select: { status: true } },
+      },
+    });
+  }
+
+  findInvoices() {
+    return this.prisma.invoice.findMany({
+      select: {
         status: true,
         subtotal: true,
         total: true,
         paidAmount: true,
         dueDate: true,
+        sentAt: true,
         createdAt: true,
       },
     });
   }
 
-  findAllQuotes() {
-    return this.prisma.quote.findMany({
-      select: { id: true, status: true, total: true },
-    });
+  findAssetsOverdue(now: Date) {
+    return this.prisma.siteAsset.count({ where: { nextServiceDue: { lt: now } } });
   }
 
-  findAllSiteAssets() {
-    return this.prisma.siteAsset.findMany({
-      select: { id: true, status: true, nextServiceDue: true },
-    });
-  }
-
-  findAllPurchaseOrders() {
+  findPurchaseOrders() {
     return this.prisma.purchaseOrder.findMany({
-      select: { id: true, status: true },
+      select: { status: true, total: true, lines: { select: { qty: true, unitCost: true } } },
     });
   }
 
-  findAllSupplierInvoices() {
-    return this.prisma.supplierInvoice.findMany({
-      select: { id: true, status: true },
-    });
+  countSupplierInvoicesToCheck() {
+    return this.prisma.supplierInvoice.count({ where: { status: 'To check' } });
   }
 
-  findFinishedVisits() {
+  /** Staff visits in the last three weeks, for job reports waiting to be checked. */
+  findRecentVisits(since: string) {
     return this.prisma.jobVisit.findMany({
-      where: {
-        outcome: { notIn: ['Booked', 'Travelling', 'On site'] },
-      },
-      select: { id: true, jobId: true, reportReviewed: true },
-    });
-  }
-
-  findLatestPings() {
-    return this.prisma.locationPing.findMany({
-      take: 40,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        engineer: { select: { id: true, code: true, name: true, avatarColor: true, vanReg: true } },
-        user: { select: { id: true, name: true } },
+      where: { date: { gte: since }, engineer: { isSubcontractor: false } },
+      select: {
+        jobId: true,
+        date: true,
+        outcome: true,
+        arrivedAt: true,
+        reportReviewed: true,
+        reportSentAt: true,
+        job: { select: { status: true, type: true, quoteStatus: true } },
       },
     });
   }

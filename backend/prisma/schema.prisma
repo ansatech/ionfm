@@ -171,14 +171,60 @@ model Engineer {
   userId               Int?     @unique
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
+  /// Staff record (people pages). Payroll, bank and personal fields are for directors and office only.
+  address              String?
+  dateOfBirth          String?
+  niNumber             String?
+  payrollNo            String?
+  startDate            String?
+  emergencyName        String?
+  emergencyRelation    String?
+  emergencyPhone       String?
+  bankAccountName      String?
+  bankSortCode         String?
+  bankAccountNo        String?
+  notes                String?
+  calloutRate          Float?
+  contractedHours      Float    @default(40)
+  /// Subcontractor company details.
+  vatNumber            String?
+  companyNumber        String?
+  website              String?
+  utr                  String?
+  cisStatus            String?
+  paymentTerms         String?
+  insuranceCover       String?
+  rateNote             String?
 
-  user              User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user              User?                   @relation(fields: [userId], references: [id], onDelete: SetNull)
   absences          EngineerAbsence[]
   assignments       JobAssignment[]
   locationPings     LocationPing[]
   visits            JobVisit[]
   stockItems        StockItem[]
   assignedJobAssets JobAsset[]
+  subInvoices       SubcontractorInvoice[]
+}
+
+/// A subcontractor's invoice against a works order on a job (the prototype's sub invs).
+model SubcontractorInvoice {
+  id              Int       @id @default(autoincrement())
+  engineerId      Int
+  jobId           Int?
+  invoiceNumber   String
+  worksOrderNo    String?
+  worksOrderValue Float     @default(0)
+  amount          Float     @default(0)
+  issuedAt        DateTime  @default(now())
+  /// Logged, Approved or Paid.
+  status          String    @default("Logged")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  engineer Engineer @relation(fields: [engineerId], references: [id], onDelete: Cascade)
+
+  @@index([engineerId])
+  @@index([jobId])
 }
 
 model EngineerAbsence {
