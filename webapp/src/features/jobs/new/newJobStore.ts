@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { FormJobType } from '../form/jobFormMeta';
+import { woFiles, type WoDoc } from './worksOrder';
 
 /** The New job form while it is being filled in (the prototype's NJ). */
 export type NewJobForm = {
@@ -23,6 +24,14 @@ export type NewJobForm = {
   planTarget: boolean;
   rams: boolean;
   visit: { engineerIds: number[]; date: string; start: string; end: string };
+  /** The client's own priority wording, from the works order. */
+  clientPriority: string;
+  /** The works order the form was filled from, shown beside it. */
+  woDoc: WoDoc | null;
+  /** Fields filled from the works order and not changed since (the prototype's NJ.filled). */
+  filled: string[];
+  /** The Inbox email this job or quote is being made from. */
+  fromInbox: number | null;
 };
 
 export const emptyNewJob = (): NewJobForm => ({
@@ -43,6 +52,10 @@ export const emptyNewJob = (): NewJobForm => ({
   planTarget: false,
   rams: false,
   visit: { engineerIds: [], date: '', start: '09:00', end: '11:00' },
+  clientPriority: '',
+  woDoc: null,
+  filled: [],
+  fromInbox: null,
 });
 
 const STORAGE_KEY = 'ionfm.newJob';
@@ -83,6 +96,10 @@ export function useNewJob(): NewJobForm | null {
 }
 
 export const newJobStore = {
+  /** The form as it is now, outside React (after an await, say). */
+  current(): NewJobForm | null {
+    return state;
+  },
   /** Start a form if none is open. */
   open() {
     if (!state) set(emptyNewJob());
@@ -111,6 +128,7 @@ export const newJobStore = {
     set({ ...(state ?? emptyNewJob()), ...patch });
   },
   close() {
+    woFiles.clear();
     set(null);
   },
 };
@@ -120,6 +138,7 @@ export function isStarted(f: NewJobForm) {
   const e = { ...emptyNewJob(), ...(f.quote ? { priority: 7 } : {}) };
   return (
     f.clientId !== null ||
+    f.woDoc !== null ||
     f.name.trim() !== '' ||
     f.description.trim() !== '' ||
     f.categories.length > 0 ||
