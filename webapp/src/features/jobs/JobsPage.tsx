@@ -51,7 +51,10 @@ export function JobsPage() {
   }, [jobs, filters.tab]);
 
   // Selection only ever refers to rows that are currently shown.
-  const visibleSelected = useMemo(() => new Set(rows.filter((j) => selected.has(j.id)).map((j) => j.id)), [rows, selected]);
+  const visibleSelected = useMemo(
+    () => new Set(rows.filter((j) => selected.has(j.id)).map((j) => j.id)),
+    [rows, selected],
+  );
 
   const clearSelection = () => {
     setSelected(new Set());
@@ -153,7 +156,12 @@ export function JobsPage() {
           }}
         />
         {visibleSelected.size > 0 && (
-          <BulkBar count={visibleSelected.size} busy={bulkStatus.isPending} onStatus={onBulkStatus} onClear={clearSelection} />
+          <BulkBar
+            count={visibleSelected.size}
+            busy={bulkStatus.isPending}
+            onStatus={onBulkStatus}
+            onClear={clearSelection}
+          />
         )}
 
         {jobsQuery.isPending ? (
@@ -202,9 +210,7 @@ export function JobsPage() {
             <button
               type="button"
               className="btn sm"
-              onClick={() =>
-                updateAndClear({ type: 'ALL', clients: [], engineers: [], q: '', attn: '', sources: [] })
-              }
+              onClick={() => updateAndClear({ type: 'ALL', clients: [], engineers: [], q: '', attn: '', sources: [] })}
             >
               Clear filters
             </button>

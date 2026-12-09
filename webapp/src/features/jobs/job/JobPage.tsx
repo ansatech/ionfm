@@ -11,6 +11,8 @@ import { JobDetailsEdit } from './JobDetailsEdit';
 import { JobCostsCard } from './costs/JobCostsCard';
 import { JobPurchaseOrders } from './po/JobPurchaseOrders';
 import { QuoteActions } from '../../quotes/QuoteActions';
+import type { InvoiceGo } from '../../invoices/InvoicesPage';
+import { useJobInvoice } from './invoice/invoiceApi';
 import { JobInvoiceTab } from './invoice/JobInvoiceTab';
 import { JobActivityPanel } from './JobActivityPanel';
 import { JobHeader } from './JobHeader';
@@ -21,6 +23,7 @@ import { WorkspaceTabs } from './WorkspaceTabs';
 
 type Tab = 'job' | 'costs' | 'po' | 'invoice';
 const TABS: Tab[] = ['job', 'costs', 'po', 'invoice'];
+const INVOICE_GO: InvoiceGo[] = ['pay', 'cn', 'resend'];
 
 /** A tab asked for by whoever opened the page, e.g. the Invoices list: navigate(path, { state: { tab } }). */
 const askedTab = (state: unknown): Tab | null => {
@@ -35,6 +38,7 @@ export function JobPage() {
   const toast = useToast();
   const now = useNow(30_000).getTime();
   const { data: job, isPending, isError, error, refetch } = useJob(jobNumber);
+  const currentInvoice = useJobInvoice(job?.id ?? 0);
   const update = useUpdateJob();
   const open = useOpenJobs().find((j) => j.jobNumber === jobNumber);
   const location = useLocation();
@@ -46,6 +50,9 @@ export function JobPage() {
     const asked = askedTab(location.state);
     if (asked) setTab(asked);
   }
+  // Opened from an Invoices list menu: record a payment, raise a credit note or resend.
+  const askedGo = (location.state as { go?: unknown } | null)?.go;
+  const invoiceGo = INVOICE_GO.includes(askedGo as InvoiceGo) ? { what: askedGo as InvoiceGo, key: location.key } : null;
   // Which job's details form is open; switching tabs closes it.
   const [editingJob, setEditingJob] = useState<number | null>(null);
   const editing = editingJob === jobNumber;
@@ -177,7 +184,6 @@ export function JobPage() {
     </>
   );
 
-  const currentInvoice = (job.invoices ?? []).find((i) => i.status !== 'VOID' && i.status !== 'CREDITED');
   const openPos = (job.purchaseOrders ?? []).filter((p) => p.status !== 'CANCELLED').length;
   const tabButton = (key: Tab, icon: 'jobs' | 'inv' | 'po', label: string, extra?: string) => (
     <button
@@ -233,11 +239,14 @@ export function JobPage() {
               lines={job.costLines ?? []}
               poNumbers={Object.fromEntries((job.purchaseOrders ?? []).map((p) => [p.id, p.poNumber]))}
               onInvoice={isQuote ? undefined : () => setTab('invoice')}
-              invoiceNumber={currentInvoice?.invoiceNumber}
               quote={isQuote}
             />
           ) : tab === 'invoice' ? (
-            <JobInvoiceTab job={job} onBack={() => setTab('costs')} />
+            <JobInvoiceTab
+              job={job}
+              go={invoiceGo}
+              onGoDone={() => navigate(location.pathname, { replace: true, state: { tab: 'invoice' } })}
+            />
           ) : (
             <JobPurchaseOrders job={job} />
           )}

@@ -1,24 +1,43 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { EmailFields } from '../../components/EmailFields';
+import { useCurrentUser } from '../../api/auth';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/toastContext';
 import { useNow } from '../../hooks/useNow';
-import { mailtoHref, openEmail, parseRecipients, placeOf, printElement } from '../../lib/email';
+import { printElement } from '../../lib/print';
+import { downloadPdf, pdfDataUrl } from '../../lib/textPdf';
 import { useContacts } from '../clients/clientsApi';
+import { quotePdf } from '../invoices/invoiceDocs';
 import { Field } from '../jobs/form/Field';
-import type { JobDetail } from '../jobs/job/jobApi';
-import { dmy, gbp } from '../jobs/jobList';
+import { Ack } from '../jobs/job/invoice/InvoiceParts';
+import { useJob, type JobAttachment, type JobDetail } from '../jobs/job/jobApi';
+import { gbp } from '../jobs/jobList';
+import { MailCompose } from '../mail/MailCompose';
+import { fileToDataUrl, looksLikeEmail, splitEmails, toPayload, type MailAtt } from '../mail/mailTypes';
+import { RoleChips } from '../mail/RoleChips';
+import { fnMails, roleWho } from '../mail/roles';
+import { Signature } from '../mail/Signature';
 import { QuoteDocument } from './QuoteDocument';
-import { chaseEmailText, quoteRecipients, sendEmailText } from './quoteEmail';
+import { chaseEmailText, nextQuoteFile, quoteDocData, sendEmailText, sentQuoteFile, type QuoteDocJob } from './quoteEmail';
 import { useQuoteAccept, useQuoteChase, useQuoteSent } from './quotesApi';
+
+/** The quote's view of the job page's detail. */
+const quoteJob = (job: JobDetail): QuoteDocJob => {
+  const site = job.site as { name?: string; address?: string | null; postcode?: string | null };
+  return {
+    ...job,
+    client: { name: job.client.name, invoiceEmail: job.client.invoiceEmail },
+    site: { name: site.name ?? '', address: site.address ?? null, postcode: site.postcode ?? null },
+  };
+};
 
 /** The quote document on its own, with Print (the prototype's Preview quote). */
 export function QuotePreviewModal({ job, onClose }: { job: JobDetail; onClose: () => void }) {
   const contacts = useContacts('client', job.client.id);
   const now = useNow(60_000);
   const doc = useRef<HTMLDivElement>(null);
+  const d = quoteDocData(quoteJob(job), contacts.data ?? [], now);
   return (
     <Modal
       open
@@ -30,6 +49,10 @@ export function QuotePreviewModal({ job, onClose }: { job: JobDetail; onClose: (
           <span className="grow" />
           <button type="button" className="btn" onClick={onClose}>
             Close
+          </button>
+          <button type="button" className="btn" onClick={() => downloadPdf(`Quote QU-${job.jobNumber}.pdf`, quotePdf(d))}>
+            <Icon name="down" />
+            Download
           </button>
           <button
             type="button"
@@ -43,42 +66,96 @@ export function QuotePreviewModal({ job, onClose }: { job: JobDetail; onClose: (
       }
     >
       <div className="worev one">
-        <QuoteDocument ref={doc} job={job} contacts={contacts.data ?? []} date={now} />
+        <QuoteDocument ref={doc} d={d} />
       </div>
     </Modal>
   );
 }
 
+type QAtt = MailAtt & { sub: string; off?: boolean; doc?: JobAttachment };
+const kindOf = (d: JobAttachment) =>
+  d.mimeType.startsWith('image/') ? 'Photo' : d.mimeType.startsWith('video/') ? 'Video' : 'Document';
+
 /**
- * Send the quote (the prototype's qSendOpen). Emails can't be sent from here yet, so this prints the quote
- * for attaching, opens the user's email app with the message filled in, and records the quote as sent.
+ * Send the quote (the prototype's qSendOpen with mlDecor): To, Cc, Subject, message, the quote PDF
+ * and documents to tick, then Send. Sending is switched off: Send records the email on the quote,
+ * saves the PDF to its documents and marks it sent.
  */
 export function SendQuoteModal({ job, onClose }: { job: JobDetail; onClose: () => void }) {
   const toast = useToast();
-  const contacts = useContacts('client', job.client.id);
+  const sender = useCurrentUser().data?.email ?? null;
+  const contacts = useContacts('client', job.client.id).data ?? [];
   const now = useNow(60_000);
   const sent = useQuoteSent();
-  const doc = useRef<HTMLDivElement>(null);
-  const revised = !!job.quoteSentAt;
-  const text = sendEmailText({ jobNumber: job.jobNumber, place: placeOf(job.site), revised });
-  const [to, setTo] = useState<string | null>(null);
+  const qj = quoteJob(job);
+  const text = sendEmailText(qj);
+  const main = roleWho(contacts, 'Quotes').main;
+  const [toEdit, setTo] = useState<string | null>(null);
+  const to = toEdit ?? (main?.email || fnMails(contacts, 'Quotes', []).join(', '));
+  const [cc, setCc] = useState('');
   const [subject, setSubject] = useState(text.subject);
   const [body, setBody] = useState(text.body);
-  const shownTo = to ?? quoteRecipients(contacts.data ?? [], job.client.invoiceEmail);
-  const file = `Quote QU-${job.jobNumber}${revised ? ` rev ${job.quoteRevision + 1}` : ''}`;
+  const d = quoteDocData(qj, contacts, now);
+  const mainName = nextQuoteFile(qj);
+  const [extra, setExtra] = useState<QAtt[]>([]);
+  const [mainOff, setMainOff] = useState(false);
+  const [mainGone, setMainGone] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [pv, setPv] = useState<string | null>(null);
+  const atts: QAtt[] = [
+    ...(mainGone
+      ? []
+      : [{ name: mainName, sub: 'Quote', off: mainOff, preview: () => <QuoteDocument d={d} /> } as QAtt]),
+    ...extra,
+  ];
+  const have = new Set(atts.map((a) => a.name));
+  const pickable = (job.attachments ?? []).filter((x) => !have.has(x.filename) && !/^Quote QU-/.test(x.filename));
+  const shown = atts.find((a) => a.name === pv);
+
+  const toggle = (a: QAtt, on: boolean) => {
+    if (a.name === mainName && !a.doc && !a.dataUrl) setMainOff(!on);
+    else setExtra((x) => x.map((y) => (y === a ? { ...y, off: !on } : y)));
+  };
+  const remove = (a: QAtt) => {
+    if (a.name === mainName && !a.doc && !a.dataUrl) setMainGone(true);
+    else setExtra((x) => x.filter((y) => y !== a));
+    if (pv === a.name) setPv(null);
+  };
+  const upload = async (files: FileList | null) => {
+    if (!files) return;
+    const added: QAtt[] = [];
+    for (const f of [...files]) {
+      if (f.size > 10 * 1024 * 1024) {
+        toast(`${f.name} is over 10 MB`, { warn: true });
+        continue;
+      }
+      const dataUrl = await fileToDataUrl(f);
+      added.push({
+        name: f.name,
+        sub: 'Uploaded',
+        dataUrl,
+        preview: f.type.startsWith('image/') ? () => <img src={dataUrl} alt={f.name} style={{ maxWidth: '100%' }} /> : undefined,
+      });
+    }
+    setExtra((x) => [...x, ...added]);
+  };
 
   const send = () => {
-    const list = parseRecipients(shownTo);
-    if (!list) return toast('Add the client email', { warn: true });
-    openEmail(mailtoHref(list, subject, body));
+    const list = splitEmails(to);
+    if (!list.length || !list.every(looksLikeEmail)) return toast('Add the client email', { warn: true });
+    const ccList = splitEmails(cc);
+    if (!ccList.every(looksLikeEmail)) return toast('Check the Cc addresses', { warn: true });
+    const going: MailAtt[] = atts
+      .filter((a) => !a.off)
+      .map((a) => (a.name === mainName && !a.doc && !a.dataUrl ? { name: a.name, dataUrl: pdfDataUrl(quotePdf(d)) } : a));
     sent.mutate(
-      { jobNumber: job.jobNumber, to: list.join(', ') },
+      { jobNumber: job.jobNumber, email: toPayload({ to: list, cc: ccList, subject, body, atts: going }) },
       {
         onSuccess: () => {
-          toast(`${revised ? 'Revised quote' : 'Quote'} QU-${job.jobNumber} marked as sent`);
+          toast(`Email sent to ${list.join(', ')}`);
           onClose();
         },
-        onError: (e) => toast(`Couldn't record the quote as sent: ${e.message}`, { warn: true }),
+        onError: (e) => toast(`Couldn't send the quote: ${e.message}`, { warn: true }),
       },
     );
   };
@@ -86,106 +163,185 @@ export function SendQuoteModal({ job, onClose }: { job: JobDetail; onClose: () =
   return (
     <Modal
       open
-      title={revised ? 'Send revised quote' : 'Send quote'}
-      onClose={onClose}
-      className="qsmodal"
+      title="Send quote"
+      onClose={sent.isPending ? () => {} : onClose}
+      className="eta"
+      bodyClass="etab"
       footer={
         <>
-          <span className="hint grow">Opens your email app with this message. Attach the PDF of the quote.</span>
+          <span className="hint grow">{sender ? `Sends from ${sender} and saves a copy to the quote.` : ''}</span>
           <button type="button" className="btn" onClick={onClose} disabled={sent.isPending}>
             Cancel
           </button>
           <button type="button" className="btn go" onClick={send} disabled={sent.isPending}>
             <Icon name="mail" />
-            Email and mark as sent
+            {sent.isPending ? 'Sending…' : 'Send'}
           </button>
         </>
       }
     >
-      <EmailFields to={shownTo} subject={subject} body={body} onTo={setTo} onSubject={setSubject} onBody={setBody} />
-      <div className="nf full qsatt">
-        <div className="nfl">
-          <span>Attachment</span>
-        </div>
-        <span className="pcatt rpa">
-          <Icon name="doc" />
-          {file}.pdf
-        </span>
-        <button type="button" className="btn sm" onClick={() => doc.current && printElement(doc.current, file)}>
-          <Icon name="doc" />
-          Print or save as PDF
+      <label className="ef">
+        <span>To</span>
+        <input className="in" id="qmTo" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
+      </label>
+      <RoleChips contacts={contacts} fn="Quotes" value={to} onChange={setTo} />
+      <label className="ef">
+        <span>Cc</span>
+        <input
+          className="in"
+          id="mlCc"
+          value={cc}
+          placeholder="Optional. Separate addresses with a comma"
+          onChange={(e) => setCc(e.target.value)}
+        />
+      </label>
+      <label className="ef">
+        <span>Subject</span>
+        <input className="in" id="qmSub" value={subject} onChange={(e) => setSubject(e.target.value)} />
+      </label>
+      <textarea
+        className="in etabody"
+        id="qmBody"
+        rows={8}
+        value={body}
+        aria-label="Message"
+        onChange={(e) => setBody(e.target.value)}
+      />
+      <div className="mlah">
+        <b>Attach documents</b>
+        <span className="grow" />
+        <button type="button" className="btn sm" onClick={() => setPicking((v) => !v)}>
+          <Icon name="plus" />
+          From this quote
         </button>
+        <label className="btn sm">
+          <Icon name="plus" />
+          Upload
+          <input
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              void upload(e.target.files);
+              e.target.value = '';
+            }}
+          />
+        </label>
       </div>
-      <div className="worev one qsprev">
-        <QuoteDocument ref={doc} job={job} contacts={contacts.data ?? []} date={now} />
+      {picking && (
+        <div id="qmPick">
+          <div className="qepick">
+            {pickable.length ? (
+              pickable.map((x) => (
+                <button
+                  key={x.id}
+                  type="button"
+                  className="qepr qmp"
+                  onClick={() =>
+                    setExtra((a) => [
+                      ...a,
+                      {
+                        name: x.filename,
+                        sub: kindOf(x),
+                        jobAttachmentId: x.id,
+                        doc: x,
+                        preview: x.mimeType.startsWith('image/')
+                          ? () => <img src={x.dataUrl} alt={x.filename} style={{ maxWidth: '100%' }} />
+                          : undefined,
+                      },
+                    ])
+                  }
+                >
+                  <span className="dicon xs">
+                    {x.mimeType.startsWith('image/') ? <img src={x.dataUrl} alt="" /> : <Icon name="doc" />}
+                  </span>
+                  <span className="grow">
+                    {x.filename}
+                    <small>{x.uploadedBy}</small>
+                  </span>
+                  <Icon name="plus" />
+                </button>
+              ))
+            ) : (
+              <small className="muted">No other documents on this quote.</small>
+            )}
+          </div>
+        </div>
+      )}
+      <div className="rpatt" id="qAtts">
+        {atts.length ? (
+          <div className="docs rpatl">
+            {atts.map((a) => (
+              <div key={a.name} className={a.off ? 'docr2 one off' : 'docr2 one'}>
+                <span title={a.off ? 'Not attached. Tick to attach' : 'Attached to this email'}>
+                  <Ack checked={!a.off} label={`Attach ${a.name}`} onChange={(on) => toggle(a, on)} />
+                </span>
+                <span className="dicon xs">
+                  {a.doc?.mimeType.startsWith('image/') ? <img src={a.doc.dataUrl} alt="" /> : <Icon name="doc" />}
+                </span>
+                <div className="grow">
+                  <b className="rpatn">{a.name}</b>
+                  <small>{a.sub}</small>
+                </div>
+                <div className="dact">
+                  <button
+                    type="button"
+                    className="circ sm"
+                    title="Preview"
+                    aria-label={`Preview ${a.name}`}
+                    disabled={!a.preview}
+                    onClick={() => setPv(pv === a.name ? null : a.name)}
+                  >
+                    <Icon name="eye" />
+                  </button>
+                  <button type="button" className="circ sm" aria-label={`Remove ${a.name}`} onClick={() => remove(a)}>
+                    <Icon name="x" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <small className="muted">No attachments.</small>
+        )}
       </div>
+      {shown?.preview && (
+        <div className="pilprev gmprev">
+          <div className="worev one">{shown.preview()}</div>
+        </div>
+      )}
+      <Signature from={sender} />
     </Modal>
   );
 }
 
-/** Chase a sent quote (the prototype's qChase). Opens the email app and records the chase. */
-export function ChaseQuoteModal({
-  quote,
-  onClose,
-}: {
-  quote: {
-    jobNumber: number;
-    client: { id: number; invoiceEmail?: string | null };
-    site: { name: string; postcode: string | null };
-    quoteSentAt: string | null;
-  };
-  onClose: () => void;
-}) {
+/** Chase a sent quote (the prototype's qChase), with the PDF that was sent. */
+export function ChaseQuoteModal({ jobNumber, onClose }: { jobNumber: number; onClose: () => void }) {
   const toast = useToast();
-  const contacts = useContacts('client', quote.client.id);
+  const job = useJob(jobNumber).data;
+  const contacts = useContacts('client', job?.client.id ?? 0);
   const chase = useQuoteChase();
-  const text = chaseEmailText({
-    jobNumber: quote.jobNumber,
-    place: placeOf(quote.site),
-    sentOn: quote.quoteSentAt ? dmy(quote.quoteSentAt) : 'recently',
-  });
-  const [to, setTo] = useState<string | null>(null);
-  const [subject, setSubject] = useState(text.subject);
-  const [body, setBody] = useState(text.body);
-  const shownTo = to ?? quoteRecipients(contacts.data ?? [], quote.client.invoiceEmail);
-
-  const send = () => {
-    const list = parseRecipients(shownTo);
-    if (!list) return toast('Add the client email', { warn: true });
-    openEmail(mailtoHref(list, subject, body));
-    chase.mutate(
-      { jobNumber: quote.jobNumber, to: list.join(', ') },
-      {
-        onSuccess: () => {
-          toast(`Quote QU-${quote.jobNumber} marked as chased`);
-          onClose();
-        },
-        onError: (e) => toast(`Couldn't record the chase: ${e.message}`, { warn: true }),
-      },
-    );
-  };
-
+  if (!job || contacts.isPending) return null;
+  const qj = quoteJob(job);
+  const text = chaseEmailText(qj);
+  const file = sentQuoteFile(qj);
+  const pdf = (job.attachments ?? []).find((a) => a.filename === file);
+  const list = contacts.data ?? [];
   return (
-    <Modal
-      open
-      title={`Chase quote QU-${quote.jobNumber}`}
+    <MailCompose
+      title="Chase quote"
+      fn="Quotes"
+      contacts={list}
+      to={fnMails(list, 'Quotes', [job.client.invoiceEmail]).join(', ')}
+      subject={text.subject}
+      body={text.body}
+      atts={pdf ? [{ name: file, jobAttachmentId: pdf.id }] : []}
+      onSend={async (email) => {
+        await chase.mutateAsync({ jobNumber, email });
+        toast(`Email sent to ${email.to.join(', ')}`);
+      }}
       onClose={onClose}
-      className="tomodal"
-      footer={
-        <>
-          <span className="hint grow">Opens your email app with this message.</span>
-          <button type="button" className="btn" onClick={onClose} disabled={chase.isPending}>
-            Cancel
-          </button>
-          <button type="button" className="btn go" onClick={send} disabled={chase.isPending}>
-            <Icon name="mail" />
-            Email and mark as chased
-          </button>
-        </>
-      }
-    >
-      <EmailFields to={shownTo} subject={subject} body={body} onTo={setTo} onSubject={setSubject} onBody={setBody} />
-    </Modal>
+    />
   );
 }
 

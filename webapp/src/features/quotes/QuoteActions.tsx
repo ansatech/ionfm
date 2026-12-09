@@ -57,7 +57,7 @@ export function QuoteActions({ job, dirty, onCosts }: { job: JobDetail; dirty: b
       )}
       {dialog === 'preview' && <QuotePreviewModal job={job} onClose={() => setDialog(null)} />}
       {dialog === 'send' && <SendQuoteModal job={job} onClose={() => setDialog(null)} />}
-      {dialog === 'chase' && <ChaseQuoteModal quote={job} onClose={() => setDialog(null)} />}
+      {dialog === 'chase' && <ChaseQuoteModal jobNumber={job.jobNumber} onClose={() => setDialog(null)} />}
       {dialog === 'accept' && <AcceptQuoteModal quote={pillDataOf(job)} onClose={() => setDialog(null)} />}
     </>
   );

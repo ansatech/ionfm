@@ -1,19 +1,20 @@
+import { dueFrom, invoiceDoc, sentLines, type DocJob } from '../jobs/job/invoice/invoiceMath';
 import type { InvoiceRow } from './invoicesApi';
 
 export type InvoiceView = 'draft' | 'sent' | 'overdue' | 'paid' | 'credited' | 'void';
+type ListView = Exclude<InvoiceView, 'void'>;
 
 /** List statuses in order, with the prototype's IVST colours (dot, background, ink). */
-export const INVOICE_VIEWS: { key: InvoiceView; label: string; c: [string, string, string] }[] = [
+export const INVOICE_VIEWS: { key: ListView; label: string; c: [string, string, string] }[] = [
   { key: 'draft', label: 'Draft', c: ['#9AA19A', '#EFF0EE', '#4C514B'] },
   { key: 'sent', label: 'Sent', c: ['#3D7CC0', '#E3EEF8', '#24527F'] },
   { key: 'overdue', label: 'Overdue', c: ['#D64545', '#FCEBEA', '#A92F2F'] },
   { key: 'paid', label: 'Paid', c: ['#2E9A5B', '#E3F4EA', '#1C6B3D'] },
   { key: 'credited', label: 'Credited', c: ['#7A62C2', '#F0EBFA', '#5A4596'] },
-  { key: 'void', label: 'Void', c: ['#C3C7BF', '#F3F4F1', '#74786F'] },
 ];
 
 export const INVOICE_VIEW = Object.fromEntries(INVOICE_VIEWS.map((s) => [s.key, s])) as Record<
-  InvoiceView,
+  ListView,
   (typeof INVOICE_VIEWS)[number]
 >;
 
@@ -23,11 +24,14 @@ const DAY = 864e5;
 export const daysTo = (iso: string, now: number) =>
   Math.round((new Date(iso).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / DAY);
 
-/** Waiting on payment: sent, part paid or overdue. */
-export const isUnpaid = (inv: Pick<InvoiceRow, 'status'>) => ['SENT', 'PARTIAL', 'OVERDUE'].includes(inv.status);
+/** The due date: saved when sent, else from the sent date and terms. */
+export const dueOf = (inv: Pick<InvoiceRow, 'status' | 'dueDate' | 'sentAt' | 'paymentTerms'>) =>
+  inv.status === 'DRAFT'
+    ? null
+    : (inv.dueDate ?? (inv.sentAt ? dueFrom(new Date(inv.sentAt), inv.paymentTerms).toISOString() : null));
 
 /** How the list shows an invoice: an unpaid one past its due date is overdue. */
-export function viewOf(inv: Pick<InvoiceRow, 'status' | 'dueDate'>, now: number): InvoiceView {
+export function viewOf(inv: Pick<InvoiceRow, 'status' | 'dueDate' | 'sentAt' | 'paymentTerms'>, now: number): InvoiceView {
   switch (inv.status) {
     case 'DRAFT':
       return 'draft';
@@ -37,34 +41,36 @@ export function viewOf(inv: Pick<InvoiceRow, 'status' | 'dueDate'>, now: number)
       return 'credited';
     case 'VOID':
       return 'void';
-    default:
-      return inv.status === 'OVERDUE' || (inv.dueDate && daysTo(inv.dueDate, now) < 0) ? 'overdue' : 'sent';
+    default: {
+      const due = dueOf(inv);
+      return inv.status === 'OVERDUE' || (due && daysTo(due, now) < 0) ? 'overdue' : 'sent';
+    }
   }
 }
 
-/** What is still owed after payments and credit notes. */
-export function balanceOf(inv: Pick<InvoiceRow, 'status' | 'total' | 'paidAmount' | 'creditNotes'>) {
-  if (inv.status === 'PAID' || inv.status === 'VOID' || inv.status === 'CREDITED') return 0;
-  const credited = inv.creditNotes.reduce((s, c) => s + c.amount, 0);
-  return Math.max(0, Number((inv.total - (inv.paidAmount || 0) - credited).toFixed(2)));
+/**
+ * What is left to pay once something has been paid or credited, else null (the prototype's
+ * ivBal): the list only says "left to pay" then.
+ */
+export function ivBal(inv: Pick<InvoiceRow, 'status' | 'total' | 'payments' | 'creditNotes'>) {
+  const p = inv.payments.reduce((a, x) => a + x.amount, 0);
+  const c = inv.creditNotes.reduce((a, x) => a + x.amount, 0);
+  if ((!p && !c) || inv.status === 'PAID') return null;
+  return Math.max(0, Number((inv.total - p - c).toFixed(2)));
 }
-
-/** "Church Alley, L1 3DD", or the client when the invoice has no job. */
-export const placeOfInvoice = (inv: Pick<InvoiceRow, 'job' | 'client'>) =>
-  inv.job ? [inv.job.site.name, inv.job.site.postcode].filter(Boolean).join(', ') : inv.client.name;
+/** What the client owes on it. */
+export const owedOn = (inv: Parameters<typeof ivBal>[0]) => ivBal(inv) ?? inv.total;
 
 export const orderRefOf = (inv: Pick<InvoiceRow, 'job'>) =>
   inv.job?.orderRef && inv.job.orderRef !== 'None' ? inv.job.orderRef : '';
 
-export function reminderText(o: {
-  invoiceNumber: string;
-  place: string;
-  total: string;
-  due: string;
-  overdue: boolean;
-}) {
-  return {
-    subject: `Reminder: invoice ${o.invoiceNumber}, ${o.place}`,
-    body: `Hi,\n\nOur invoice ${o.invoiceNumber} for ${o.total} ${o.overdue ? 'was due' : 'is due'} on ${o.due} and is showing as unpaid.\n\nA copy is attached. Could you let me know when we can expect payment?\n\nThanks,\n\nION Group`,
-  };
-}
+/** The invoice and credit note documents' view of the row's job. */
+export const docJobOfRow = (x: InvoiceRow & { job: NonNullable<InvoiceRow['job']> }): DocJob => ({
+  jobNumber: x.job.jobNumber,
+  orderRef: x.job.orderRef,
+  site: { name: x.job.site.name, address: x.job.site.address, postcode: x.job.site.postcode },
+  client: { name: x.client.name, invoiceEmail: x.client.invoiceEmail },
+});
+
+export const rowDoc = (x: InvoiceRow & { job: NonNullable<InvoiceRow['job']> }) =>
+  invoiceDoc(docJobOfRow(x), x, sentLines(x), x.status === 'DRAFT' ? { terms: x.paymentTerms, now: new Date() } : undefined);

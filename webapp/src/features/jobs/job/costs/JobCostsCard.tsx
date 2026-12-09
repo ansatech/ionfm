@@ -282,16 +282,14 @@ export function JobCostsCard({
   lines,
   poNumbers = {},
   onInvoice,
-  invoiceNumber,
   quote = false,
 }: {
   jobId: number;
   lines: CostLine[];
   /** PO numbers by id, to label lines that came from a purchase order. */
   poNumbers?: Record<number, string>;
-  /** Opens the Invoice tab; `invoiceNumber` is the job's current invoice, if any. */
+  /** Opens the Invoice tab. */
   onInvoice?: () => void;
-  invoiceNumber?: string;
   /** On a quote the costs are the quote's pricing. */
   quote?: boolean;
 }) {
@@ -355,9 +353,9 @@ export function JobCostsCard({
         </div>
         {onInvoice && (
           <div className="njbtns">
-            <button type="button" className={invoiceNumber ? 'btn' : 'btn go'} onClick={onInvoice}>
+            <button type="button" className="btn go" onClick={onInvoice}>
               <Icon name="inv" />
-              {invoiceNumber ? `Invoice ${invoiceNumber}` : 'Create invoice'}
+              Create invoice
             </button>
           </div>
         )}

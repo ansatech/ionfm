@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type KeyboardEvent } from 'react';
 import { Dropdown } from '../../../components/ui/Dropdown';
 import { Icon, type IconName } from '../../../components/ui/Icon';
 import { useToast } from '../../../components/ui/toastContext';
 import { dmy, hm } from '../jobList';
+import { ShowMail } from '../../mail/ShowMail';
+import { useMockActs } from '../../../mock/invoiceMock';
 import { useAddJobNote, type JobActivity } from './jobApi';
 
 /**
@@ -20,6 +22,7 @@ const KIND: Record<string, { cls: string; icon: IconName; group: Group }> = {
   doc: { cls: 'doc', icon: 'doc', group: 'changes' },
   po: { cls: 'po', icon: 'po', group: 'changes' },
   invoice: { cls: 'inv', icon: 'inv', group: 'changes' },
+  mail: { cls: 'mail', icon: 'mail', group: 'changes' },
   material: { cls: 'inv', icon: 'stock', group: 'changes' },
   item: { cls: 'inv', icon: 'stock', group: 'changes' },
 };
@@ -35,12 +38,16 @@ const chevron = (d: string) => (
   </svg>
 );
 
-export function JobActivityPanel({ jobId, activities }: { jobId: number; activities: JobActivity[] }) {
+export function JobActivityPanel({ jobId, activities: saved }: { jobId: number; activities: JobActivity[] }) {
+  // Invoice activity and emails run on the in-browser mock for now (src/mock/invoiceMock.ts).
+  const mockActs = useMockActs();
+  const activities = useMemo(() => [...saved, ...mockActs.filter((a) => a.jobId === jobId).map((a) => ({ ...a, id: -a.id }))], [saved, mockActs, jobId]);
   const toast = useToast();
   const addNote = useAddJobNote();
   const [text, setText] = useState('');
   const [filter, setFilter] = useState<'all' | Group>('all');
   const [oldestFirst, setOldestFirst] = useState(false);
+  const [mail, setMail] = useState<JobActivity | null>(null);
   const [page, setPage] = useState(0);
 
   const sorted = useMemo(() => {
@@ -123,7 +130,20 @@ export function JobActivityPanel({ jobId, activities }: { jobId: number; activit
           shown.map((a) => {
             const k = kindOf(a.kind);
             return (
-              <li key={a.id} className={k.cls}>
+              <li
+                key={a.id}
+                className={a.mailJson ? `${k.cls} amail` : k.cls}
+                {...(a.mailJson
+                  ? {
+                      title: 'View the email',
+                      tabIndex: 0,
+                      onClick: () => setMail(a),
+                      onKeyDown: (e: KeyboardEvent) => {
+                        if (e.key === 'Enter') setMail(a);
+                      },
+                    }
+                  : {})}
+              >
                 <span className="tli">
                   <Icon name={k.icon} />
                 </span>
@@ -174,6 +194,9 @@ export function JobActivityPanel({ jobId, activities }: { jobId: number; activit
             {chevron('m9 6 6 6-6 6')}
           </button>
         </div>
+      )}
+      {mail?.mailJson && (
+        <ShowMail mail={mail.mailJson} who={mail.actorName} at={mail.createdAt} onClose={() => setMail(null)} />
       )}
     </section>
   );

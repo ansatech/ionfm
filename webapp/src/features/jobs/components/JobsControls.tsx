@@ -66,7 +66,14 @@ export function StatusTabs({ filters, counts, subCounts, onTab }: StatusTabsProp
     const on = !filters.attn && filters.tab === key;
     const tinted = c && n;
     return (
-      <button key={key} type="button" role="tab" aria-selected={on} className={on ? 'tab on' : 'tab'} onClick={() => onTab(key)}>
+      <button
+        key={key}
+        type="button"
+        role="tab"
+        aria-selected={on}
+        className={on ? 'tab on' : 'tab'}
+        onClick={() => onTab(key)}
+      >
         {c && <span className="sd" style={{ background: c }} />}
         {label}
         <span
@@ -150,8 +157,7 @@ type FiltersBarProps = {
 };
 
 export function FiltersBar({ filters: f, update, clients, engineers, tickedCount, onExport }: FiltersBarProps) {
-  const anyFilter =
-    f.type !== 'ALL' || f.clients.length || f.engineers.length || f.q || f.attn || f.sources.length;
+  const anyFilter = f.type !== 'ALL' || f.clients.length || f.engineers.length || f.q || f.attn || f.sources.length;
 
   const clientOptions: DropdownOption[] = [
     { value: '', label: 'All clients' },
@@ -171,9 +177,10 @@ export function FiltersBar({ filters: f, update, clients, engineers, tickedCount
 
   const types: [ListType, string][] = [
     ['ALL', 'All types'],
-    ...(Object.entries(JOB_TYPES) as [ListType, { filterLabel: string }][]).map(
-      ([k, t]): [ListType, string] => [k, t.filterLabel],
-    ),
+    ...(Object.entries(JOB_TYPES) as [ListType, { filterLabel: string }][]).map(([k, t]): [ListType, string] => [
+      k,
+      t.filterLabel,
+    ]),
   ];
 
   return (
@@ -224,11 +231,7 @@ export function FiltersBar({ filters: f, update, clients, engineers, tickedCount
         />
         <label className="fsearch">
           <Icon name="search" />
-          <input
-            value={f.q}
-            onChange={(e) => update({ q: e.target.value })}
-            aria-label="Search jobs"
-          />
+          <input value={f.q} onChange={(e) => update({ q: e.target.value })} aria-label="Search jobs" />
         </label>
         <button
           type="button"
@@ -261,7 +264,9 @@ export function BulkBar({ count, busy, onStatus, onClear }: BulkBarProps) {
     <div className="bulk">
       <span className="grow">
         {count} selected{' '}
-        <span style={{ fontWeight: 500, opacity: 0.75 }}>Ctrl-click to add or remove, Shift-click to select a range</span>
+        <span style={{ fontWeight: 500, opacity: 0.75 }}>
+          Ctrl-click to add or remove, Shift-click to select a range
+        </span>
       </span>
       <button ref={ref} type="button" className="btn sm" disabled={busy} onClick={() => setOpen((o) => !o)}>
         <Icon name="swap" />

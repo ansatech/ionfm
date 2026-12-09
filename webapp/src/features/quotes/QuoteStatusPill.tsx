@@ -114,7 +114,7 @@ export function QuoteStatusPill({ quote }: { quote: QuotePillData }) {
         />
       )}
       {dialog === 'accept' && <AcceptQuoteModal quote={quote} onClose={() => setDialog(null)} />}
-      {dialog === 'chase' && <ChaseQuoteModal quote={quote} onClose={() => setDialog(null)} />}
+      {dialog === 'chase' && <ChaseQuoteModal jobNumber={jobNumber} onClose={() => setDialog(null)} />}
     </>
   );
 }

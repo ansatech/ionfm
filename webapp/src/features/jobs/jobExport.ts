@@ -3,7 +3,18 @@ import { JOB_TYPES, priorityLabel, STATUS_BY_KEY } from './jobMeta';
 import { dmy, gbp, hm, jobEngineers, realOrderRef } from './jobList';
 import type { JobListItem } from './types';
 
-const HEAD = ['Type', 'Job', 'Client and site', 'Order no.', 'Value', 'Status', 'Priority', 'Due', 'Scheduled', 'Engineer(s)'];
+const HEAD = [
+  'Type',
+  'Job',
+  'Client and site',
+  'Order no.',
+  'Value',
+  'Status',
+  'Priority',
+  'Due',
+  'Scheduled',
+  'Engineer(s)',
+];
 
 function row(j: JobListItem): string[] {
   const site = [j.site.name, j.site.postcode].filter(Boolean).join(', ');

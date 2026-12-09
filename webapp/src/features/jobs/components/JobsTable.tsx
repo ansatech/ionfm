@@ -8,7 +8,6 @@ import { JobFlags } from './JobFlags';
 import { PriorityCell } from './PriorityCell';
 import { StatusPill } from './StatusPill';
 
-
 export type RowClick = { id: number; ctrl: boolean; shift: boolean };
 
 type JobsTableProps = {

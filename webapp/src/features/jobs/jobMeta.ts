@@ -14,11 +14,32 @@ export type StatusMeta = {
 
 export const STATUSES: StatusMeta[] = [
   { key: 'NEW', label: 'New', c: '#9AA19A', bg: '#EFF0EE', ink: '#4C514B' },
-  { key: 'ALLOCATED', label: 'Allocated', c: '#8EC044', bg: '#EEF6E2', ink: '#3F6614', subs: ['Awaiting contractor ETA'] },
+  {
+    key: 'ALLOCATED',
+    label: 'Allocated',
+    c: '#8EC044',
+    bg: '#EEF6E2',
+    ink: '#3F6614',
+    subs: ['Awaiting contractor ETA'],
+  },
   { key: 'PROGRESS', label: 'In progress', c: '#3D7CC0', bg: '#E3EEF8', ink: '#24527F' },
-  { key: 'PARTS', label: 'Return required', c: '#E39B2D', bg: '#FFF2DD', ink: '#8A5208', subs: ['No access', 'Parts required', 'Quote required', 'Follow-up required'] },
+  {
+    key: 'PARTS',
+    label: 'Return required',
+    c: '#E39B2D',
+    bg: '#FFF2DD',
+    ink: '#8A5208',
+    subs: ['No access', 'Parts required', 'Quote required', 'Follow-up required'],
+  },
   { key: 'COMPLETED', label: 'Complete', c: '#2E9A5B', bg: '#E3F4EA', ink: '#1C6B3D' },
-  { key: 'REQINV', label: 'Requires invoice', c: '#7A62C2', bg: '#F0EBFA', ink: '#5A4596', subs: ['Awaiting authorisation', 'Awaiting purchase order'] },
+  {
+    key: 'REQINV',
+    label: 'Requires invoice',
+    c: '#7A62C2',
+    bg: '#F0EBFA',
+    ink: '#5A4596',
+    subs: ['Awaiting authorisation', 'Awaiting purchase order'],
+  },
   { key: 'INVOICED', label: 'Invoiced', c: '#545454', bg: '#ECEEEB', ink: '#2F3133' },
   { key: 'ARCHIVED', label: 'Archived', c: '#C3C7BF', bg: '#F3F4F1', ink: '#74786F' },
 ];
@@ -39,7 +60,10 @@ export const SUB_STATUS: Record<string, { a: string; c: string; bg: string; ink:
 export const OPEN_STATUSES: JobStatus[] = ['NEW', 'ALLOCATED', 'PROGRESS', 'PARTS'];
 
 /** Type labels; `cls` is the prototype's lower-case key used by `.ttag` styles. */
-export const JOB_TYPES: Record<Exclude<JobType, 'QUOTE'>, { label: string; filterLabel: string; icon: IconName; cls: string }> = {
+export const JOB_TYPES: Record<
+  Exclude<JobType, 'QUOTE'>,
+  { label: string; filterLabel: string; icon: IconName; cls: string }
+> = {
   CALL: { label: 'Call-out', filterLabel: 'Call-outs', icon: 'bolt', cls: 'call' },
   SERVICE: { label: 'PPM', filterLabel: 'PPM', icon: 'shield', cls: 'service' },
   PROJECT: { label: 'Project', filterLabel: 'Projects', icon: 'client', cls: 'project' },

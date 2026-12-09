@@ -44,7 +44,12 @@ export const isOverdue = (j: JobListItem, now: number) => {
   return isOpen(j) && !j.noTarget && t !== null && t < now;
 };
 
-export const ATTENTION: { key: AttnKey; label: (n: number) => string; sub: string; test: (j: JobListItem, now: number) => boolean }[] = [
+export const ATTENTION: {
+  key: AttnKey;
+  label: (n: number) => string;
+  sub: string;
+  test: (j: JobListItem, now: number) => boolean;
+}[] = [
   {
     key: 'overdue',
     label: (n) => (n === 1 ? 'Job overdue' : 'Jobs overdue'),
@@ -103,7 +108,13 @@ function matchesSearch(j: JobListItem, q: string): boolean {
 }
 
 const STATUS_ORDER = Object.fromEntries(STATUSES.map((s, i) => [s.key, i])) as Record<JobStatus, number>;
-const TYPE_LABEL_ORDER: Record<JobType, string> = { CALL: 'Call-out', SERVICE: 'PPM', PROJECT: 'Project', INSTALL: 'Installation', QUOTE: 'Quote' };
+const TYPE_LABEL_ORDER: Record<JobType, string> = {
+  CALL: 'Call-out',
+  SERVICE: 'PPM',
+  PROJECT: 'Project',
+  INSTALL: 'Installation',
+  QUOTE: 'Quote',
+};
 
 function sortValue(j: JobListItem, key: SortKey): number | string {
   switch (key) {
@@ -227,4 +238,5 @@ export function dmy(iso: string | null): string {
 
 export const hm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
-export const gbp = (v: number) => `£${v.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const gbp = (v: number) =>
+  `£${v.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

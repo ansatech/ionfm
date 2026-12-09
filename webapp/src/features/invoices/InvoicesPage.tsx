@@ -7,25 +7,40 @@ import { PopoverMenu, type MenuItem } from '../../components/ui/PopoverMenu';
 import { useToast } from '../../components/ui/toastContext';
 import { useNow } from '../../hooks/useNow';
 import { downloadCsv } from '../../lib/csv';
-import { useUpdateInvoice } from '../jobs/job/invoice/invoiceApi';
+import { downloadPdf } from '../../lib/textPdf';
+import { useChaseInvoices, useMarkUnpaid, useSendStatement, type CreditNote } from '../jobs/job/invoice/invoiceApi';
+import { CreditPreview } from '../jobs/job/invoice/InvoiceSent';
 import { WorkspaceTabs } from '../jobs/job/WorkspaceTabs';
 import { dmy, gbp } from '../jobs/jobList';
-import { InvoiceReminderModal } from './InvoiceReminderModal';
-import { INVOICE_VIEW, INVOICE_VIEWS, balanceOf, daysTo, orderRefOf, viewOf, type InvoiceView } from './invoiceMeta';
+import { invoicePdf } from './invoiceDocs';
+import { reminderMail, statementMail, statementRows, type BuildMail, type JobRow } from './invoiceMail';
+import { BulkChaseModal, ClientMail } from './InvoiceMails';
+import {
+  INVOICE_VIEW,
+  INVOICE_VIEWS,
+  daysTo,
+  docJobOfRow,
+  dueOf,
+  ivBal,
+  owedOn,
+  rowDoc,
+  viewOf,
+  type InvoiceView,
+} from './invoiceMeta';
 import { useInvoices, type InvoiceRow } from './invoicesApi';
 
-type Tab = 'all' | InvoiceView;
+type ListView = Exclude<InvoiceView, 'void'>;
+type Tab = 'all' | ListView;
 type SortKey = 'no' | 'job' | 'client' | 'tot' | 'status' | 'sent' | 'due';
 const SORTS: SortKey[] = ['no', 'job', 'client', 'tot', 'status', 'sent', 'due'];
 const TABS: Tab[] = ['all', ...INVOICE_VIEWS.map((s) => s.key)];
 const RANK = Object.fromEntries(INVOICE_VIEWS.map((s, i) => [s.key, i]));
+/** What a menu item on the list opens on the job's Invoice tab (the prototype's ivvGo). */
+export type InvoiceGo = 'pay' | 'cn' | 'resend';
 
-/** "6 Dec": short enough for the Invoice column. */
-const dayMonth = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
-const clientAndSite = (x: InvoiceRow) => (x.client.name + (x.job?.site.name ?? '')).toLowerCase();
 
-function Chip({ view }: { view: InvoiceView }) {
+function Chip({ view }: { view: ListView }) {
   const m = INVOICE_VIEW[view];
   return (
     <span className="och" style={{ background: m.c[1], color: m.c[2] }}>
@@ -35,14 +50,23 @@ function Chip({ view }: { view: InvoiceView }) {
   );
 }
 
-/** The Invoices list (the prototype's renderInvoices, client invoices only). */
+type Mail = { clientId: number; build: BuildMail };
+
+/** The Invoices list (the prototype's renderInvoices with ivDecor: tick rows to chase or download). */
 export function InvoicesPage() {
   const navigate = useNavigate();
+  const toast = useToast();
   const now = useNow(60_000).getTime();
   const [params, setParams] = useSearchParams();
   const q = useInvoices();
-  const all = q.data?.items ?? [];
-  const [reminder, setReminder] = useState<InvoiceRow | null>(null);
+  const chase = useChaseInvoices();
+  const statement = useSendStatement();
+  const unpaid = useMarkUnpaid();
+  const all = (q.data?.items ?? []).filter((x): x is JobRow => !!x.job && x.status !== 'VOID');
+  const [mail, setMail] = useState<Mail | null>(null);
+  const [credit, setCredit] = useState<{ x: JobRow; c: CreditNote } | null>(null);
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const [bulk, setBulk] = useState(false);
 
   const tab = (TABS.includes(params.get('tab') as Tab) ? params.get('tab') : 'all') as Tab;
   const client = params.get('client') ?? '';
@@ -59,15 +83,18 @@ export function InvoicesPage() {
     setParams(next, { replace: true });
   };
 
-  const view = (x: InvoiceRow) => viewOf(x, now);
-  const SORT_KEY: Record<SortKey, (x: InvoiceRow) => string | number> = {
+  const view = (x: InvoiceRow) => viewOf(x, now) as ListView;
+  const SORT_KEY: Record<SortKey, (x: JobRow) => string | number> = {
     no: (x) => x.invoiceNumber,
-    job: (x) => x.job?.jobNumber ?? 0,
-    client: clientAndSite,
+    job: (x) => x.job.jobNumber,
+    client: (x) => x.client.name + x.job.site.name,
     tot: (x) => x.total,
     status: (x) => RANK[view(x)],
     sent: (x) => (x.sentAt && x.status !== 'DRAFT' ? Date.parse(x.sentAt) : 9e15),
-    due: (x) => (x.dueDate && x.status !== 'DRAFT' ? Date.parse(x.dueDate) : 9e15),
+    due: (x) => {
+      const d = dueOf(x);
+      return d ? Date.parse(d) : 9e15;
+    },
   };
 
   const needle = query.trim().toLowerCase();
@@ -75,61 +102,89 @@ export function InvoicesPage() {
     (x) =>
       (!client || String(x.client.id) === client) &&
       (!needle ||
-        `${x.invoiceNumber} ${x.job?.jobNumber ?? ''} ${x.job?.name ?? ''} ${x.client.name} ${x.job?.site.name ?? ''} ${x.job?.site.postcode ?? ''} ${x.job?.orderRef ?? ''}`
+        `${x.invoiceNumber} ${x.job.jobNumber} ${x.job.name} ${x.client.name} ${x.job.site.name} ${x.job.orderRef ?? ''}`
           .toLowerCase()
           .includes(needle)),
   );
   const list = base
-    .filter((x) => (tab === 'all' ? view(x) !== 'void' : view(x) === tab))
+    .filter((x) => tab === 'all' || view(x) === tab)
     .sort((a, b) => {
       const x = SORT_KEY[sort](a);
       const y = SORT_KEY[sort](b);
       return (x > y ? 1 : x < y ? -1 : 0) * dir;
     });
 
-  const ofView = (k: InvoiceView) => all.filter((x) => view(x) === k);
-  const owed = (rows: InvoiceRow[]) => rows.reduce((s, x) => s + balanceOf(x), 0);
+  // Ticks only count for rows on show (the prototype drops the others).
+  const picked = list.filter((x) => sel.has(x.id));
+  const chaseable = picked.filter((x) => ['sent', 'overdue'].includes(view(x)));
+  const tick = (id: number, on: boolean) => {
+    const next = new Set(sel);
+    if (on) next.add(id);
+    else next.delete(id);
+    setSel(next);
+  };
+
+  const ofView = (k: ListView) => all.filter((x) => view(x) === k);
+  const sum = (k: ListView) => ofView(k).reduce((a, x) => a + owedOn(x), 0);
   const overdue = ofView('overdue');
-  const outstanding = owed([...ofView('sent'), ...overdue]);
+  const outstanding = sum('sent') + sum('overdue');
   const toInvoice = q.data?.summary.jobsToInvoice ?? 0;
   const anyFilter = client || query;
   const clients = [...new Map(all.map((x) => [x.client.id, x.client.name])).entries()].sort((a, b) =>
     a[1].localeCompare(b[1]),
   );
+  const clientRow = all.find((x) => String(x.client.id) === client)?.client;
 
+  const sendChase = (ids: number[], email: Parameters<typeof chase.mutateAsync>[0]['email']) =>
+    chase.mutateAsync({ invoiceIds: ids, email }).then(() => toast(`Email sent to ${email.to.join(', ')}`));
+  const openChase = (x: JobRow) => setMail({ clientId: x.client.id, build: reminderMail(x, sendChase) });
+  const openStatement = (c: InvoiceRow['client']) => {
+    const L = statementRows(all, c.id, now);
+    if (!L.length) return toast(`${c.name} owes nothing, so there is no statement to send`, { warn: true });
+    setMail({
+      clientId: c.id,
+      build: statementMail(c, L, (email) =>
+        statement.mutateAsync({ clientId: c.id, email }).then(() => toast(`Email sent to ${email.to.join(', ')}`)),
+      ),
+    });
+  };
+  const download = (x: JobRow) => downloadPdf(`Invoice ${x.invoiceNumber}.pdf`, invoicePdf(rowDoc(x)));
+  const downloadPicked = async () => {
+    const R = picked;
+    toast(`Preparing ${R.length} invoice${R.length === 1 ? '' : 's'}`);
+    for (const x of R) {
+      download(x);
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    toast(`${R.length} invoice${R.length === 1 ? '' : 's'} downloaded`);
+  };
+  const markUnpaid = (x: JobRow) =>
+    unpaid.mutate(x.id, {
+      onSuccess: () => toast('Marked as unpaid'),
+      onError: (e) => toast(`Couldn't mark it unpaid: ${e.message}`, { warn: true }),
+    });
+
+  // Every invoice, whatever the filters (the prototype's Export).
   const exportCsv = () =>
     downloadCsv(
       'Invoices.csv',
-      [
-        'Invoice',
-        'Job',
-        'Order no.',
-        'Client',
-        'Site',
-        'Net',
-        'VAT',
-        'Total',
-        'Left to pay',
-        'Status',
-        'Sent',
-        'Due',
-        'Paid',
-      ],
-      list.map((x) => [
-        x.invoiceNumber,
-        x.job?.jobNumber ?? '',
-        orderRefOf(x),
-        x.client.name,
-        x.job?.site.name ?? '',
-        x.subtotal.toFixed(2),
-        x.vatAmount.toFixed(2),
-        x.total.toFixed(2),
-        balanceOf(x).toFixed(2),
-        INVOICE_VIEW[view(x)].label,
-        x.sentAt && x.status !== 'DRAFT' ? dmy(x.sentAt) : '',
-        x.dueDate && x.status !== 'DRAFT' ? dmy(x.dueDate) : '',
-        x.paidAt ? dmy(x.paidAt) : '',
-      ]),
+      ['Invoice', 'Job', 'Order no.', 'Client', 'Site', 'Net', 'Total', 'Status', 'Sent', 'Due', 'Paid'],
+      all.map((x) => {
+        const due = dueOf(x);
+        return [
+          x.status === 'DRAFT' ? '' : x.invoiceNumber,
+          x.job.jobNumber,
+          x.job.orderRef ?? '',
+          x.client.name,
+          x.job.site.name,
+          x.subtotal.toFixed(2),
+          x.total.toFixed(2),
+          INVOICE_VIEW[view(x)].label,
+          x.sentAt && x.status !== 'DRAFT' ? dmy(x.sentAt) : '',
+          due ? dmy(due) : '',
+          x.paidAt ? dmy(x.paidAt) : '',
+        ];
+      }),
     );
 
   const tile = (k: 'overdue' | 'draft', title: string, sub: string) => {
@@ -185,14 +240,21 @@ export function InvoicesPage() {
     );
   };
 
-  const openInvoice = (x: InvoiceRow, tab: 'invoice' | 'costs' = 'invoice') => {
-    if (x.job) navigate(`/jobs/${x.job.jobNumber}`, { state: { tab } });
-  };
-  const rowClick = (e: MouseEvent, x: InvoiceRow) => {
+  const openInvoice = (x: JobRow, tab: 'invoice' | 'costs' = 'invoice', go?: InvoiceGo) =>
+    navigate(`/jobs/${x.job.jobNumber}`, { state: { tab, go } });
+  const rowClick = (e: MouseEvent, x: JobRow) => {
     // Menus and dialogs opened from a row render elsewhere in the page; their clicks still bubble here.
     if (!e.currentTarget.contains(e.target as Node)) return;
     if ((e.target as HTMLElement).closest('[data-stop]')) return;
     openInvoice(x);
+  };
+  const actions: RowActions = {
+    open: openInvoice,
+    chase: openChase,
+    statement: (x) => openStatement(x.client),
+    download,
+    credit: (x, c) => setCredit({ x, c }),
+    unpaid: markUnpaid,
   };
 
   return (
@@ -201,11 +263,7 @@ export function InvoicesPage() {
       <Topbar title="Invoices" />
       <section className="attn" aria-label="Invoices to chase">
         <div className="alerts">
-          {tile(
-            'overdue',
-            'Overdue',
-            overdue.length ? `${gbp(owed(overdue))} past its due date` : 'Nothing past its due date',
-          )}
+          {tile('overdue', 'Overdue', overdue.length ? `${gbp(sum('overdue'))} past its due date` : 'Nothing past its due date')}
           {tile('draft', 'Drafts', 'Started, not sent yet')}
           <button
             type="button"
@@ -227,10 +285,22 @@ export function InvoicesPage() {
       </section>
       <section className="card">
         <div className="tabs" role="tablist">
-          {tabButton('all', 'All', base.filter((x) => view(x) !== 'void').length)}
+          {tabButton('all', 'All', base.length)}
           {INVOICE_VIEWS.map((s) => tabButton(s.key, s.label, base.filter((x) => view(x) === s.key).length, s.c[0]))}
         </div>
         <div className="filters">
+          <div className="seg" role="group" aria-label="Which invoices">
+            <button type="button" className="on">
+              Client invoices<span className="segc num">{all.length}</span>
+            </button>
+            <button
+              type="button"
+              disabled
+              title="Invoices from suppliers, checked against purchase orders. Comes with the purchase orders page"
+            >
+              Supplier invoices
+            </button>
+          </div>
           {anyFilter ? (
             <button type="button" className="clearf" onClick={() => set({ client: null, q: null })}>
               Clear filters
@@ -251,7 +321,13 @@ export function InvoicesPage() {
               <Icon name="search" />
               <input value={query} onChange={(e) => set({ q: e.target.value })} aria-label="Search invoices" />
             </label>
-            <button type="button" className="btn sm" onClick={exportCsv} disabled={!list.length}>
+            {clientRow && (
+              <button type="button" className="btn sm" onClick={() => openStatement(clientRow)}>
+                <Icon name="mail" />
+                Send statement
+              </button>
+            )}
+            <button type="button" className="btn sm" onClick={exportCsv}>
               <Icon name="down" />
               Export
             </button>
@@ -264,13 +340,40 @@ export function InvoicesPage() {
         ) : q.isError ? (
           <div className="empty">
             <b>Couldn&rsquo;t load the invoices</b>
-            <p>{q.error.message}</p>
+            <p>{q.error?.message}</p>
           </div>
         ) : list.length ? (
           <>
+            {picked.length > 0 && (
+              <div className="bulk ivbulk">
+                <span className="grow">
+                  {picked.length} selected
+                  {chaseable.length < picked.length && (
+                    <>
+                      {' '}
+                      <span style={{ fontWeight: 500, opacity: 0.75 }}>
+                        {chaseable.length} can be chased. Drafts, paid and credited are left out
+                      </span>
+                    </>
+                  )}
+                </span>
+                <button type="button" className="btn sm" disabled={!chaseable.length} onClick={() => setBulk(true)}>
+                  <Icon name="mail" />
+                  Chase{chaseable.length ? ` (${chaseable.length})` : ''}
+                </button>
+                <button type="button" className="btn sm" onClick={downloadPicked}>
+                  <Icon name="down" />
+                  Download ({picked.length})
+                </button>
+                <button type="button" className="btn sm" onClick={() => setSel(new Set())}>
+                  Clear
+                </button>
+              </div>
+            )}
             <div className="tw">
               <table className="jobs lpt">
                 <colgroup>
+                  <col style={{ width: 40 }} />
                   <col style={{ width: '9%' }} />
                   <col style={{ width: '18%' }} />
                   <col style={{ width: '7%' }} />
@@ -283,6 +386,15 @@ export function InvoicesPage() {
                 </colgroup>
                 <thead>
                   <tr>
+                    <th className="c-ck" data-stop>
+                      <input
+                        type="checkbox"
+                        id="ivCkAll"
+                        checked={list.every((x) => sel.has(x.id))}
+                        aria-label="Select all invoices"
+                        onChange={(e) => setSel(e.target.checked ? new Set(list.map((x) => x.id)) : new Set())}
+                      />
+                    </th>
                     {th('no', 'Invoice')}
                     {th('job', 'Job')}
                     <th>Order no.</th>
@@ -301,9 +413,10 @@ export function InvoicesPage() {
                       x={x}
                       view={view(x)}
                       now={now}
+                      selected={sel.has(x.id)}
+                      onTick={(on) => tick(x.id, on)}
                       onClick={(e) => rowClick(e, x)}
-                      onOpen={openInvoice}
-                      onRemind={setReminder}
+                      actions={actions}
                     />
                   ))}
                 </tbody>
@@ -322,112 +435,137 @@ export function InvoicesPage() {
         ) : (
           <div className="empty">
             <b>{all.length ? 'No invoices match these filters' : 'No invoices yet'}</b>
-            <p>
-              {all.length
-                ? 'Try another status, or clear the filters.'
-                : 'An invoice appears here once it has been started from a job.'}
-            </p>
-            {anyFilter ? (
-              <button type="button" className="btn sm" onClick={() => set({ client: null, q: null })}>
-                Clear filters
-              </button>
-            ) : null}
+            <p>An invoice appears here once it has been started from a job.</p>
           </div>
         )}
       </section>
-      {reminder && <InvoiceReminderModal inv={reminder} onClose={() => setReminder(null)} />}
+      {mail && <ClientMail clientId={mail.clientId} build={mail.build} onClose={() => setMail(null)} />}
+      {credit && (
+        <CreditPreview job={docJobOfRow(credit.x)} inv={credit.x} c={credit.c} onClose={() => setCredit(null)} />
+      )}
+      {bulk && (
+        <BulkChaseModal
+          rows={chaseable}
+          onClose={() => setBulk(false)}
+          onDone={() => {
+            setBulk(false);
+            setSel(new Set());
+          }}
+        />
+      )}
     </>
   );
 }
+
+type RowActions = {
+  open: (x: JobRow, tab?: 'invoice' | 'costs', go?: InvoiceGo) => void;
+  chase: (x: JobRow) => void;
+  statement: (x: JobRow) => void;
+  download: (x: JobRow) => void;
+  credit: (x: JobRow, c: CreditNote) => void;
+  unpaid: (x: JobRow) => void;
+};
 
 function InvoiceTableRow({
   x,
   view,
   now,
+  selected,
+  onTick,
   onClick,
-  onOpen,
-  onRemind,
+  actions,
 }: {
-  x: InvoiceRow;
-  view: InvoiceView;
+  x: JobRow;
+  view: ListView;
   now: number;
+  selected: boolean;
+  onTick: (on: boolean) => void;
   onClick: (e: MouseEvent) => void;
-  onOpen: (x: InvoiceRow, tab?: 'invoice' | 'costs') => void;
-  onRemind: (x: InvoiceRow) => void;
+  actions: RowActions;
 }) {
-  const draft = view === 'draft';
-  const unpaid = view === 'sent' || view === 'overdue';
-  const balance = balanceOf(x);
-  const partPaid = unpaid && balance < x.total - 0.005;
-  const due = x.dueDate && !draft ? daysTo(x.dueDate, now) : null;
+  const dr = view === 'draft';
+  const bal = ivBal(x);
+  const partPaid = bal !== null && bal > 0 && x.payments.length > 0;
+  const due = dueOf(x);
+  const dueIn = due ? daysTo(due, now) : 0;
   return (
     <tr
-      tabIndex={x.job ? 0 : undefined}
-      className={x.job ? undefined : 'lpn'}
+      tabIndex={0}
+      className={selected ? 'sel' : undefined}
       data-invoice={x.invoiceNumber}
       onClick={onClick}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(x);
+        if (e.key === 'Enter' && e.target === e.currentTarget) actions.open(x);
       }}
     >
+      <td className="c-ck" data-stop>
+        <input type="checkbox" checked={selected} aria-label="Select invoice" onChange={(e) => onTick(e.target.checked)} />
+      </td>
       <td className="c-no">
         <div className="jt">
           <b className="num">{x.invoiceNumber}</b>
         </div>
-        {x.chasedAt && unpaid && (
+        {x.chasedAt && (
           <div className="flags">
             <span className="flag amber">
               <Icon name="mail" />
-              Chased {dayMonth(x.chasedAt)}
+              Chased {dmy(x.chasedAt)}
             </span>
           </div>
         )}
       </td>
       <td>
-        {x.job ? (
-          <div className="jt">
-            <b className="num">{x.job.jobNumber}</b>
-            {x.job.name && (
-              <>
-                <span className="sep">·</span>
-                <span className="nm">{x.job.name}</span>
-              </>
-            )}
-          </div>
-        ) : (
-          <span className="muted">No job</span>
-        )}
+        <div className="jt">
+          <b className="num">{x.job.jobNumber}</b>
+          {x.job.name && (
+            <>
+              <span className="sep">·</span>
+              <span className="nm">{x.job.name}</span>
+            </>
+          )}
+        </div>
       </td>
-      <td className="ord">{orderRefOf(x)}</td>
+      <td className="ord">{x.job.orderRef && x.job.orderRef !== 'None' ? x.job.orderRef : ''}</td>
       <td className="cl">
         <b>{x.client.name}</b>
-        {x.job && <small>{x.job.site.name}</small>}
+        <small>{x.job.site.name}</small>
       </td>
       <td className="num">
         <b>{gbp(x.total)}</b>
-        {partPaid && <small className="lpr">{gbp(balance)} left to pay</small>}
+        {bal !== null && <small className="lpr">{gbp(bal)} left to pay</small>}
       </td>
       <td>
         <span className="ivstc">
           <Chip view={view} />
           {x.creditNotes.map((c) => (
-            <span key={c.id} className="ivcn num" title={c.reason ?? undefined}>
+            <button
+              key={c.id}
+              type="button"
+              className="ivcn num"
+              data-stop
+              title={`Open credit note ${c.creditNumber}`}
+              onClick={() => actions.credit(x, c)}
+            >
               {view === 'credited' ? null : <i />}
               {c.creditNumber} <b>−{gbp(c.amount)}</b>
-            </span>
+            </button>
           ))}
         </span>
-        {partPaid && <small className="lps">Part paid</small>}
+        {dr && x.job.subStatus ? (
+          <small className="lps">{x.job.subStatus}</small>
+        ) : partPaid ? (
+          <small className="lps">Part paid</small>
+        ) : null}
       </td>
-      <td className="sch">{x.sentAt && !draft ? <b>{dmy(x.sentAt)}</b> : <span className="muted">Not sent</span>}</td>
+      <td className="sch">{x.sentAt && !dr ? <b>{dmy(x.sentAt)}</b> : <span className="muted">Not sent</span>}</td>
       <td className="sch">
-        {x.dueDate && !draft ? (
+        {due && !dr ? (
           <>
-            <b>{dmy(x.dueDate)}</b>
-            {view === 'overdue' && due !== null ? (
-              <small className="lpr">{days(-due)} overdue</small>
-            ) : view === 'sent' && due !== null ? (
-              <small>{due === 0 ? 'today' : `in ${days(due)}`}</small>
+            <b>{dmy(due)}</b>
+            {view === 'overdue' ? (
+              <small className="lpr">{days(-dueIn)} overdue</small>
+            ) : view === 'sent' ? (
+              <small>in {days(dueIn)}</small>
             ) : x.paidAt ? (
               <small>
                 {view === 'credited' ? 'Credited' : 'Paid'} {dmy(x.paidAt)}
@@ -440,36 +578,25 @@ function InvoiceTableRow({
       </td>
       <td data-stop>
         <div className="ivact">
-          {unpaid ? (
-            <button type="button" className="btn sm" onClick={() => onRemind(x)}>
+          {view === 'sent' || view === 'overdue' ? (
+            <button type="button" className="btn sm" onClick={() => actions.chase(x)}>
               <Icon name="mail" />
               Chase
             </button>
-          ) : draft && x.job ? (
-            <button type="button" className="btn sm go" onClick={() => onOpen(x)}>
+          ) : dr ? (
+            <button type="button" className="btn sm go" onClick={() => actions.open(x)}>
               Finish
             </button>
           ) : null}
-          <RowMenu x={x} view={view} onOpen={onOpen} onRemind={onRemind} />
+          <RowMenu x={x} view={view} actions={actions} />
         </div>
       </td>
     </tr>
   );
 }
 
-function RowMenu({
-  x,
-  view,
-  onOpen,
-  onRemind,
-}: {
-  x: InvoiceRow;
-  view: InvoiceView;
-  onOpen: (x: InvoiceRow, tab?: 'invoice' | 'costs') => void;
-  onRemind: (x: InvoiceRow) => void;
-}) {
-  const toast = useToast();
-  const update = useUpdateInvoice();
+/** The prototype's data-ivm2 menu. */
+function RowMenu({ x, view, actions: a }: { x: JobRow; view: ListView; actions: RowActions }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const item = (key: string, content: string, onSelect: () => void): MenuItem => ({
@@ -480,29 +607,28 @@ function RowMenu({
       onSelect();
     },
   });
-  const markPaid = () =>
-    update.mutate(
-      { id: x.id, patch: { status: 'PAID' } },
-      {
-        onSuccess: () => toast(`${x.invoiceNumber} marked as paid`),
-        onError: (e) => toast(`Couldn't update ${x.invoiceNumber}: ${e.message}`, { warn: true }),
-      },
-    );
-
-  const items: MenuItem[] = [];
-  if (view === 'draft' && x.job) {
-    items.push(
-      item('finish', 'Finish and send', () => onOpen(x)),
-      item('costs', 'Open job costs', () => onOpen(x, 'costs')),
-    );
-  } else if (x.job) items.push(item('open', 'Open invoice', () => onOpen(x)));
-  if (view === 'sent' || view === 'overdue') {
-    items.push(
-      item('remind', 'Send payment reminder', () => onRemind(x)),
-      item('paid', 'Mark as paid', markPaid),
-    );
-  }
-  if (!items.length) return null;
+  const openInv = item('open', 'Open invoice', () => a.open(x));
+  const dl = item('dl', 'Download PDF', () => a.download(x));
+  const items: MenuItem[] =
+    view === 'draft'
+      ? [item('finish', 'Finish and send', () => a.open(x)), item('costs', 'Open job costs', () => a.open(x, 'costs'))]
+      : view === 'paid' || view === 'credited'
+        ? [
+            openInv,
+            dl,
+            ...x.creditNotes.map((c) => item(`cn${c.id}`, `View credit note ${c.creditNumber}`, () => a.credit(x, c))),
+            item('cn', 'Raise a credit note', () => a.open(x, 'invoice', 'cn')),
+            item('unpaid', 'Mark as unpaid', () => a.unpaid(x)),
+          ]
+        : [
+            openInv,
+            item('pay', 'Record a payment', () => a.open(x, 'invoice', 'pay')),
+            item('cn', 'Raise a credit note', () => a.open(x, 'invoice', 'cn')),
+            item('resend', 'Resend the invoice', () => a.open(x, 'invoice', 'resend')),
+            item('remind', 'Send payment reminder', () => a.chase(x)),
+            item('stmt', 'Send statement to client', () => a.statement(x)),
+            dl,
+          ];
 
   return (
     <>
@@ -512,7 +638,6 @@ function RowMenu({
         className="circ sm lpm"
         aria-label="Invoice options"
         aria-expanded={open}
-        disabled={update.isPending}
         onClick={() => setOpen((o) => !o)}
       >
         <Icon name="more" />

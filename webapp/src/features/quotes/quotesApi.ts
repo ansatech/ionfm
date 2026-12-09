@@ -3,6 +3,7 @@ import { api } from '../../api/client';
 import type { JobType } from '../../types/api';
 import { jobKeys } from '../jobs/jobsApi';
 import type { JobEngineer } from '../jobs/types';
+import type { EmailPayload } from '../mail/mailTypes';
 
 export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'declined' | 'archived';
 export type QuoteFor = Exclude<JobType, 'QUOTE'>;
@@ -79,8 +80,9 @@ export function useSetQuoteStatus() {
 export function useQuoteSent() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ jobNumber, to }: { jobNumber: number; to: string }) =>
-      api.post(`/jobs/${jobNumber}/quote/sent`, { to }),
+    // The email itself is mocked for now: the API records the quote as sent to these addresses.
+    mutationFn: ({ jobNumber, email }: { jobNumber: number; email: EmailPayload }) =>
+      api.post(`/jobs/${jobNumber}/quote/sent`, { to: email.to.join(', ') }),
     onSettled: () => qc.invalidateQueries({ queryKey: jobKeys.all }),
   });
 }
@@ -89,8 +91,8 @@ export function useQuoteSent() {
 export function useQuoteChase() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ jobNumber, to }: { jobNumber: number; to?: string }) =>
-      api.post(`/jobs/${jobNumber}/quote/chase`, { to }),
+    mutationFn: ({ jobNumber, email }: { jobNumber: number; email: EmailPayload }) =>
+      api.post(`/jobs/${jobNumber}/quote/chase`, { to: email.to.join(', ') }),
     onSettled: () => qc.invalidateQueries({ queryKey: jobKeys.all }),
   });
 }

@@ -1,3 +1,4 @@
+import type { MailCopy } from '../../mail/ShowMail';
 import type { QuoteFor, QuoteStatus } from '../../quotes/quotesApi';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../api/client';
@@ -28,6 +29,19 @@ export type JobActivity = {
   actorName: string;
   kind: string;
   message: string;
+  /** A copy of the email, for kind "mail". */
+  mailJson?: MailCopy | null;
+  createdAt: string;
+};
+
+/** A document kept on the job (JobAttachment): photos, uploads, the invoice and credit note PDFs. */
+export type JobAttachment = {
+  id: number;
+  kind: string;
+  filename: string;
+  mimeType: string;
+  dataUrl: string;
+  uploadedBy: string;
   createdAt: string;
 };
 
@@ -43,6 +57,7 @@ export type JobDetail = Omit<JobListItem, 'visits'> & {
   costLines: CostLine[];
   purchaseOrders: PurchaseOrder[];
   invoices: Invoice[];
+  attachments: JobAttachment[];
   /** Quotes only (type QUOTE). */
   quoteStatus: QuoteStatus | null;
   quoteFor: QuoteFor | null;
@@ -52,6 +67,7 @@ export type JobDetail = Omit<JobListItem, 'visits'> & {
   quoteRevision: number;
   /** The detail includes the whole client; these are the extra fields used. */
   client: { paymentTermsDays?: number; invoiceEmail?: string | null };
+  site: { address?: string | null };
 };
 
 /** Fields PATCH /api/jobs/:id accepts that the job page edits. */

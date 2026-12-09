@@ -150,12 +150,13 @@ export type RecordContact = {
   mainForJson: Record<string, boolean> | null;
 };
 
-const contactsKey = (type: RecordEntity, id: number) => ['records', type, id, 'contacts'] as const;
+export const contactsKey = (type: RecordEntity, id: number) => ['records', type, id, 'contacts'] as const;
 
 export function useContacts(type: RecordEntity, id: number) {
   return useQuery({
     queryKey: contactsKey(type, id),
     queryFn: ({ signal }) => api.get<RecordContact[]>(`/records/${type}/${id}/contacts`, undefined, signal),
+    enabled: id > 0,
   });
 }
 
