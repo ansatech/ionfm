@@ -774,7 +774,7 @@ export function ReportEditor({
       {mail && (
         <MailCompose
           title={mail.master ? 'Email master job card' : 'Email job report'}
-          to={fnMails(clientContacts, 'Job cards', []).join(', ')}
+          to={fnMails(clientContacts, 'Job cards', [job.client.invoiceEmail]).join(', ')}
           contacts={clientContacts}
           fn="Job cards"
           subject={`${ref ? ref + ' - ' : ''}${q ? 'Site visit report' : 'Job card'} for ${siteLine(site)}`}
