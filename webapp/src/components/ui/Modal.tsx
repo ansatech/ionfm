@@ -13,13 +13,29 @@ type ModalProps = {
   footer?: ReactNode;
   /** Extra class on `.mbox`, for wider variants. */
   className?: string;
+  /** The body's class: `mb` (a grid), or a prototype body such as `etab` (email) or `ahb`. */
+  bodyClass?: string;
+  /** A line under the title (the prototype's `.ahsub`). */
+  sub?: ReactNode;
+  /** Buttons in the header, before the close button. */
+  actions?: ReactNode;
 };
 
 /**
  * Centred dialog using the prototype's `.modal` / `.mbox` markup.
  * Body content goes in `.mb` (a two-column grid; use `className="full"` to span).
  */
-export function Modal({ open, title, onClose, children, footer, className }: ModalProps) {
+export function Modal({
+  open,
+  title,
+  onClose,
+  children,
+  footer,
+  className,
+  bodyClass = 'mb',
+  sub,
+  actions,
+}: ModalProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   useEscapeKey(open, onClose);
 
@@ -37,12 +53,20 @@ export function Modal({ open, title, onClose, children, footer, className }: Mod
       <div className={open ? 'modal show' : 'modal'} aria-hidden={!open}>
         <div ref={boxRef} className={className ? `mbox ${className}` : 'mbox'} role="dialog" aria-modal="true">
           <div className="mh">
-            <h2>{title}</h2>
-            <button type="button" className="circ" style={{ background: 'var(--soft)' }} onClick={onClose} aria-label="Close">
+            {sub ? (
+              <div className="grow">
+                <h2>{title}</h2>
+                <p className="ahsub">{sub}</p>
+              </div>
+            ) : (
+              <h2>{title}</h2>
+            )}
+            {actions}
+            <button type="button" className="circ sm" onClick={onClose} aria-label="Close">
               <Icon name="x" />
             </button>
           </div>
-          {open && <div className="mb">{children}</div>}
+          {open && <div className={bodyClass}>{children}</div>}
           {open && footer && <div className="mf">{footer}</div>}
         </div>
       </div>

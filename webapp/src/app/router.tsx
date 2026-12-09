@@ -11,6 +11,8 @@ import { ClientsPage } from '../features/clients/ClientsPage';
 import { ComingSoonPage } from '../features/placeholder/ComingSoonPage';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { TrackerPage } from '../features/tracker/TrackerPage';
+import { AssetPage } from '../features/assets/AssetPage';
+import { AssetsPage } from '../features/assets/AssetsPage';
 import { InvoicesPage } from '../features/invoices/InvoicesPage';
 import { QuotesPage } from '../features/quotes/QuotesPage';
 import { SchedulePage } from '../features/schedule/SchedulePage';
@@ -28,6 +30,7 @@ const PORTED: Partial<Record<PageKey, ReactNode>> = {
   quotes: <QuotesPage />,
   invoices: <InvoicesPage />,
   tracker: <TrackerPage />,
+  assets: <AssetsPage />,
 };
 
 const pageRoutes = (Object.keys(PAGES) as PageKey[]).map((key) => ({
@@ -41,6 +44,7 @@ const innerRoutes = [
   { path: '/jobs/:jobNumber', element: <JobPage /> },
   { path: '/clients/:clientId', element: <ClientPage /> },
   { path: '/sites/:siteId', element: <SitePage /> },
+  { path: '/assets/:assetId', element: <AssetPage /> },
 ];
 
 export const router = createBrowserRouter([

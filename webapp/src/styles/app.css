@@ -166,3 +166,16 @@ button.rcmn{font-family:inherit;font-size:11px;font-weight:700;line-height:1;pad
 .qsum{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 14px;border-radius:12px;background:var(--soft);margin-bottom:12px}
 .qsum b{font-size:14px}
 .qokp{margin:0;line-height:1.5}
+
+/* Email and document dialog bodies used in place of .mb scroll the same way. (.ahb bodies don't:
+   as in the prototype, the whole dialog scrolls, so calendars and menus aren't clipped.) */
+.mbox > .etab,
+.mbox > .worev {
+  max-height: 72vh;
+  overflow: auto;
+}
+
+/* The asset Create quote question (qaAsk) is a narrow dialog. */
+.mbox.qamodal {
+  max-width: 520px;
+}
