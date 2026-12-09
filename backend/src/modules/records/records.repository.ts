@@ -68,4 +68,10 @@ export class RecordsRepository {
       select: { id: true, name: true, clientId: true, client: { select: { name: true } } },
     });
   }
+
+  findAssetsLookup() {
+    return this.prisma.siteAsset.findMany({
+      select: { id: true, name: true, assetTag: true, site: { select: { name: true } } },
+    });
+  }
 }

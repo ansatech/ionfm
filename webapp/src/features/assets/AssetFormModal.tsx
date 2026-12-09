@@ -1,18 +1,19 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { DatePicker } from '../../components/ui/DatePicker';
 import { Dropdown } from '../../components/ui/Dropdown';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
 import { QrCode } from '../../components/ui/QrCode';
 import { useToast } from '../../components/ui/toastContext';
-import { ASSETS, ASSET_CLIENTS, ATYPES, CLIENT_SITES, CONDS, FREQS, SAMPLE_NOW, type Cond } from './assetSample';
-
-/** Next free asset number, as the prototype's afNew: one past the highest, at least A901. */
-const nextId = () => 'A' + (Math.max(900, ...ASSETS.map((a) => Number(a.id.replace(/\D/g, '')) || 0)) + 1);
+import { useClientList } from '../clients/clientsApi';
+import { MAX_DOC_BYTES, readAsDataUrl } from '../records/documentsApi';
+import { useSiteList } from '../sites/sitesApi';
+import { ATYPES, CONDS, FREQS, assetUrl, freqDays, type Cond } from './assetModel';
+import { useCreateAsset, useNextAssetTag } from './assetsApi';
 
 type Form = {
-  client: string;
-  site: string;
+  clientId: string;
+  siteId: string;
   name: string;
   type: string;
   no: string;
@@ -27,16 +28,16 @@ type Form = {
   inst: string;
   warr: string;
   repl: string;
-  photo: string | null;
+  photo: { name: string; mimeType: string; dataUrl: string } | null;
   parts: { n: string; q: string }[];
 };
 
 const blank = (): Form => ({
-  client: '',
-  site: '',
+  clientId: '',
+  siteId: '',
   name: '',
   type: '',
-  no: nextId(),
+  no: '',
   loc: '',
   make: '',
   model: '',
@@ -60,43 +61,92 @@ const Lf = ({ l, children }: { l: ReactNode; children: ReactNode }) => (
 );
 const Req = () => <i className="req">*</i>;
 
-/** Add asset (the prototype's openAssetForm, new mode). */
+/** Add asset (the prototype's openAssetForm, new mode). Saved to the site through the API. */
 export function AssetFormModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useToast();
+  const clients = useClientList();
+  const sites = useSiteList();
+  const tag = useNextAssetTag(open);
+  const create = useCreateAsset();
   const [f, setF] = useState<Form>(blank);
   const [missing, setMissing] = useState<string[]>([]);
   const up = (p: Partial<Form>) => setF((x) => ({ ...x, ...p }));
+  // The next free asset number, filled in once it arrives unless one was typed.
+  const nextTag = tag.data?.assetTag ?? '';
+  useEffect(() => {
+    if (open && nextTag) setF((x) => (x.no ? x : { ...x, no: nextTag }));
+  }, [open, nextTag]);
   const close = () => {
     setF(blank());
     setMissing([]);
     onClose();
   };
   const save = () => {
-    if (!f.site) {
-      setMissing([...(f.client ? [] : ['client']), 'site']);
+    if (!f.siteId) {
+      setMissing([...(f.clientId ? [] : ['client']), 'site']);
       return toast('Choose a client and site', { warn: true });
     }
     if (!f.type) {
       setMissing(['type']);
       return toast('Choose an asset type', { warn: true });
     }
-    if (!f.name.trim()) return toast('Add an asset name');
-    toast('Asset saved');
-    close();
+    if (!f.name.trim()) {
+      setMissing(['name']);
+      return toast('Add an asset name', { warn: true });
+    }
+    create.mutate(
+      {
+        siteId: Number(f.siteId),
+        assetTag: f.no.trim(),
+        name: f.name.trim(),
+        category: f.type,
+        location: f.loc.trim() || null,
+        manufacturer: f.make.trim() || null,
+        model: f.model.trim() || null,
+        description: f.desc.trim() || null,
+        condition: f.cond,
+        ppmIntervalDays: freqDays(f.freq),
+        lastServiceAt: f.last || null,
+        ...(f.next ? { nextServiceDue: f.next } : {}),
+        installDate: f.inst || null,
+        warrantyUntil: f.warr || null,
+        replaceBy: f.repl || null,
+        parts: f.parts.filter((p) => p.n.trim()).map((p) => ({ n: p.n.trim(), q: Number(p.q) || 1 })),
+        ...(f.photo ? { photo: f.photo } : {}),
+      },
+      {
+        onSuccess: (a) => {
+          toast(`Asset saved: ${a.name} ${a.assetTag}`);
+          close();
+        },
+        onError: (e) => toast(`Couldn't save the asset: ${(e as Error).message}`, { warn: true }),
+      },
+    );
   };
   const ip = (k: 'name' | 'no' | 'loc' | 'make' | 'model', ph = '') => (
-    <input className="in" value={f[k]} placeholder={ph} onChange={(e) => up({ [k]: e.target.value })} />
+    <input
+      className={missing.includes(k) ? 'in misserr' : 'in'}
+      value={f[k]}
+      placeholder={ph}
+      onChange={(e) => up({ [k]: e.target.value })}
+    />
   );
   const miss = (k: string) => (missing.includes(k) ? 'misserr' : undefined);
   const dp = (k: 'last' | 'next' | 'inst' | 'warr' | 'repl') => (
-    <DatePicker value={f[k]} onChange={(v) => up({ [k]: v })} today={SAMPLE_NOW} />
+    <DatePicker value={f[k]} onChange={(v) => up({ [k]: v })} today={new Date()} clearable />
   );
-  const pickPhoto = (file: File | undefined) => {
+  const pickPhoto = async (file: File | undefined) => {
     if (!file) return;
-    const r = new FileReader();
-    r.onload = () => up({ photo: String(r.result) });
-    r.readAsDataURL(file);
+    if (file.size > MAX_DOC_BYTES) return toast(`${file.name} is over 10 MB, so it wasn't added`, { warn: true });
+    up({ photo: { name: file.name, mimeType: file.type, dataUrl: await readAsDataUrl(file) } });
   };
+  const siteOpts = (sites.data ?? [])
+    .filter((s) => String(s.clientId) === f.clientId)
+    .map((s) => ({
+      value: String(s.id),
+      label: s.name,
+      sub: [s.address, s.postcode].filter(Boolean).join(', '),
+    }));
 
   return (
     <Modal
@@ -112,9 +162,9 @@ export function AssetFormModal({ open, onClose }: { open: boolean; onClose: () =
           <button type="button" className="btn" onClick={close}>
             Cancel
           </button>
-          <button type="button" className="btn go" onClick={save}>
+          <button type="button" className="btn go" onClick={save} disabled={create.isPending}>
             <Icon name="check" />
-            Save asset
+            {create.isPending ? 'Saving…' : 'Save asset'}
           </button>
         </>
       }
@@ -131,13 +181,13 @@ export function AssetFormModal({ open, onClose }: { open: boolean; onClose: () =
           <Dropdown
             search
             className={miss('client')}
-            value={f.client}
-            placeholder="Choose a client"
+            value={f.clientId}
+            placeholder={clients.isLoading ? 'Loading clients…' : 'Choose a client'}
             onChange={(v) => {
-              up({ client: v, site: '' });
+              up({ clientId: v, siteId: '' });
               setMissing([]);
             }}
-            options={ASSET_CLIENTS.map((c) => ({ value: c, label: c }))}
+            options={(clients.data ?? []).map((c) => ({ value: String(c.id), label: c.name }))}
           />
         </Lf>
         <Lf
@@ -151,13 +201,13 @@ export function AssetFormModal({ open, onClose }: { open: boolean; onClose: () =
           <Dropdown
             search
             className={miss('site')}
-            value={f.site}
-            placeholder={f.client ? 'Choose a site' : 'Choose a client first'}
+            value={f.siteId}
+            placeholder={!f.clientId ? 'Choose a client first' : siteOpts.length ? 'Choose a site' : 'No sites yet'}
             onChange={(v) => {
-              up({ site: v });
+              up({ siteId: v });
               setMissing([]);
             }}
-            options={(CLIENT_SITES[f.client] ?? []).map((s) => ({ value: s.v, label: s.l, sub: s.sub }))}
+            options={siteOpts}
           />
         </Lf>
       </div>
@@ -165,7 +215,7 @@ export function AssetFormModal({ open, onClose }: { open: boolean; onClose: () =
         <div className="afphoto">
           {f.photo ? (
             <>
-              <img src={f.photo} alt="" />
+              <img src={f.photo.dataUrl} alt="" />
               <button type="button" className="circ sm" aria-label="Remove photo" onClick={() => up({ photo: null })}>
                 <Icon name="x" />
               </button>
@@ -174,7 +224,7 @@ export function AssetFormModal({ open, onClose }: { open: boolean; onClose: () =
             <label>
               <Icon name="plus" />
               <span>Photo of asset</span>
-              <input type="file" accept="image/*" hidden onChange={(e) => pickPhoto(e.target.files?.[0])} />
+              <input type="file" accept="image/*" hidden onChange={(e) => void pickPhoto(e.target.files?.[0])} />
             </label>
           )}
         </div>
@@ -269,7 +319,7 @@ export function AssetFormModal({ open, onClose }: { open: boolean; onClose: () =
         <div className="lf">
           <span>QR code</span>
           <div className="afqr">
-            <QrCode text={`https://jobs.ionfm.co.uk/a/${f.no || nextId()}`} cell={3} />
+            {f.no.trim() ? <QrCode text={assetUrl({ no: f.no.trim() })} cell={3} /> : null}
             <small>Made from the asset number. Print it from the asset once saved.</small>
           </div>
         </div>

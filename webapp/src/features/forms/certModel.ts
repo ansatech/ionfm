@@ -32,9 +32,9 @@ export type FormCert = {
   res: { fail: boolean; cond: string | null } | null;
   body: CertSection[];
   note: string;
-  /** Photo colour pairs, before and after. */
-  imB: string[][];
-  imA: string[][];
+  /** Photo sources, before and after. */
+  imB: string[];
+  imA: string[];
   decl: string | null;
   accept: string | null;
   nocust: boolean;
