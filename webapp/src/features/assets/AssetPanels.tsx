@@ -8,6 +8,7 @@ import { useToast } from '../../components/ui/toastContext';
 import { SearchField } from './AssetsPage';
 import type { Photo } from './assetText';
 import { D, INVOICED_CHIP, dmy, type Asset, type AssetDoc, type AssetJobRow, type Chip } from './assetSample';
+import { ME } from '../pos/poData';
 
 const ChipSpan = ({ c }: { c: Chip }) => (
   <span className="och" style={{ background: c.bg, color: c.ink }}>
@@ -319,7 +320,7 @@ export function AssetDocs({ a }: { a: Asset }) {
                         ? 'Certificate'
                         : 'Other',
                 at: '2026-11-02',
-                by: 'Lorren King',
+                by: ME,
                 eng: true,
                 src: String(r.result),
               });
@@ -510,7 +511,7 @@ export function AssetPhotos({
                 kind: /^video/.test(f.type) ? 'video' : 'image',
                 job: null,
                 at: '2026-11-02',
-                by: 'Uploaded by Lorren King',
+                by: `Uploaded by ${ME}`,
               });
             r.readAsDataURL(f);
           }),

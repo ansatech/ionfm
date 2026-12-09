@@ -6,7 +6,7 @@ import { downloadCsv } from '../../lib/csv';
 import { SearchField } from '../assets/AssetsPage';
 import { poPath } from '../pos/poActions';
 import { Och, PoChipX, PoWho } from '../pos/PoBits';
-import { ENG, ITEMS, TONES, TYPE_L, dmy, gbp, hm, mutate, poAll, poNet, type Po } from '../pos/poData';
+import { ENG, ITEMS, ME, TONES, TYPE_L, dmy, gbp, hm, mutate, poAll, poNet, type Po } from '../pos/poData';
 import { usePoUi } from '../pos/poUiContext';
 import { ENGS, VANLOG, VANSTOCK, VANUSED, type Engineer, type StockLine } from './peopleData';
 import { RcPager } from './RecParts';
@@ -20,7 +20,7 @@ const VC: Record<string, [string, string]> = {
   low: ['Low', 'amber'],
   out: ['Out of stock', 'red'],
 };
-const vanLog = (t: string) => VANLOG.unshift({ d: new Date().toISOString(), who: 'Lorren King', t, po: '' });
+const vanLog = (t: string) => VANLOG.unshift({ d: new Date().toISOString(), who: ME, t, po: '' });
 const engName = (k: string) => ENGS.find((e) => e.k === k)?.name ?? ENG.find((e) => e.k === k)?.name ?? k;
 const vans = () => ENGS.filter((e) => VANSTOCK[e.k]);
 

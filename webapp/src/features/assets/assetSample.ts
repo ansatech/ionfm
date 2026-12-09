@@ -61,7 +61,7 @@ export const ASSET_CLIENTS: string[] = data.clients;
 export const INVOICED_CHIP: Chip = data.invoiced;
 
 /** The prototype's fixed "now", so overdue and due-soon figures match it. */
-export const SAMPLE_NOW = new Date('2026-11-02T09:15:00');
+export const SAMPLE_NOW = new Date();
 export const DAY = 864e5;
 
 export const ATYPES = [

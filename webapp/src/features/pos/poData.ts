@@ -133,9 +133,13 @@ type Sample = {
 };
 const S0 = sample as unknown as Sample;
 
-export const NOW = new Date(S0.now);
+export const NOW = new Date();
 export const DAY = 864e5;
-export const ME = 'Lorren King';
+/** The signed-in user's name, for activity entries. Set by api/auth.ts when the session loads. */
+export let ME = '';
+export const setMe = (name: string | null | undefined) => {
+  ME = name ?? '';
+};
 export const YARD = 'ION yard, North Mersey Business Centre, Knowsley, L33 7UY';
 export const SUPPLIERS = S0.sups;
 export const SUP_NAMES = Object.keys(S0.sups);

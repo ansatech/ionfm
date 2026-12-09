@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AuthResponse, User } from '../types/api';
 import { openJobsStore } from '../features/jobs/job/openJobsStore';
 import { newJobStore } from '../features/jobs/new/newJobStore';
+import { setMe } from '../features/pos/poData';
 import { api, isUnauthorized } from './client';
 
 export const authKeys = {
@@ -18,7 +19,9 @@ export function useCurrentUser() {
     queryFn: async (): Promise<User | null> => {
       try {
         // An empty body is treated as signed out rather than leaving the query undefined.
-        return (await api.get<User | undefined>('/auth/me')) ?? null;
+        const user = (await api.get<User | undefined>('/auth/me')) ?? null;
+        setMe(user?.name);
+        return user;
       } catch (err) {
         if (isUnauthorized(err)) return null;
         throw err;
@@ -34,6 +37,7 @@ export function useLogin() {
   return useMutation({
     mutationFn: (input: { email: string; password: string }) => api.post<AuthResponse>('/auth/login', input),
     onSuccess: (res) => {
+      setMe(res.user.name);
       qc.setQueryData(authKeys.me, res.user);
     },
   });
