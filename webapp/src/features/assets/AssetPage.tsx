@@ -1,96 +1,113 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
+import { ApiError } from '../../api/client';
 import { Topbar } from '../../components/layout/Topbar';
 import { Icon } from '../../components/ui/Icon';
 import { QrCode } from '../../components/ui/QrCode';
 import { useToast } from '../../components/ui/toastContext';
-import { CondChip } from './AssetBits';
+import { autoLogAt, CondChip } from './AssetBits';
 import { startJobFromAssets, startQuoteFromAssets } from './assetActions';
-import { AssetDocs, AssetJobs, AssetPhotos, PhotoBox, QuoteAsk, ServiceHistory } from './AssetPanels';
-import { photosOf, type Photo } from './assetText';
-import { printAssetLabel } from './assetPrint';
-import { CertificateModal } from './CertificateModal';
 import {
-  ASSETS,
   ATYPES,
   CONDS,
-  D,
-  DAY,
   FREQS,
-  SAMPLE_NOW,
   assetUrl,
   daysTo,
   dmy,
-  findAsset,
+  freqDays,
   inWarr,
+  isOverdue,
   lastFailed,
-  type Asset,
-  type AssetJobRow,
+  toAsset,
+  ymd,
+  type AssetDetailApi,
   type Cond,
-} from './assetSample';
+} from './assetModel';
+import { AssetDocs, AssetJobs, AssetPhotos, PhotoBox, ServiceHistory, toPhoto } from './AssetPanels';
+import { printAssetLabel } from './assetPrint';
+import { useAsset, useAssetByTag, useLogPpm, useUpdateAsset } from './assetsApi';
+import { CertificateModal } from './CertificateModal';
 
-type Edit = Pick<Asset, 'name' | 'no' | 'type' | 'loc' | 'make' | 'model' | 'freq' | 'desc'> & {
+type Edit = {
+  name: string;
+  no: string;
+  type: string;
+  loc: string;
+  make: string;
+  model: string;
+  freq: string;
+  desc: string;
   cond: Cond;
   repl: string;
   inst: string;
   warr: string;
 };
 
-/** Sample number for a job logged here, following on from the prototype's last job. */
-const NEXT_JOB_NO = 1211;
-
-/** Asset page (the prototype's renderAssetPage), for one of its sample assets. */
+/** Asset page (the prototype's renderAssetPage). */
 export function AssetPage() {
   const { assetId } = useParams();
-  const base = findAsset(assetId);
-  if (!base) return <Navigate to="/assets" replace />;
-  return <AssetView key={base.id} base={base} />;
+  const id = Number(assetId);
+  const q = useAsset(id);
+  if (!Number.isFinite(id) || id <= 0 || (q.error instanceof ApiError && q.error.status === 404))
+    return <Navigate to="/assets" replace />;
+  if (!q.data) {
+    return (
+      <>
+        <Topbar title="Assets" />
+        <div className="empty2">
+          {q.isError ? (
+            <>
+              <b>This asset could not be loaded</b>
+              <p>{(q.error as Error).message}</p>
+            </>
+          ) : (
+            <b>Loading the asset…</b>
+          )}
+        </div>
+      </>
+    );
+  }
+  return <AssetView key={id} d={q.data} />;
 }
 
-function AssetView({ base }: { base: Asset }) {
+/** The QR label's link, /a/:assetNo: opens the asset with that number. */
+export function AssetByTag() {
+  const { assetNo = '' } = useParams();
+  const q = useAssetByTag(assetNo);
+  if (q.data) return <Navigate to={`/assets/${q.data.id}`} replace />;
+  if (q.isError) return <Navigate to={`/assets?q=${encodeURIComponent(assetNo)}`} replace />;
+  return <Topbar title="Assets" />;
+}
+
+function AssetView({ d }: { d: AssetDetailApi }) {
   const navigate = useNavigate();
   const toast = useToast();
-  const [saved, setSaved] = useState<Partial<Asset>>({});
-  const a: Asset = { ...base, ...saved };
+  const a = useMemo(() => toAsset(d), [d]);
+  const save = useUpdateAsset(a.id);
+  const logPpm = useLogPpm();
   const [E, setE] = useState<Edit | null>(null);
   const [missing, setMissing] = useState('');
-  const [photos, setPhotos] = useState<Photo[]>(() => photosOf(base));
-  const [main, setMain] = useState<Photo | null>(() => photos.find((p) => p.kind !== 'video') ?? null);
+  const photos = useMemo(() => d.photos.map((p) => toPhoto(a.id, p)), [d.photos, a.id]);
+  const main = photos.find((p) => p.id === d.mainPhotoId) ?? null;
   const [box, setBox] = useState<number | null>(null);
-  const [ask, setAsk] = useState<{ rem: boolean } | null>(null);
   const [cert, setCert] = useState<number | null>(null);
-  const [logged, setLogged] = useState<number | null>(null);
   // Open at the top, as the prototype's openAsset does.
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
 
-  const d = daysTo(a.next);
+  const dd = a.next ? daysTo(a.next) : null;
   const failed = lastFailed(a);
-  const lastF = a.history[0];
-  const extra: AssetJobRow[] = logged
-    ? [
-        {
-          no: logged,
-          d: a.next,
-          title: `${a.freq} ${a.cat.toLowerCase()} service`,
-          sub: `${a.freq} ${a.cat.toLowerCase()} service, logged early by the office.`,
-          chip: { l: 'New', c: '#9AA19A', bg: '#EFF0EE', ink: '#4C514B' },
-          open: true,
-        },
-      ]
-    : [];
-  const open = [...extra, ...a.rows].filter((r) => r.open);
+  const lastF = a.lastResult;
+  const open = d.jobs.filter((j) => ['NEW', 'ALLOCATED', 'PROGRESS', 'PARTS'].includes(j.status));
 
-  const startQuote = (rem: boolean, certs: number) => {
-    setAsk(null);
+  const startQuote = (rem: boolean) => {
     const r = startQuoteFromAssets([a], rem);
     if (!r) {
       toast('Finish or cancel the new job first', { warn: true });
       return navigate('/jobs/new');
     }
-    if (certs) toast(`New quote started with ${certs} document${certs > 1 ? 's' : ''} attached`);
-    else toast(r.msg, { warn: r.warn });
+    toast(r.msg, { warn: r.warn });
     navigate('/jobs/new');
   };
   const createJob = () => {
@@ -107,9 +124,9 @@ function AssetView({ base }: { base: Asset }) {
       model: a.model,
       freq: a.freq,
       cond: a.cond,
-      repl: a.repl,
-      inst: a.inst ?? '',
-      warr: a.warr ?? '',
+      repl: ymd(a.repl),
+      inst: ymd(a.inst),
+      warr: ymd(a.warr),
       desc: a.desc,
     });
   const saveEdit = () => {
@@ -122,36 +139,39 @@ function AssetView({ base }: { base: Asset }) {
       setMissing('loc');
       return toast('Add the location', { warn: true });
     }
-    setSaved({
-      ...saved,
-      name: E.name.trim(),
-      no: E.no.trim() || a.no,
-      type: E.type,
-      loc: E.loc.trim(),
-      make: E.make.trim(),
-      model: E.model.trim(),
-      freq: E.freq,
-      cond: E.cond,
-      desc: E.desc.trim(),
-      ...(E.repl ? { repl: E.repl } : {}),
-      inst: E.inst || null,
-      warr: E.warr || null,
+    save.mutate(
+      {
+        name: E.name.trim(),
+        ...(E.no.trim() ? { assetTag: E.no.trim() } : {}),
+        category: E.type,
+        location: E.loc.trim(),
+        manufacturer: E.make.trim() || null,
+        model: E.model.trim() || null,
+        ppmIntervalDays: freqDays(E.freq),
+        condition: E.cond,
+        description: E.desc.trim() || null,
+        replaceBy: E.repl || null,
+        installDate: E.inst || null,
+        warrantyUntil: E.warr || null,
+      },
+      {
+        onSuccess: () => {
+          setE(null);
+          setMissing('');
+          toast('Asset saved');
+        },
+        onError: (e) => toast(`Couldn't save: ${(e as Error).message}`, { warn: true }),
+      },
+    );
+  };
+  const logNow = () =>
+    logPpm.mutate(a.id, {
+      onSuccess: (r) =>
+        toast(
+          `PPM job ${r.jobNumber} logged${r.assets > 1 ? ` for ${r.assets} assets due together` : ''}. It won't auto-log now`,
+        ),
+      onError: (e) => toast((e as Error).message, { warn: true }),
     });
-    setE(null);
-    setMissing('');
-    toast('Asset saved');
-  };
-  const logNow = () => {
-    const as = ASSETS.filter(
-      (x) =>
-        x.id === a.id ||
-        (x.site === a.site && x.cat === a.cat && Math.abs(+D(x.next) - +D(a.next)) <= 14 * DAY && !x.openJob),
-    );
-    setLogged(NEXT_JOB_NO);
-    toast(
-      `PPM job ${NEXT_JOB_NO} logged${as.length > 1 ? ` for ${as.length} assets due together` : ''}. It won't auto-log now`,
-    );
-  };
 
   const kv = (l: string, v: ReactNode, cls?: string) => (
     <div>
@@ -159,9 +179,9 @@ function AssetView({ base }: { base: Asset }) {
       <b className={cls}>{v}</b>
     </div>
   );
-  const at = new Date(+D(a.next) - 14 * DAY);
-  const od = D(a.next) < SAMPLE_NOW;
-  const ppm = !a.covered && !logged && (
+  const at = autoLogAt(a);
+  const od = isOverdue(a);
+  const ppm = a.next && !a.openJob && (
     <div className={od ? 'ppmb od' : 'ppmb'}>
       <Icon name="cal" />
       <div className="grow">
@@ -171,7 +191,7 @@ function AssetView({ base }: { base: Asset }) {
         <span>
           {od ? (
             'No job is logged for it yet.'
-          ) : at > SAMPLE_NOW ? (
+          ) : at && at > new Date() ? (
             <>
               Auto-logs <b className="num">{dmy(at)}</b>, 14 days before it is due.
             </>
@@ -180,9 +200,9 @@ function AssetView({ base }: { base: Asset }) {
           )}
         </span>
       </div>
-      <button type="button" className="btn sm go" onClick={logNow}>
+      <button type="button" className="btn sm go" onClick={logNow} disabled={logPpm.isPending}>
         <Icon name="plus" />
-        Log now
+        {logPpm.isPending ? 'Logging…' : 'Log now'}
       </button>
     </div>
   );
@@ -201,20 +221,21 @@ function AssetView({ base }: { base: Asset }) {
             type="button"
             className="aphimg"
             aria-label="View photo"
-            onClick={() => photos.length && setBox(Math.max(0, photos.indexOf(main ?? photos[0])))}
+            onClick={() => photos.length && setBox(Math.max(0, main ? photos.indexOf(main) : 0))}
           >
             {main ? <img src={main.src} alt="" /> : <Icon name="asset" />}
             {photos.length > 1 && <span className="aphn">{photos.length}</span>}
           </button>
           <div className="grow">
             <small className="muted">
-              {a.client} · {a.siteLabel}
+              {a.client.name} · {a.site.name}
             </small>
             <h1>{a.name}</h1>
             <div className="apchips">
               <span className="num apno">{a.no}</span>
               <span className="muted">
-                {a.type}, {a.loc}
+                {a.type}
+                {a.loc ? `, ${a.loc}` : ''}
               </span>
               <CondChip c={a.cond} />
               {failed && (
@@ -223,19 +244,13 @@ function AssetView({ base }: { base: Asset }) {
                   Last service had remedials
                 </span>
               )}
-              {a.added === 'app' && (
-                <span className="aapp big">
-                  <Icon name="alert" />
-                  Added in the app. Check the details
-                </span>
-              )}
-              {d < 0 ? (
+              {dd === null ? null : dd < 0 ? (
                 <span className="flag red">
                   <Icon name="alert" />
-                  {-d} days overdue
+                  {-dd} days overdue
                 </span>
-              ) : d <= 30 ? (
-                <span className="flag amber">Due in {d} days</span>
+              ) : dd <= 30 ? (
+                <span className="flag amber">Due in {dd} days</span>
               ) : null}
             </div>
           </div>
@@ -252,9 +267,9 @@ function AssetView({ base }: { base: Asset }) {
                 >
                   Cancel
                 </button>
-                <button type="button" className="btn go" onClick={saveEdit}>
+                <button type="button" className="btn go" onClick={saveEdit} disabled={save.isPending}>
                   <Icon name="check" />
-                  Save
+                  {save.isPending ? 'Saving…' : 'Save'}
                 </button>
               </>
             ) : (
@@ -263,11 +278,7 @@ function AssetView({ base }: { base: Asset }) {
                   <Icon name="edit" />
                   Edit
                 </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => (a.history[0] ? setAsk({ rem: false }) : startQuote(false, 0))}
-                >
+                <button type="button" className="btn" onClick={() => startQuote(false)}>
                   <Icon name="doc" />
                   Create quote
                 </button>
@@ -306,9 +317,9 @@ function AssetView({ base }: { base: Asset }) {
                 </button>
               </aside>
               <div className="apkv">
-                {kv('Client', a.client)}
-                {kv('Site', a.siteLabel)}
-                {kv('Location', a.loc)}
+                {kv('Client', a.client.name)}
+                {kv('Site', a.site.name)}
+                {kv('Location', a.loc || 'Not recorded')}
                 {kv('Manufacturer', a.make || 'Not recorded')}
                 {kv('Model', a.model || 'Not recorded')}
                 {kv('Asset type', a.type)}
@@ -338,8 +349,8 @@ function AssetView({ base }: { base: Asset }) {
                 <div className="apsub">
                   <small>On this asset</small>
                   <div className="apparts">
-                    {a.parts.map((p) => (
-                      <span key={p.n}>
+                    {a.parts.map((p, i) => (
+                      <span key={i}>
                         <b className="num">{p.q}</b> {p.n}
                       </span>
                     ))}
@@ -360,11 +371,11 @@ function AssetView({ base }: { base: Asset }) {
                 <Icon name="alert" />
                 <div className="grow">
                   <b>
-                    Failed on {dmy(lastF.date)}, job {lastF.job}
+                    Failed on {dmy(lastF.at)}, job {lastF.job}
                   </b>
                   <span>{lastF.notes || 'Remedial work needed'}</span>
                 </div>
-                <button type="button" className="btn sm go" onClick={() => setAsk({ rem: true })}>
+                <button type="button" className="btn sm go" onClick={() => startQuote(true)}>
                   <Icon name="doc" />
                   Quote the remedials
                 </button>
@@ -372,44 +383,52 @@ function AssetView({ base }: { base: Asset }) {
             )}
             <div className="apkv">
               {kv('Interval', a.freq)}
-              {kv('Last service', dmy(a.last), 'num')}
-              {kv('Next due', dmy(a.next), d < 0 ? 'num red' : 'num')}
-              {kv('Replacement due', dmy(a.repl), 'num')}
+              {kv('Last service', a.last ? dmy(a.last) : 'None yet', 'num')}
+              {kv('Next due', a.next ? dmy(a.next) : 'Not set', dd !== null && dd < 0 ? 'num red' : 'num')}
+              {kv('Replacement due', a.repl ? dmy(a.repl) : 'Not set', 'num')}
               {kv(
                 'Open jobs',
-                open.length
-                  ? open.map((r, i) => (
-                      <span key={r.no}>
-                        {i > 0 && ', '}
-                        <button type="button" className="lnk" onClick={() => navigate(`/jobs/${r.no}`)}>
-                          {r.no}
-                        </button>
-                      </span>
-                    ))
-                  : d >= 0 && d <= 30
-                    ? d > 14
-                      ? 'None yet. Auto-logs ' + dmy(at)
-                      : 'None yet'
-                    : 'None',
+                open.length ? (
+                  open.map((r, i) => (
+                    <span key={r.jobNumber}>
+                      {i > 0 && ', '}
+                      <button type="button" className="lnk" onClick={() => navigate(`/jobs/${r.jobNumber}`)}>
+                        {r.jobNumber}
+                      </button>
+                    </span>
+                  ))
+                ) : a.openJob ? (
+                  <button type="button" className="lnk" onClick={() => navigate(`/jobs/${a.openJob!.no}`)}>
+                    {a.openJob.no}
+                  </button>
+                ) : dd !== null && dd >= 0 && dd <= 30 ? (
+                  dd > 14 ? (
+                    'None yet. Auto-logs ' + dmy(at)
+                  ) : (
+                    'None yet'
+                  )
+                ) : (
+                  'None'
+                ),
               )}
-              {kv('Certificates', a.history.length)}
+              {kv('Certificates', d.history.length)}
             </div>
           </section>
         </div>
         <div className="apr">
-          {a.notes.length > 0 && (
+          {d.notes.length > 0 && (
             <section className="card njc">
               <div className="njch">
                 <div>
                   <h2>Notes from jobs</h2>
                 </div>
               </div>
-              {a.notes.map((x) => (
-                <div key={x.no} className="apnote">
-                  <button type="button" className="lnk" onClick={() => navigate(`/jobs/${x.no}`)}>
-                    Job {x.no}
+              {d.notes.map((x) => (
+                <div key={x.jobNumber} className="apnote">
+                  <button type="button" className="lnk" onClick={() => navigate(`/jobs/${x.jobNumber}`)}>
+                    Job {x.jobNumber}
                   </button>
-                  <p>{x.t}</p>
+                  <p>{x.text}</p>
                 </div>
               ))}
             </section>
@@ -417,20 +436,19 @@ function AssetView({ base }: { base: Asset }) {
         </div>
       </div>
       <div className="aphalf">
-        <ServiceHistory a={a} onCert={setCert} />
-        <AssetJobs a={a} extra={extra} />
+        <ServiceHistory H={d.history} onCert={setCert} />
+        <AssetJobs jobs={d.jobs} />
       </div>
       <div className="aphalf">
         {!E && (
           <>
-            <AssetDocs a={a} />
-            <AssetPhotos a={a} photos={photos} setPhotos={setPhotos} main={main} setMain={setMain} onOpen={setBox} />
+            <AssetDocs assetId={a.id} />
+            <AssetPhotos a={a} photos={photos} mainId={main?.id ?? null} onOpen={setBox} />
           </>
         )}
       </div>
       {box !== null && <PhotoBox a={a} photos={photos} i={box} onNav={setBox} onClose={() => setBox(null)} />}
-      {ask && <QuoteAsk a={a} rem={ask.rem} onClose={() => setAsk(null)} onStart={(n) => startQuote(ask.rem, n)} />}
-      {cert !== null && <CertificateModal a={a} hi={cert} onClose={() => setCert(null)} />}
+      {cert !== null && <CertificateModal a={a} jobAssetId={cert} onClose={() => setCert(null)} />}
     </>
   );
 }
@@ -447,7 +465,7 @@ function EditCard({ E, setE, missing }: { E: Edit; setE: (e: Edit) => void; miss
   );
   const sel = (k: 'type' | 'freq' | 'cond', opts: string[]) => (
     <select className="in" value={E[k]} onChange={(e) => setE({ ...E, [k]: e.target.value })}>
-      {opts.map((o) => (
+      {(opts.includes(E[k]) ? opts : [E[k], ...opts]).map((o) => (
         <option key={o}>{o}</option>
       ))}
     </select>

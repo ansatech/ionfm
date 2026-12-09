@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router';
 import { Icon } from '../../components/ui/Icon';
-import { CONDC, D, DAY, SAMPLE_NOW, daysTo, dmy, inWarr, type Asset, type Cond } from './assetSample';
+import { CONDC, DAY, daysTo, dmy, inWarr, type Asset, type Cond } from './assetModel';
 
 /** Condition chip (the prototype's condChip). */
 export function CondChip({ c }: { c: Cond }) {
@@ -23,6 +23,9 @@ export function WarrTag({ a }: { a: Asset }) {
     </span>
   );
 }
+
+/** When an asset with no job auto-logs one: 14 days before it is due. */
+export const autoLogAt = (a: Asset) => (a.next ? new Date(+a.next - 14 * DAY) : null);
 
 /** The asset's open job, or what happens next (ajTag). */
 export function AjTag({ a }: { a: Asset }) {
@@ -47,14 +50,15 @@ export function AjTag({ a }: { a: Asset }) {
       </>
     );
   }
+  if (!a.next) return null;
   const d = daysTo(a.next);
   if (d < 0) return <span className="ajt none red">No job booked</span>;
   if (d <= 30) {
-    const at = new Date(+D(a.next) - 14 * DAY);
+    const at = autoLogAt(a)!;
     return (
       <>
         <span className="ajt none">No job yet</span>
-        <small className="muted ajs">{at > SAMPLE_NOW ? 'Auto-logs ' + dmy(at) : 'Log one now'}</small>
+        <small className="muted ajs">{at > new Date() ? 'Auto-logs ' + dmy(at) : 'Log one now'}</small>
       </>
     );
   }

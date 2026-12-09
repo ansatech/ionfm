@@ -94,13 +94,15 @@ export class RecordsService {
   }
 
   async listEngineerDocuments() {
-    const [docs, clients, sites] = await Promise.all([
+    const [docs, clients, sites, assets] = await Promise.all([
       this.repo.listEngineerDocuments(),
       this.repo.findClientsLookup(),
       this.repo.findSitesLookup(),
+      this.repo.findAssetsLookup(),
     ]);
     const clientMap = new Map(clients.map((c) => [c.id, c.name]));
     const siteMap = new Map(sites.map((s) => [s.id, `${s.client.name} — ${s.name}`]));
+    const assetMap = new Map(assets.map((a) => [a.id, `${a.name} ${a.assetTag} — ${a.site.name}`]));
     return docs.map((d) => ({
       ...d,
       ownerLabel:
@@ -108,7 +110,9 @@ export class RecordsService {
           ? clientMap.get(d.entityId) || `Client #${d.entityId}`
           : d.entityType === 'site'
             ? siteMap.get(d.entityId) || `Site #${d.entityId}`
-            : `${d.entityType} #${d.entityId}`,
+            : d.entityType === 'asset'
+              ? assetMap.get(d.entityId) || `Asset #${d.entityId}`
+              : `${d.entityType} #${d.entityId}`,
     }));
   }
 

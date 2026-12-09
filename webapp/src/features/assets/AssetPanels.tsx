@@ -5,17 +5,22 @@ import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
 import { PreviewLayer } from '../../components/ui/PreviewLayer';
 import { useToast } from '../../components/ui/toastContext';
+import { STATUS_BY_KEY } from '../jobs/jobMeta';
+import { MAX_DOC_BYTES, readAsDataUrl, type RecordDocument } from '../records/documentsApi';
 import { SearchField } from './AssetsPage';
-import type { Photo } from './assetText';
-import { D, INVOICED_CHIP, dmy, type Asset, type AssetDoc, type AssetJobRow, type Chip } from './assetSample';
-import { ME } from '../pos/poData';
+import { dmy, photoUrl, type Asset, type AssetHistoryApi, type AssetJobApi, type AssetPhotoApi } from './assetModel';
+import { useAssetDocMutations, useAssetDocs, usePhotoMutations, useUpdateAsset } from './assetsApi';
 
-const ChipSpan = ({ c }: { c: Chip }) => (
-  <span className="och" style={{ background: c.bg, color: c.ink }}>
-    <i style={{ background: c.c }} />
-    {c.l}
-  </span>
-);
+/** A photo or video on the asset. */
+export type Photo = { id: number; src: string; name: string; kind: 'image' | 'video'; at: Date; by: string };
+export const toPhoto = (assetId: number, p: AssetPhotoApi): Photo => ({
+  id: p.id,
+  src: photoUrl(assetId, p.id),
+  name: p.name,
+  kind: p.mimeType?.startsWith('video') ? 'video' : 'image',
+  at: new Date(p.createdAt),
+  by: `Uploaded by ${p.uploadedBy}`,
+});
 
 function Pager({ pg, pages, onPage }: { pg: number; pages: number; onPage: (n: number) => void }) {
   return (
@@ -50,16 +55,15 @@ function Pager({ pg, pages, onPage }: { pg: number; pages: number; onPage: (n: n
 
 type HSort = { k: 'date' | 'job' | 'eng' | 'result'; d: 1 | -1 };
 
-/** Service history: every service with its certificate and photos. */
-export function ServiceHistory({ a, onCert }: { a: Asset; onCert: (hi: number) => void }) {
+/** Service history: every service with its certificate. */
+export function ServiceHistory({ H, onCert }: { H: AssetHistoryApi[]; onCert: (jobAssetId: number) => void }) {
   const navigate = useNavigate();
   const [o, setO] = useState<HSort>({ k: 'date', d: -1 });
   const [pg, setPg] = useState(0);
   const [ticked, setTicked] = useState<number[]>([]);
-  const H = a.history;
   const v = (i: number) => {
     const h = H[i];
-    return o.k === 'date' ? +D(h.date) : o.k === 'job' ? h.job : o.k === 'eng' ? h.eng : h.result;
+    return o.k === 'date' ? +new Date(h.at) : o.k === 'job' ? h.jobNumber : o.k === 'eng' ? (h.by ?? '') : h.result;
   };
   const order = H.map((_, i) => i).sort((p, q) => {
     const A1 = v(p);
@@ -124,7 +128,7 @@ export function ServiceHistory({ a, onCert }: { a: Asset; onCert: (hi: number) =
                   const h = H[hi];
                   const pass = h.result === 'Pass';
                   return (
-                    <tr key={hi} className={ticked.includes(hi) ? 'sel' : undefined}>
+                    <tr key={h.id} className={ticked.includes(hi) ? 'sel' : undefined}>
                       <td className="num lk1">
                         <span className="c-lk">
                           <input
@@ -136,19 +140,19 @@ export function ServiceHistory({ a, onCert }: { a: Asset; onCert: (hi: number) =
                             }
                           />
                         </span>
-                        {dmy(h.date)}
+                        {dmy(new Date(h.at))}
                       </td>
                       <td>
                         <button
                           type="button"
                           className="jlnk num"
-                          title={`Open job ${h.job}`}
-                          onClick={() => navigate(`/jobs/${h.job}`)}
+                          title={`Open job ${h.jobNumber}`}
+                          onClick={() => navigate(`/jobs/${h.jobNumber}`)}
                         >
-                          {h.job}
+                          {h.jobNumber}
                         </button>
                       </td>
-                      <td>{h.eng}</td>
+                      <td>{h.by}</td>
                       <td>
                         <span className={pass ? 'pfres pass' : 'pfres fail'}>
                           <Icon name={pass ? 'check' : 'alert'} />
@@ -157,13 +161,7 @@ export function ServiceHistory({ a, onCert }: { a: Asset; onCert: (hi: number) =
                       </td>
                       <td className="muted">{h.notes}</td>
                       <td className="r nw">
-                        {h.media > 0 && (
-                          <span className="aphc">
-                            <Icon name="eye" />
-                            {h.media}
-                          </span>
-                        )}
-                        <button type="button" className="achip form" onClick={() => onCert(hi)}>
+                        <button type="button" className="achip form" onClick={() => onCert(h.id)}>
                           <Icon name="shield" />
                           Certificate
                         </button>
@@ -183,19 +181,22 @@ export function ServiceHistory({ a, onCert }: { a: Asset; onCert: (hi: number) =
   );
 }
 
-/** Jobs for the asset: its real jobs and past services, newest first. */
-export function AssetJobs({ a, extra }: { a: Asset; extra: AssetJobRow[] }) {
+/** Jobs for the asset, newest first. */
+export function AssetJobs({ jobs }: { jobs: AssetJobApi[] }) {
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   const [asc, setAsc] = useState(false);
   const [pg, setPg] = useState(0);
-  const rows0 = [...extra, ...a.rows];
+  const rows0 = [...jobs].sort((x, y) => +new Date(y.date) - +new Date(x.date));
   const ql = q.trim().toLowerCase();
-  const text = (r: AssetJobRow) =>
-    r.title !== undefined
-      ? `${r.title} ${r.sub ?? ''} ${r.chip?.l ?? ''}`
-      : `${a.history[r.hist ?? 0].eng} ${a.history[r.hist ?? 0].result} ${a.history[r.hist ?? 0].notes}`;
-  let rows = ql ? rows0.filter((r) => [r.no, text(r), dmy(r.d)].join(' ').toLowerCase().includes(ql)) : rows0;
+  let rows = ql
+    ? rows0.filter((r) =>
+        [r.jobNumber, r.name, r.description ?? '', STATUS_BY_KEY[r.status]?.label ?? '', dmy(new Date(r.date))]
+          .join(' ')
+          .toLowerCase()
+          .includes(ql),
+      )
+    : rows0;
   if (asc) rows = rows.slice().reverse();
   const pages = Math.ceil(rows.length / 5);
   const jp = Math.min(pg, Math.max(0, pages - 1));
@@ -239,37 +240,23 @@ export function AssetJobs({ a, extra }: { a: Asset; extra: AssetJobRow[] }) {
               </thead>
               <tbody>
                 {rows.slice(jp * 5, jp * 5 + 5).map((r) => {
-                  if (r.title !== undefined && r.chip) {
-                    return (
-                      <tr key={'j' + r.no} onClick={() => navigate(`/jobs/${r.no}`)}>
-                        <td className="num b">{dmy(r.d)}</td>
-                        <td>
-                          <b>
-                            <span className="num">{r.no}</span> {r.title}
-                          </b>
-                          <small className="muted">{r.sub}</small>
-                        </td>
-                        <td>
-                          <ChipSpan c={r.chip} />
-                        </td>
-                        <td className="r wshc">›</td>
-                      </tr>
-                    );
-                  }
-                  const h = a.history[r.hist ?? 0];
+                  const c = STATUS_BY_KEY[r.status];
                   return (
-                    <tr key={'h' + r.no} onClick={() => navigate(`/jobs/${h.job}`)}>
-                      <td className="num b">{dmy(r.d)}</td>
+                    <tr key={r.jobNumber} onClick={() => navigate(`/jobs/${r.jobNumber}`)}>
+                      <td className="num b">{dmy(new Date(r.date))}</td>
                       <td>
                         <b>
-                          <span className="num">{h.job}</span> {a.freq} service
+                          <span className="num">{r.jobNumber}</span> {r.name}
                         </b>
-                        <small className="muted">
-                          {h.eng}, {h.result}
-                        </small>
+                        {r.description && <small className="muted">{r.description}</small>}
                       </td>
                       <td>
-                        <ChipSpan c={INVOICED_CHIP} />
+                        {c && (
+                          <span className="och" style={{ background: c.bg, color: c.ink }}>
+                            <i style={{ background: c.c }} />
+                            {c.label}
+                          </span>
+                        )}
                       </td>
                       <td className="r wshc">›</td>
                     </tr>
@@ -288,52 +275,69 @@ export function AssetJobs({ a, extra }: { a: Asset; extra: AssetJobRow[] }) {
 }
 
 const ADTAGS = ['Manual', 'Drawing', 'Warranty', 'Certificate', 'Risk assessment', 'Other'];
-type Doc = AssetDoc & { src?: string };
+/** The type a file name suggests. */
+const tagOf = (name: string) =>
+  /manual|o&m/i.test(name)
+    ? 'Manual'
+    : /warrant/i.test(name)
+      ? 'Warranty'
+      : /draw|diagram|plan/i.test(name)
+        ? 'Drawing'
+        : /cert/i.test(name)
+          ? 'Certificate'
+          : 'Other';
 
 /** Documents: manuals, drawings and warranty, each optionally shown to the engineer. */
-export function AssetDocs({ a }: { a: Asset }) {
+export function AssetDocs({ assetId }: { assetId: number }) {
   const toast = useToast();
-  const [L, setL] = useState<Doc[]>(a.docs);
-  const [names, setNames] = useState<string[]>(a.docs.map((d) => d.name));
-  const [prev, setPrev] = useState<Doc | null>(null);
-  const [del, setDel] = useState<Doc | null>(null);
-  const n = L.filter((d) => d.eng).length;
-  const patch = (i: number, p: Partial<Doc>) => setL((x) => x.map((d, j) => (j === i ? { ...d, ...p } : d)));
-  const upload = (files: FileList | null) => {
-    const fs = [...(files ?? [])];
-    if (!fs.length) return;
-    Promise.all(
-      fs.map(
-        (f) =>
-          new Promise<Doc>((res) => {
-            const r = new FileReader();
-            r.onload = () =>
-              res({
-                name: f.name,
-                tag: /manual|o&m/i.test(f.name)
-                  ? 'Manual'
-                  : /warrant/i.test(f.name)
-                    ? 'Warranty'
-                    : /draw|diagram|plan/i.test(f.name)
-                      ? 'Drawing'
-                      : /cert/i.test(f.name)
-                        ? 'Certificate'
-                        : 'Other',
-                at: '2026-11-02',
-                by: ME,
-                eng: true,
-                src: String(r.result),
-              });
-            r.readAsDataURL(f);
-          }),
-      ),
-    ).then((added) => {
-      setL((x) => [...x, ...added]);
-      setNames((x) => [...x, ...added.map((d) => d.name)]);
+  const docs = useAssetDocs(assetId);
+  const { add, update, remove } = useAssetDocMutations(assetId);
+  const L = docs.data ?? [];
+  const [names, setNames] = useState<Record<number, string>>({});
+  const [prev, setPrev] = useState<RecordDocument | null>(null);
+  const [del, setDel] = useState<RecordDocument | null>(null);
+  const [uploading, setUploading] = useState(0);
+  const n = L.filter((d) => d.visibleToEngineers).length;
+  const patch = (
+    d: RecordDocument,
+    p: { name?: string; category?: string; visibleToEngineers?: boolean },
+    msg: string,
+  ) =>
+    update.mutate(
+      { docId: d.id, patch: p },
+      {
+        onSuccess: () => toast(msg),
+        onError: (e) => toast(`Couldn't save: ${(e as Error).message}`, { warn: true }),
+      },
+    );
+  const upload = async (files: File[]) => {
+    const big = files.filter((f) => f.size > MAX_DOC_BYTES);
+    if (big.length) toast(`${big.map((f) => f.name).join(', ')} is over 10 MB, so it wasn't added`, { warn: true });
+    const ok = files.filter((f) => f.size <= MAX_DOC_BYTES);
+    if (!ok.length) return;
+    setUploading((x) => x + ok.length);
+    let added = 0;
+    for (const f of ok) {
+      try {
+        const dataUrl = await readAsDataUrl(f);
+        await add.mutateAsync({
+          name: f.name,
+          mimeType: f.type || undefined,
+          dataUrl,
+          category: tagOf(f.name),
+          visibleToEngineers: true,
+        });
+        added++;
+      } catch (e) {
+        toast(`Couldn't add ${f.name}: ${(e as Error).message}`, { warn: true });
+      } finally {
+        setUploading((x) => x - 1);
+      }
+    }
+    if (added)
       toast(
-        `${added.length} document${added.length > 1 ? 's' : ''} added. Engineers can see ${added.length > 1 ? 'them' : 'it'} in the app`,
+        `${added} document${added > 1 ? 's' : ''} added. Engineers can see ${added > 1 ? 'them' : 'it'} in the app`,
       );
-    });
   };
   return (
     <section className="card njc apdc">
@@ -347,16 +351,28 @@ export function AssetDocs({ a }: { a: Asset }) {
           </p>
         </div>
         <span className="grow" />
-        <label className="btn sm go">
+        <label className={uploading ? 'btn sm go dis' : 'btn sm go'}>
           <Icon name="plus" />
-          Upload
-          <input type="file" hidden multiple onChange={(e) => upload(e.target.files)} />
+          {uploading ? 'Uploading…' : 'Upload'}
+          <input
+            type="file"
+            hidden
+            multiple
+            disabled={uploading > 0}
+            onChange={(e) => {
+              const fs = [...(e.target.files ?? [])];
+              e.target.value = '';
+              void upload(fs);
+            }}
+          />
         </label>
       </div>
-      {L.length ? (
+      {docs.isLoading ? (
+        <div className="docsempty">Loading documents…</div>
+      ) : L.length ? (
         <div className="adl">
-          {L.map((d, i) => (
-            <div key={i} className="adr">
+          {L.map((d) => (
+            <div key={d.id} className="adr">
               <button
                 type="button"
                 className="dicon xs"
@@ -370,41 +386,40 @@ export function AssetDocs({ a }: { a: Asset }) {
                 <input
                   className="adni"
                   aria-label="File name"
-                  value={names[i] ?? d.name}
-                  onChange={(e) => setNames((x) => x.map((v, j) => (j === i ? e.target.value : v)))}
+                  value={names[d.id] ?? d.name}
+                  onChange={(e) => setNames((x) => ({ ...x, [d.id]: e.target.value }))}
                   onBlur={() => {
-                    const v = (names[i] ?? '').trim();
-                    if (!v) return setNames((x) => x.map((s, j) => (j === i ? d.name : s)));
-                    if (v === d.name) return;
-                    patch(i, { name: v });
-                    toast('Renamed');
+                    const v = (names[d.id] ?? d.name).trim();
+                    setNames(({ [d.id]: _, ...rest }) => rest);
+                    if (!v || v === d.name) return;
+                    patch(d, { name: v }, 'Renamed');
                   }}
                 />
                 <small>
                   <select
                     className="adtag"
                     aria-label="Type"
-                    value={d.tag}
-                    onChange={(e) => {
-                      patch(i, { tag: e.target.value });
-                      toast('Saved');
-                    }}
+                    value={ADTAGS.includes(d.category) ? d.category : 'Other'}
+                    onChange={(e) => patch(d, { category: e.target.value }, 'Saved')}
                   >
                     {ADTAGS.map((t) => (
                       <option key={t}>{t}</option>
                     ))}
                   </select>{' '}
-                  · {dmy(d.at)} · {d.by}
+                  · {dmy(new Date(d.createdAt))} · {d.uploadedBy}
                 </small>
               </div>
               <label className="rctg" title="Show to the engineer in the app">
                 <input
                   type="checkbox"
-                  checked={d.eng}
-                  onChange={(e) => {
-                    patch(i, { eng: e.target.checked });
-                    toast(e.target.checked ? 'Engineers can see this on jobs for the asset' : 'Hidden from engineers');
-                  }}
+                  checked={d.visibleToEngineers}
+                  onChange={(e) =>
+                    patch(
+                      d,
+                      { visibleToEngineers: e.target.checked },
+                      e.target.checked ? 'Engineers can see this on jobs for the asset' : 'Hidden from engineers',
+                    )
+                  }
                 />
                 <i />
                 <span>Engineer</span>
@@ -415,13 +430,9 @@ export function AssetDocs({ a }: { a: Asset }) {
                 title="Download"
                 aria-label={`Download ${d.name}`}
                 onClick={() => {
-                  if (!d.src)
-                    return toast(
-                      'This one is demo data, so there is no file behind it. Uploaded files download normally',
-                      { warn: true },
-                    );
+                  if (!d.dataUrl) return toast('There is no file behind this document', { warn: true });
                   const l = document.createElement('a');
-                  l.href = d.src;
+                  l.href = d.dataUrl;
                   l.download = d.name;
                   l.click();
                   toast('Downloaded');
@@ -446,13 +457,15 @@ export function AssetDocs({ a }: { a: Asset }) {
       )}
       {prev && (
         <PreviewLayer title={prev.name} onClose={() => setPrev(null)}>
-          {prev.src && /^data:image/.test(prev.src) ? (
-            <img src={prev.src} alt="" />
+          {prev.dataUrl && /^data:image/.test(prev.dataUrl) ? (
+            <img src={prev.dataUrl} alt="" />
+          ) : prev.dataUrl && /^data:application\/pdf/.test(prev.dataUrl) ? (
+            <iframe title={prev.name} src={prev.dataUrl} style={{ width: '100%', height: '80vh', border: 0 }} />
           ) : (
             <div className="docsempty">
               {prev.name}
               <br />
-              <small>No preview for this file in the prototype.</small>
+              <small>No preview for this file. Download it to open it.</small>
             </div>
           )}
         </PreviewLayer>
@@ -461,14 +474,19 @@ export function AssetDocs({ a }: { a: Asset }) {
         <ConfirmDelete
           title="Delete document?"
           what={del.name}
-          note={del.eng ? 'Engineers will no longer see it on jobs for this asset.' : 'This cannot be undone.'}
+          note={
+            del.visibleToEngineers
+              ? 'Engineers will no longer see it on jobs for this asset.'
+              : 'This cannot be undone.'
+          }
           onCancel={() => setDel(null)}
           onConfirm={() => {
-            const i = L.indexOf(del);
-            setL((x) => x.filter((d) => d !== del));
-            setNames((x) => x.filter((_, j) => j !== i));
+            const d = del;
             setDel(null);
-            toast('Deleted');
+            remove.mutate(d.id, {
+              onSuccess: () => toast('Deleted'),
+              onError: (e) => toast(`Couldn't delete: ${(e as Error).message}`, { warn: true }),
+            });
           }}
         />
       )}
@@ -480,53 +498,40 @@ export function AssetDocs({ a }: { a: Asset }) {
 export function AssetPhotos({
   a,
   photos,
-  setPhotos,
-  main,
-  setMain,
+  mainId,
   onOpen,
 }: {
   a: Asset;
   photos: Photo[];
-  setPhotos: (p: Photo[]) => void;
-  main: Photo | null;
-  setMain: (p: Photo | null) => void;
+  mainId: number | null;
   onOpen: (i: number) => void;
 }) {
   const toast = useToast();
   const strip = useRef<HTMLDivElement>(null);
+  const { add, remove } = usePhotoMutations(a.id);
+  const setMainPhoto = useUpdateAsset(a.id);
   const [del, setDel] = useState<number | null>(null);
   const scroll = (n: number) =>
     strip.current?.scrollBy({ left: n * Math.max(300, strip.current.clientWidth * 0.8), behavior: 'smooth' });
-  const upload = (files: FileList | null) => {
-    const fs = [...(files ?? [])];
-    if (!fs.length) return;
-    Promise.all(
-      fs.map(
-        (f) =>
-          new Promise<Photo>((res) => {
-            const r = new FileReader();
-            r.onload = () =>
-              res({
-                src: String(r.result),
-                kind: /^video/.test(f.type) ? 'video' : 'image',
-                job: null,
-                at: '2026-11-02',
-                by: `Uploaded by ${ME}`,
-              });
-            r.readAsDataURL(f);
-          }),
-      ),
-    ).then((added) => {
-      setPhotos([...added.reverse(), ...photos]);
-      if (!main) setMain(added.find((p) => p.kind === 'image') ?? null);
-      toast(`${added.length} file${added.length > 1 ? 's' : ''} added to ${a.name} ${a.no}`);
-    });
+  const upload = async (files: File[]) => {
+    const big = files.filter((f) => f.size > MAX_DOC_BYTES);
+    if (big.length) toast(`${big.map((f) => f.name).join(', ')} is over 10 MB, so it wasn't added`, { warn: true });
+    const ok = files.filter((f) => f.size <= MAX_DOC_BYTES);
+    if (!ok.length) return;
+    try {
+      const body = await Promise.all(
+        ok.map(async (f) => ({ name: f.name, mimeType: f.type || undefined, dataUrl: await readAsDataUrl(f) })),
+      );
+      await add.mutateAsync(body);
+      toast(`${ok.length} file${ok.length > 1 ? 's' : ''} added to ${a.name} ${a.no}`);
+    } catch (e) {
+      toast(`Couldn't add the files: ${(e as Error).message}`, { warn: true });
+    }
   };
   const download = (m: Photo, i: number) => {
     const l = document.createElement('a');
     l.href = m.src;
-    const ext = (/^data:image\/(\w+)/.exec(m.src)?.[1] ?? 'jpg').replace('jpeg', 'jpg');
-    l.download = `${a.no} ${m.kind === 'video' ? 'video' : 'photo'} ${i + 1}.${m.kind === 'video' ? 'mp4' : ext}`;
+    l.download = m.name || `${a.no} ${m.kind === 'video' ? 'video' : 'photo'} ${i + 1}`;
     l.click();
     toast('Downloaded');
   };
@@ -552,26 +557,37 @@ export function AssetPhotos({
             </button>
           </>
         )}
-        <label className="btn sm go">
+        <label className={add.isPending ? 'btn sm go dis' : 'btn sm go'}>
           <Icon name="plus" />
-          Upload
-          <input type="file" hidden multiple accept="image/*,video/*" onChange={(e) => upload(e.target.files)} />
+          {add.isPending ? 'Uploading…' : 'Upload'}
+          <input
+            type="file"
+            hidden
+            multiple
+            accept="image/*,video/*"
+            disabled={add.isPending}
+            onChange={(e) => {
+              const fs = [...(e.target.files ?? [])];
+              e.target.value = '';
+              void upload(fs);
+            }}
+          />
         </label>
       </div>
       {photos.length ? (
         <div className="apstrip" ref={strip}>
           {photos.map((m, i) => {
-            const isMain = m === main;
+            const isMain = m.id === mainId;
             return (
-              <figure key={i} className={isMain ? 'apit main' : 'apit'}>
+              <figure key={m.id} className={isMain ? 'apit main' : 'apit'}>
                 <button type="button" className="apim" aria-label={`Open photo ${i + 1}`} onClick={() => onOpen(i)}>
                   {m.kind === 'video' ? (
                     <>
-                      <video src={m.src} muted />
+                      <video src={m.src} muted preload="metadata" />
                       <span className="apvid">Video</span>
                     </>
                   ) : (
-                    <img src={m.src} alt="" />
+                    <img src={m.src} alt="" loading="lazy" />
                   )}
                 </button>
                 {isMain && <span className="apmainb">Main photo</span>}
@@ -580,10 +596,15 @@ export function AssetPhotos({
                     <button
                       type="button"
                       className="apset"
-                      onClick={() => {
-                        setMain(m);
-                        toast('Main photo changed. It shows on the asset, the job and in the app');
-                      }}
+                      onClick={() =>
+                        setMainPhoto.mutate(
+                          { mainPhotoId: m.id },
+                          {
+                            onSuccess: () => toast('Main photo changed. It shows on the asset, the job and in the app'),
+                            onError: (e) => toast(`Couldn't change it: ${(e as Error).message}`, { warn: true }),
+                          },
+                        )
+                      }
                     >
                       Set as main
                     </button>
@@ -608,8 +629,7 @@ export function AssetPhotos({
                   </button>
                 </span>
                 <figcaption>
-                  {m.job ? 'Job ' + m.job : (m.by ?? 'Uploaded')}
-                  {m.at ? ', ' + dmy(m.at) : ''}
+                  {m.by}, {dmy(m.at)}
                 </figcaption>
               </figure>
             );
@@ -622,19 +642,15 @@ export function AssetPhotos({
         <ConfirmDelete
           title="Delete photo?"
           what={`${photos[del].kind === 'video' ? 'Video' : 'Photo'} ${del + 1} on ${a.name} ${a.no}`}
-          note={
-            photos[del].job
-              ? `It was added on job ${photos[del].job}. The copy on that job's report stays.`
-              : 'This cannot be undone.'
-          }
+          note="This cannot be undone."
           onCancel={() => setDel(null)}
           onConfirm={() => {
             const m = photos[del];
-            const rest = photos.filter((_, j) => j !== del);
-            setPhotos(rest);
-            if (m === main) setMain(rest.find((p) => p.kind !== 'video') ?? null);
             setDel(null);
-            toast('Deleted');
+            remove.mutate(m.id, {
+              onSuccess: () => toast('Deleted'),
+              onError: (e) => toast(`Couldn't delete: ${(e as Error).message}`, { warn: true }),
+            });
           }}
         />
       )}
@@ -668,15 +684,14 @@ export function PhotoBox({
       footer={
         <>
           <small className="muted">
-            {m.job ? 'Job ' + m.job : ''}
-            {m.at ? ', ' + dmy(m.at) : ''}
+            {m.by}, {dmy(m.at)}
           </small>
           <span className="grow" />
           <button
             type="button"
             className="btn"
             onClick={async () => {
-              const b = await (await fetch(m.src)).blob();
+              const b = await (await fetch(m.src, { credentials: 'include' })).blob();
               const ext = (b.type.split('/')[1] || 'jpg').replace('svg+xml', 'svg').replace('jpeg', 'jpg');
               const l = document.createElement('a');
               l.href = URL.createObjectURL(b);
@@ -705,66 +720,6 @@ export function PhotoBox({
           ›
         </button>
       )}
-    </Modal>
-  );
-}
-
-/** "Create quote" / "Quote the remedials": which documents go with the quote (qaAsk). */
-export function QuoteAsk({
-  a,
-  rem,
-  onClose,
-  onStart,
-}: {
-  a: Asset;
-  rem: boolean;
-  onClose: () => void;
-  onStart: (certs: number) => void;
-}) {
-  const h = a.history[0];
-  const [cert, setCert] = useState(true);
-  return (
-    <Modal
-      open
-      title={rem ? 'Quote the remedials' : 'Create quote'}
-      onClose={onClose}
-      className="qamodal"
-      bodyClass="ahb"
-      footer={
-        <>
-          <span className="grow" />
-          <button type="button" className="btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="btn go" onClick={() => onStart(cert && h ? 1 : 0)}>
-            <Icon name="doc" />
-            Start quote
-          </button>
-        </>
-      }
-    >
-      <p className="muted sm" style={{ margin: '0 0 12px' }}>
-        {a.name} {a.no}. Anything ticked goes into the quote&apos;s documents, ready to attach to the email.
-      </p>
-      {h && (
-        <label className="qarow">
-          <span className="ack">
-            <input type="checkbox" checked={cert} onChange={(e) => setCert(e.target.checked)} />
-            <span className="bx">
-              <Icon name="check" />
-            </span>
-          </span>
-          <span>
-            <b>Latest certificate</b>
-            <small>
-              {h.result === 'Pass' ? 'Passed' : 'Failed'} on {dmy(h.date)}, job {h.job}, {h.eng}
-            </small>
-          </span>
-        </label>
-      )}
-      <p className="muted sm" style={{ margin: '10px 0 0' }}>
-        No job card on file for this asset yet.
-      </p>
     </Modal>
   );
 }

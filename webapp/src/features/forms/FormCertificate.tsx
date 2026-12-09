@@ -1,5 +1,4 @@
 import { Fragment, type ReactNode } from 'react';
-import { photoSrc } from '../assets/assetSample';
 import { sigSrc, type Cert, type CertCell, type FormCert, type OldCert } from './certModel';
 
 const None = ({ t = 'Not recorded' }: { t?: string }) => <span className="fcn">{t}</span>;
@@ -187,7 +186,7 @@ function NewCertificate({ c }: { c: FormCert }) {
           <small>Before images</small>
           <div className="fcph">
             {c.imB.map((m, i) => (
-              <img key={i} src={photoSrc(m)} alt="" />
+              <img key={i} src={m} alt="" />
             ))}
           </div>
         </div>
@@ -197,7 +196,7 @@ function NewCertificate({ c }: { c: FormCert }) {
           <small>{c.imB.length ? 'After images' : 'Images'}</small>
           <div className="fcph">
             {c.imA.map((m, i) => (
-              <img key={i} src={photoSrc(m)} alt="" />
+              <img key={i} src={m} alt="" />
             ))}
           </div>
         </div>

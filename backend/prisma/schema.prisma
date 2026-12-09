@@ -738,6 +738,13 @@ model SiteAsset {
   ppmIntervalDays Int       @default(180)
   lastServiceAt   DateTime?
   nextServiceDue  DateTime?
+  description     String?
+  /// When the asset is expected to need replacing.
+  replaceBy       DateTime?
+  /// What is on the asset, e.g. the devices on a panel: [{ n: string, q: number }].
+  partsJson       Json?
+  /// The RecordDocument (entityType "assetPhoto") shown as the asset's main photo.
+  mainPhotoId     Int?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
