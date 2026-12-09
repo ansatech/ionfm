@@ -8,6 +8,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { GmailConnection, InboxMessage } from '@prisma/client';
 import { SendEmailDto } from './dto/send-email.dto';
+import { emailKind } from '../jobs/works-order/works-order-reader';
 import { GmailRepository } from './gmail.repository';
 
 const DEFAULT_REDIRECT_URI = 'https://ionfm.ansatech.uk/api/gmail/callback';
@@ -64,6 +65,25 @@ function extractBodyHtml(payload: any): string {
   }
   return '';
 }
+
+type GmailPart = {
+  filename?: string;
+  mimeType?: string;
+  body?: { attachmentId?: string; data?: string; size?: number };
+  parts?: GmailPart[];
+};
+
+/** Every attached file in a Gmail message payload. */
+function attachmentParts(payload: GmailPart | undefined, out: GmailPart[] = []): GmailPart[] {
+  if (!payload) return out;
+  if (payload.filename && (payload.body?.attachmentId || payload.body?.data)) out.push(payload);
+  for (const p of payload.parts || []) attachmentParts(p, out);
+  return out;
+}
+
+/** Files worth keeping a copy of, so the Inbox can read and preview them: PDFs and pictures up to 10 MB. */
+const KEEP_FILE = (mime: string, name: string, size: number) =>
+  size <= 10 * 1024 * 1024 && (/pdf|^image\//i.test(mime) || /\.(pdf|png|jpe?g|gif|webp)$/i.test(name));
 
 @Injectable()
 export class GmailService {
@@ -269,8 +289,11 @@ export class GmailService {
     const bodyText = extractBodyText(msg.payload) || msg.snippet || '';
     const bodyHtml = extractBodyHtml(msg.payload) || null;
     const isRead = !(msg.labelIds || []).includes('UNREAD');
+    const files = attachmentParts(msg.payload);
+    const existing = await this.repo.findMessageByGmailId(msg.id);
+    const supplierEmails = existing ? [] : await this.repo.supplierEmails();
 
-    return this.repo.upsertMessage({
+    const saved = await this.repo.upsertMessage({
       userId: conn.userId,
       connectionId: conn.id,
       gmailMessageId: msg.id,
@@ -283,7 +306,147 @@ export class GmailService {
       bodyHtml: bodyHtml ? bodyHtml.slice(0, 250000) : null,
       receivedAt: Number.isNaN(receivedAt.getTime()) ? new Date() : receivedAt,
       isRead,
+      toEmail: h('To') || null,
+      messageIdHeader: h('Message-ID') || h('Message-Id') || null,
+      // Sorted once, when the email first arrives; the office can change it after.
+      ...(existing
+        ? {}
+        : {
+            kind: emailKind(
+              subject,
+              bodyText,
+              files.map((f) => f.filename || ''),
+              supplierEmails,
+              fromEmail,
+            ),
+          }),
     });
+
+    if (!existing && files.length) {
+      for (const f of files) {
+        const name = f.filename || 'attachment';
+        const mime = f.mimeType || 'application/octet-stream';
+        const size = Number(f.body?.size) || 0;
+        let data: Buffer | null = null;
+        if (KEEP_FILE(mime, name, size)) {
+          data = f.body?.data
+            ? Buffer.from(f.body.data, 'base64url')
+            : await this.downloadAttachment(token, msg.id, f.body!.attachmentId!).catch(() => null);
+        }
+        await this.repo.createAttachment({
+          messageId: saved.id,
+          filename: name,
+          mimeType: mime,
+          size,
+          gmailAttachmentId: f.body?.attachmentId ?? null,
+          data,
+        });
+      }
+    }
+    return saved;
+  }
+
+  private async downloadAttachment(token: string, gmailMessageId: string, attachmentId: string): Promise<Buffer> {
+    const res = await fetch(
+      `https://gmail.googleapis.com/gmail/v1/users/me/messages/${gmailMessageId}/attachments/${attachmentId}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    const data: any = await res.json().catch(() => ({}));
+    if (!res.ok || !data.data) throw new BadRequestException(data.error?.message || 'Could not download the attachment');
+    return Buffer.from(String(data.data), 'base64url');
+  }
+
+  /**
+   * A token for the shared Inbox. A Gmail sign-in problem comes back as 400 rather than 401, so the
+   * web app doesn't take it for the user's own session running out.
+   */
+  private async inboxToken(conn: GmailConnection): Promise<string> {
+    try {
+      return await this.getValidAccessToken(conn);
+    } catch (e) {
+      if (e instanceof UnauthorizedException) {
+        throw new BadRequestException(`${e.message}. Connect ${conn.gmailEmail} again from the Inbox.`);
+      }
+      throw e;
+    }
+  }
+
+  /** An attachment's bytes, fetched from Gmail when the sync did not keep a copy. */
+  async attachmentData(attachmentId: number): Promise<{ filename: string; mimeType: string; data: Buffer }> {
+    const att = await this.repo.findAttachment(attachmentId);
+    if (!att) throw new NotFoundException('Attachment not found');
+    if (att.data) return { filename: att.filename, mimeType: att.mimeType, data: Buffer.from(att.data) };
+    if (!att.gmailAttachmentId) throw new NotFoundException('The attachment has no content');
+    const conn = await this.repo.findConnectionByIdAnyUser(att.message.connectionId);
+    if (!conn) throw new NotFoundException('The mailbox this email came from is no longer connected');
+    const token = await this.inboxToken(conn);
+    const data = await this.downloadAttachment(token, att.message.gmailMessageId, att.gmailAttachmentId);
+    await this.repo.saveAttachmentData(att.id, data);
+    return { filename: att.filename, mimeType: att.mimeType, data };
+  }
+
+  /**
+   * Replies from the mailbox the email came to, in the same Gmail thread. Returns the address it was
+   * sent from.
+   */
+  async replyTo(messageId: number, dto: { to: string; subject: string; body: string }) {
+    const m = await this.repo.findMessageWithConnection(messageId);
+    if (!m) throw new NotFoundException('Email not found');
+    const conn = m.connection;
+    if (!conn || conn.status !== 'CONNECTED') throw new BadRequestException('Connect the mailbox again to reply');
+    const token = await this.inboxToken(conn);
+    const headers = [
+      `To: ${dto.to}`,
+      `Subject: ${dto.subject}`,
+      ...(m.messageIdHeader ? [`In-Reply-To: ${m.messageIdHeader}`, `References: ${m.messageIdHeader}`] : []),
+      'Content-Type: text/plain; charset="UTF-8"',
+    ];
+    const raw = Buffer.from([...headers, '', dto.body].join('\r\n')).toString('base64url');
+    const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ raw, ...(m.threadId ? { threadId: m.threadId } : {}) }),
+    });
+    const data: any = await res.json().catch(() => ({}));
+    if (!res.ok) throw new BadRequestException(data.error?.message || 'Failed to send the reply');
+    return { ok: true, id: data.id as string, from: conn.gmailEmail };
+  }
+
+  /** Checks every connected mailbox for new email (the shared Inbox's "Check for new email"). */
+  async syncShared() {
+    const accounts = await this.repo.listAllConnections();
+    let synced = 0;
+    const errors: string[] = [];
+    for (const acc of accounts.filter((a) => a.status === 'CONNECTED')) {
+      try {
+        synced += await this.syncConnection(acc);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : 'Sync failed';
+        errors.push(`${acc.gmailEmail}: ${msg}`);
+        await this.repo.updateConnectionById(acc.id, { lastError: msg }).catch(() => {});
+      }
+    }
+    return { synced, errors };
+  }
+
+  /** Every connected mailbox, for the shared Inbox. */
+  async sharedStatus(userId: number) {
+    const env = this.getOAuthEnv();
+    const [accounts, messageCount] = await Promise.all([this.repo.listAllConnections(), this.repo.countAllMessages()]);
+    return {
+      configured: Boolean(env.clientId && env.clientSecret),
+      messageCount,
+      accounts: accounts.map((a) => ({
+        id: a.id,
+        gmailEmail: a.gmailEmail,
+        status: a.status,
+        lastSyncedAt: a.lastSyncedAt,
+        lastError: a.lastError,
+        messageCount: a._count.messages,
+        connectedBy: a.user?.name ?? null,
+        mine: a.userId === userId,
+      })),
+    };
   }
 
   private async startWatchForConnection(conn: GmailConnection, topicName: string) {
@@ -312,7 +475,7 @@ export class GmailService {
   private async syncConnection(conn: GmailConnection) {
     const token = await this.getValidAccessToken(conn);
     const listRes = await fetch(
-      'https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=20',
+      'https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=30&labelIds=INBOX',
       { headers: { Authorization: `Bearer ${token}` } },
     );
     const listData: any = await listRes.json();

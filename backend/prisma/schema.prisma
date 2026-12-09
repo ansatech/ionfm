@@ -514,12 +514,40 @@ model InboxMessage {
   receivedAt     DateTime
   isRead         Boolean  @default(false)
   createdAt      DateTime @default(now())
+  /// Inbox page: the To address, the RFC Message-ID (for replies in the thread) and the kind of email.
+  toEmail         String?
+  messageIdHeader String?
+  /// wo (works order), qreq (quote request), qreply (quote reply), po (purchase order), sup (supplier), query.
+  kind            String?
+  done            Boolean   @default(false)
+  doneAt          DateTime?
+  /// The job or quote (a Job row) the email was linked to or created.
+  jobId           Int?
+  /// What was done with the email, newest last: "Job 1234 created", "Replied 09/12/2026".
+  log             Json?
 
-  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  connection GmailConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection  GmailConnection   @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  attachments InboxAttachment[]
 
   @@index([userId, receivedAt])
   @@index([connectionId, receivedAt])
+}
+
+/// A file attached to an InboxMessage. PDFs and images are downloaded at sync so they can be read and previewed.
+model InboxAttachment {
+  id                Int      @id @default(autoincrement())
+  messageId         Int
+  filename          String
+  mimeType          String   @default("application/octet-stream")
+  size              Int      @default(0)
+  gmailAttachmentId String?
+  data              Bytes?
+  createdAt         DateTime @default(now())
+
+  message InboxMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
 }
 
 model JobAttachment {

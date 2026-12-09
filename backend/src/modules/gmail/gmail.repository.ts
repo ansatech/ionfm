@@ -102,6 +102,9 @@ export class GmailRepository {
     bodyHtml?: string | null;
     receivedAt: Date;
     isRead: boolean;
+    toEmail?: string | null;
+    messageIdHeader?: string | null;
+    kind?: string;
   }) {
     const { gmailMessageId, ...rest } = data;
     return this.prisma.inboxMessage.upsert({
@@ -109,5 +112,58 @@ export class GmailRepository {
       update: rest,
       create: data,
     });
+  }
+
+  findMessageByGmailId(gmailMessageId: string) {
+    return this.prisma.inboxMessage.findUnique({ where: { gmailMessageId }, select: { id: true } });
+  }
+
+  findMessageWithConnection(id: number) {
+    return this.prisma.inboxMessage.findUnique({ where: { id }, include: { connection: true } });
+  }
+
+  createAttachment(data: {
+    messageId: number;
+    filename: string;
+    mimeType: string;
+    size: number;
+    gmailAttachmentId: string | null;
+    data: Buffer | null;
+  }) {
+    return this.prisma.inboxAttachment.create({
+      data: { ...data, data: data.data ? new Uint8Array(data.data) : null },
+      select: { id: true },
+    });
+  }
+
+  findAttachment(id: number) {
+    return this.prisma.inboxAttachment.findUnique({
+      where: { id },
+      include: { message: { select: { connectionId: true, gmailMessageId: true } } },
+    });
+  }
+
+  saveAttachmentData(id: number, data: Buffer) {
+    return this.prisma.inboxAttachment.update({ where: { id }, data: { data: new Uint8Array(data), size: data.length } });
+  }
+
+  findConnectionByIdAnyUser(id: number) {
+    return this.prisma.gmailConnection.findUnique({ where: { id } });
+  }
+
+  listAllConnections() {
+    return this.prisma.gmailConnection.findMany({
+      include: { _count: { select: { messages: true } }, user: { select: { name: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  countAllMessages() {
+    return this.prisma.inboxMessage.count();
+  }
+
+  async supplierEmails(): Promise<string[]> {
+    const rows = await this.prisma.supplier.findMany({ select: { email: true } });
+    return rows.map((r) => r.email || '').filter(Boolean);
   }
 }
