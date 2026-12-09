@@ -1,5 +1,8 @@
 import { Body, Controller, Delete, ForbiddenException, Get, Param, ParseIntPipe, Patch, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { UserRole } from '@prisma/client';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { RolesGuard } from '../../common/guards/roles.guard';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { AuthUser } from '../../common/types/auth-user.type';
 import {
@@ -17,11 +20,13 @@ function guardPeople(entityType: string, user: AuthUser) {
     throw new ForbiddenException('Only directors and office can see staff and subcontractor records');
 }
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(UserRole.DIRECTOR, UserRole.OFFICE)
 @Controller('records')
 export class RecordsController {
   constructor(private readonly records: RecordsService) {}
 
+  @Roles(UserRole.DIRECTOR, UserRole.OFFICE, UserRole.ENGINEER, UserRole.SUBCONTRACTOR)
   @Get('engineer-docs')
   listEngineerDocs() {
     return this.records.listEngineerDocuments();
@@ -47,6 +52,7 @@ export class RecordsController {
     return this.records.deleteDocument(id);
   }
 
+  @Roles(UserRole.DIRECTOR, UserRole.OFFICE, UserRole.ENGINEER, UserRole.SUBCONTRACTOR)
   @Get(':entityType/:entityId/contacts')
   listContacts(
     @Param('entityType') entityType: string,
@@ -68,6 +74,7 @@ export class RecordsController {
     return this.records.createContact(entityType, entityId, dto);
   }
 
+  @Roles(UserRole.DIRECTOR, UserRole.OFFICE, UserRole.ENGINEER, UserRole.SUBCONTRACTOR)
   @Get(':entityType/:entityId/documents')
   listDocuments(
     @Param('entityType') entityType: string,

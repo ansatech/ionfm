@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
+import { ukYmd } from '../../common/uk-time';
 import { ClockRepository } from './clock.repository';
 
-function todayYmd(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+/** Clock entries are kept by UK date, so clocking on just after midnight in BST counts for the right day. */
+const todayYmd = () => ukYmd();
 
 @Injectable()
 export class ClockService {

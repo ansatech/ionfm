@@ -1,16 +1,15 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { JobStatus } from '@prisma/client';
+import { ukHM, ukYmd } from '../../common/uk-time';
 import { PrismaService } from '../../prisma/prisma.service';
 
-function todayYmd(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+const todayYmd = () => ukYmd();
+const nowHM = () => ukHM();
 
-function nowHM(): string {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
+/** Office roles may look at, and act for, any engineer. Engineers and subcontractors only for themselves. */
+const OFFICE_ROLES = ['DIRECTOR', 'OFFICE'];
+/** A failing answer on a check, as the prototype marks it. */
+const isFail = (r: unknown) => r === 'Fail' || r === 'No';
 
 @Injectable()
 export class MobileService {
@@ -33,12 +32,20 @@ export class MobileService {
     });
   }
 
-  private async resolveEngineerId(userId: number, explicitEngineerId?: number): Promise<number> {
-    if (explicitEngineerId) return explicitEngineerId;
+  /**
+   * The engineer whose day to show. Office users may pick any engineer (and fall back to the first one,
+   * for the "Viewing X · Change" picker); engineers and subcontractors only ever get their own record.
+   */
+  private async resolveEngineerId(userId: number, explicitEngineerId?: number, role?: string): Promise<number> {
     const linked = await this.prisma.engineer.findFirst({
       where: { userId },
       select: { id: true },
     });
+    if (!OFFICE_ROLES.includes(role ?? '')) {
+      if (!linked) throw new ForbiddenException('Your account is not linked to an engineer. Ask the office.');
+      return linked.id;
+    }
+    if (explicitEngineerId) return explicitEngineerId;
     if (linked) return linked.id;
     const first = await this.prisma.engineer.findFirst({
       where: { isSubcontractor: false, isActive: true },
@@ -49,9 +56,30 @@ export class MobileService {
     return first.id;
   }
 
-  async getSchedule(userId: number, date?: string, explicitEngineerId?: number) {
+  /** Engineers and subcontractors may only act on their own visits. */
+  async assertCanActOnVisit(user: { id: number; role: string }, visitId: number) {
+    if (OFFICE_ROLES.includes(user.role)) return;
+    const visit = await this.prisma.jobVisit.findUnique({
+      where: { id: visitId },
+      select: { engineer: { select: { userId: true } } },
+    });
+    if (!visit) throw new NotFoundException('Visit not found');
+    if (visit.engineer.userId !== user.id) throw new ForbiddenException('This visit is not yours');
+  }
+
+  /** Engineers and subcontractors may only work on jobs they have a visit on or are assigned to. */
+  async assertCanActOnJob(user: { id: number; role: string }, jobId: number) {
+    if (OFFICE_ROLES.includes(user.role)) return;
+    const [visit, assignment] = await Promise.all([
+      this.prisma.jobVisit.findFirst({ where: { jobId, engineer: { userId: user.id } }, select: { id: true } }),
+      this.prisma.jobAssignment.findFirst({ where: { jobId, engineer: { userId: user.id } }, select: { id: true } }),
+    ]);
+    if (!visit && !assignment) throw new ForbiddenException('This job is not yours');
+  }
+
+  async getSchedule(userId: number, date?: string, explicitEngineerId?: number, role?: string) {
     const targetDate = date || todayYmd();
-    const engineerId = await this.resolveEngineerId(userId, explicitEngineerId);
+    const engineerId = await this.resolveEngineerId(userId, explicitEngineerId, role);
 
     const [engineer, visits, clockEntry] = await Promise.all([
       this.prisma.engineer.findUnique({
@@ -96,10 +124,8 @@ export class MobileService {
       engineer,
       clock: clockEntry
         ? {
-            on: clockEntry.clockedOnAt.toISOString().slice(11, 16),
-            off: clockEntry.clockedOffAt
-              ? clockEntry.clockedOffAt.toISOString().slice(11, 16)
-              : undefined,
+            on: ukHM(clockEntry.clockedOnAt),
+            off: clockEntry.clockedOffAt ? ukHM(clockEntry.clockedOffAt) : undefined,
           }
         : {},
       visits,
@@ -288,6 +314,11 @@ export class MobileService {
     assetId: number,
     body: {
       answers: (string | null)[];
+      /** The same answers under the web certificate's name; either may be sent. */
+      res?: (string | null)[];
+      /** Extra fields, comments, tables and extras from the sheet, as the web's certificate builder reads them. */
+      data?: { f?: Record<string, unknown>; cmt?: string; t?: Record<string, unknown>; x?: Record<string, unknown> };
+      cname?: string;
       condition: string;
       remedialNotes?: string;
     },
@@ -298,14 +329,18 @@ export class MobileService {
     });
     if (!jobAsset) throw new NotFoundException('Job asset not found');
 
-    const hasFail = body.answers.includes('Fail');
+    const answers = Array.isArray(body.answers) ? body.answers : Array.isArray(body.res) ? body.res : [];
+    const hasFail = answers.some(isFail);
     const updated = await this.prisma.jobAsset.update({
       where: { id: jobAsset.id },
       data: {
         formStatus: hasFail ? 'REMEDIALS' : 'DONE',
         condition: body.condition,
         remedialNotes: body.remedialNotes?.trim() || null,
-        formDataJson: { answers: body.answers },
+        // Kept whole, so the web's certificates (buildCert) get the sheet's fields and tables too.
+        formDataJson: JSON.parse(
+          JSON.stringify({ answers, res: answers, data: body.data ?? {}, ...(body.cname ? { cname: body.cname } : {}) }),
+        ),
         completedBy: actorName,
         completedAt: new Date(),
       },
@@ -456,8 +491,8 @@ export class MobileService {
     }));
   }
 
-  async getMe(userId: number, explicitEngineerId?: number) {
-    const engineerId = await this.resolveEngineerId(userId, explicitEngineerId);
+  async getMe(userId: number, explicitEngineerId?: number, role?: string) {
+    const engineerId = await this.resolveEngineerId(userId, explicitEngineerId, role);
     const [engineer, stock, suppliers] = await Promise.all([
       this.prisma.engineer.findUnique({
         where: { id: engineerId },

@@ -1,5 +1,8 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { UserRole } from '@prisma/client';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { RolesGuard } from '../../common/guards/roles.guard';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { AddActivityDto } from './dto/add-activity.dto';
@@ -15,17 +18,21 @@ import { QuoteAcceptDto, QuoteChaseDto, QuoteSentDto } from './dto/quote.dto';
 import { RaisePoDto } from './dto/raise-po.dto';
 import { UpdateJobDto } from './dto/update-job.dto';
 import { CreateVisitDto, MoveVisitsDto, UpdateVisitDto } from './dto/visit.dto';
+import { PrismaService } from '../../prisma/prisma.service';
 import { JobsService } from './jobs.service';
 import { WorksOrderService } from './works-order/works-order.service';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(UserRole.DIRECTOR, UserRole.OFFICE)
 @Controller('jobs')
 export class JobsController {
   constructor(
     private readonly jobs: JobsService,
     private readonly worksOrders: WorksOrderService,
+    private readonly prisma: PrismaService,
   ) {}
 
+  @Roles(UserRole.DIRECTOR, UserRole.OFFICE, UserRole.ENGINEER, UserRole.SUBCONTRACTOR)
   @Get()
   list(@Query() query: JobQueryDto) {
     return this.jobs.list(query);
@@ -41,6 +48,7 @@ export class JobsController {
     return this.jobs.schedule(from, to);
   }
 
+  @Roles(UserRole.DIRECTOR, UserRole.OFFICE, UserRole.ENGINEER, UserRole.SUBCONTRACTOR)
   @Get('visits/list')
   listVisits(
     @Query('date') date?: string,
@@ -67,6 +75,7 @@ export class JobsController {
     return this.jobs.bulkStatus(dto, user.name);
   }
 
+  @Roles(UserRole.DIRECTOR, UserRole.OFFICE, UserRole.ENGINEER, UserRole.SUBCONTRACTOR)
   @Get(':id')
   get(@Param('id', ParseIntPipe) id: number) {
     return this.jobs.get(id);
@@ -133,12 +142,23 @@ export class JobsController {
     return this.jobs.raisePo(id, dto, user.name);
   }
 
+  @Roles(UserRole.DIRECTOR, UserRole.OFFICE, UserRole.ENGINEER, UserRole.SUBCONTRACTOR)
   @Post(':id/attachments')
-  addAttachment(
+  async addAttachment(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: AddAttachmentDto,
     @CurrentUser() user: AuthUser,
   ) {
+    // Engineers and subcontractors may only add photos and files to jobs they have a visit on or are assigned to.
+    if (user.role !== UserRole.DIRECTOR && user.role !== UserRole.OFFICE) {
+      // :id is a job id or a job number, as JobsService.get accepts.
+      const mine = { OR: [{ jobId: id }, { job: { jobNumber: id } }], engineer: { userId: user.id } };
+      const [visit, assignment] = await Promise.all([
+        this.prisma.jobVisit.findFirst({ where: mine, select: { id: true } }),
+        this.prisma.jobAssignment.findFirst({ where: mine, select: { id: true } }),
+      ]);
+      if (!visit && !assignment) throw new ForbiddenException('This job is not yours');
+    }
     return this.jobs.addAttachment(id, dto, user.name);
   }
 

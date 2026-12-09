@@ -29,27 +29,29 @@ export class MobileController {
     @Query('date') date?: string,
     @Query('engineerId') engineerId?: string,
   ) {
-    return this.mobile.getSchedule(user.id, date, engineerId ? Number(engineerId) : undefined);
+    return this.mobile.getSchedule(user.id, date, engineerId ? Number(engineerId) : undefined, user.role);
   }
 
   @Post('visits/:visitId/travel')
-  startTravel(
+  async startTravel(
     @Param('visitId', ParseIntPipe) visitId: number,
     @CurrentUser() user: AuthUser,
   ) {
+    await this.mobile.assertCanActOnVisit(user, visitId);
     return this.mobile.startTravel(visitId, user.name);
   }
 
   @Post('visits/:visitId/arrive')
-  arriveOnSite(
+  async arriveOnSite(
     @Param('visitId', ParseIntPipe) visitId: number,
     @CurrentUser() user: AuthUser,
   ) {
+    await this.mobile.assertCanActOnVisit(user, visitId);
     return this.mobile.arriveOnSite(visitId, user.name);
   }
 
   @Post('visits/:visitId/complete')
-  completeVisit(
+  async completeVisit(
     @Param('visitId', ParseIntPipe) visitId: number,
     @Body()
     body: {
@@ -63,34 +65,40 @@ export class MobileController {
     },
     @CurrentUser() user: AuthUser,
   ) {
+    await this.mobile.assertCanActOnVisit(user, visitId);
     return this.mobile.completeVisit(visitId, body, user.name);
   }
 
   @Post('visits/:visitId/reopen')
-  reopenVisit(
+  async reopenVisit(
     @Param('visitId', ParseIntPipe) visitId: number,
     @CurrentUser() user: AuthUser,
   ) {
+    await this.mobile.assertCanActOnVisit(user, visitId);
     return this.mobile.reopenVisit(visitId, user.name);
   }
 
   @Post('jobs/:jobId/assets/:assetId/form')
-  saveAssetForm(
+  async saveAssetForm(
     @Param('jobId', ParseIntPipe) jobId: number,
     @Param('assetId', ParseIntPipe) assetId: number,
     @Body()
     body: {
       answers: (string | null)[];
+      res?: (string | null)[];
+      data?: { f?: Record<string, unknown>; cmt?: string; t?: Record<string, unknown>; x?: Record<string, unknown> };
+      cname?: string;
       condition: string;
       remedialNotes?: string;
     },
     @CurrentUser() user: AuthUser,
   ) {
+    await this.mobile.assertCanActOnJob(user, jobId);
     return this.mobile.saveAssetForm(jobId, assetId, body, user.name);
   }
 
   @Post('jobs/:jobId/materials')
-  addMaterials(
+  async addMaterials(
     @Param('jobId', ParseIntPipe) jobId: number,
     @Body()
     body: {
@@ -105,11 +113,12 @@ export class MobileController {
     },
     @CurrentUser() user: AuthUser,
   ) {
+    await this.mobile.assertCanActOnJob(user, jobId);
     return this.mobile.addMaterials(jobId, body, user.name);
   }
 
   @Post('jobs/:jobId/po')
-  raisePo(
+  async raisePo(
     @Param('jobId', ParseIntPipe) jobId: number,
     @Body()
     body: {
@@ -120,6 +129,7 @@ export class MobileController {
     },
     @CurrentUser() user: AuthUser,
   ) {
+    await this.mobile.assertCanActOnJob(user, jobId);
     return this.mobile.raisePo(jobId, body, user.name);
   }
 
@@ -133,6 +143,6 @@ export class MobileController {
     @CurrentUser() user: AuthUser,
     @Query('engineerId') engineerId?: string,
   ) {
-    return this.mobile.getMe(user.id, engineerId ? Number(engineerId) : undefined);
+    return this.mobile.getMe(user.id, engineerId ? Number(engineerId) : undefined, user.role);
   }
 }
