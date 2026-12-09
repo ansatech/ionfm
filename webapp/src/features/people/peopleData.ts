@@ -1,9 +1,7 @@
 import { ITEMS, SUPPLIERS, poAll, supInvs, type Po } from '../pos/poData';
-import sample from './peopleSample.json';
 
-/* The prototype's suppliers and van stock (rcX for sup). Stage 1 shows its sample data. It shares the
-   purchase orders' store, so a change on either page shows on both until the tab is reloaded. Staff and
-   subcontractors come from the API (peopleApi.ts, peopleConst.ts). */
+/* Suppliers' details and van stock, loaded from and saved to the API through the purchase orders' store
+   (pos/poData.ts). Staff and subcontractors come from the API (peopleApi.ts, peopleConst.ts). */
 
 export type RecDoc = {
   name: string;
@@ -45,19 +43,11 @@ export type VanUse = {
 };
 export type VanLog = { d: string; who: string; t: string; po: string };
 
-const S0 = sample as unknown as {
-  sups: Record<string, SupX>;
-  vans: Record<string, StockLine[]>;
-  vanlog: VanLog[];
-  used: VanUse[];
-};
-
-export const SUPX: Record<string, SupX> = structuredClone(S0.sups);
+/** Suppliers' extra details, filled from the API (people/supSync). */
+export const SUPX: Record<string, SupX> = {};
 /** Vans with stock. Empty until van stock is read from the API. */
 export const ENGS: Engineer[] = [];
-export const VANSTOCK: Record<string, StockLine[]> = structuredClone(S0.vans);
-export const VANLOG: VanLog[] = structuredClone(S0.vanlog);
-export const VANUSED: VanUse[] = S0.used;
+export const VANSTOCK: Record<string, StockLine[]> = {};
 
 /** Make sure an engineer's van has a stock list, so the Van stock tab can open. */
 export const ensureVan = (code: string) => {
@@ -80,27 +70,6 @@ export const supTerms = (sup: string) => SUPPLIERS[sup]?.terms || '';
 export const supItems = (sup: string) => ITEMS.map((it, i) => ({ it, i })).filter((o) => o.it.sup === sup);
 
 /* ---------- new records ---------- */
-/** The prototype's string hash and the made-up digits it builds sample numbers from (rcH, rcDig, rcDom). */
-export const hash = (s: string) => {
-  let h = 7;
-  for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return h;
-};
-export const digits = (s: string, n: number) => {
-  let h = hash(s);
-  let o = '';
-  while (o.length < n) {
-    h = (h * 1103515245 + 12345) >>> 0;
-    o += String(h % 10);
-  }
-  return o;
-};
-export const domain = (n: string) =>
-  n
-    .toLowerCase()
-    .replace(/[^a-z]/g, '')
-    .slice(0, 16) + '.co.uk';
-
 /** A new supplier: just the name, the rest is filled in on its page (rcNewGo). Saved by people/supSync. */
 export function addSupplier(n: string) {
   SUPPLIERS[n] = {
