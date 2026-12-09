@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { NavLink, useLocation } from 'react-router';
-import { NAV, PAGES, type NavEntry, type PageKey } from '../../app/navigation';
+import { NAV, NAV_BADGE, PAGES, type NavEntry, type PageKey } from '../../app/navigation';
 import { useOpenJobs } from '../../features/jobs/job/openJobsStore';
 import { useNewJob } from '../../features/jobs/new/newJobStore';
 import { Icon } from '../ui/Icon';
@@ -10,6 +10,7 @@ type Tip = { text: string; top: number; left: number; path: string } | null;
 type Fly = { top: number; left: number; path: string } | null;
 
 const FLY_CLOSE_DELAY = 180;
+const ENGINEER_APP_URL = 'https://ionfm-mobile.ansatech.uk/';
 
 /** Narrow icon rail with hover tooltips and the "Team and suppliers" fly-out. */
 export function SidebarNav() {
@@ -65,18 +66,21 @@ export function SidebarNav() {
   const renderEntry = (entry: NavEntry) => {
     if (entry.kind === 'page') {
       const p = PAGES[entry.key];
+      const badge = NAV_BADGE[p.key];
       return (
         <NavLink
           key={p.key}
           to={p.path}
+          data-nav={p.key}
           className={isActive(p.key) ? 'on' : undefined}
           aria-label={p.label}
-          onMouseEnter={(e) => showTip(e, p.label)}
+          onMouseEnter={(e) => showTip(e, badge ? `${p.label} (${badge})` : p.label)}
           onMouseLeave={hideTip}
           onClick={hideTip}
         >
           <Icon name={p.icon} />
           <span>{p.label}</span>
+          {badge ? <span className="badge">{badge}</span> : null}
         </NavLink>
       );
     }
@@ -105,7 +109,7 @@ export function SidebarNav() {
 
   return (
     <>
-      <nav className="nav" aria-label="Main navigation">
+      <nav className="nav" id="nav" aria-label="Main navigation">
         {NAV.map((section) => (
           <div key={section.heading ?? 'main'} style={{ display: 'contents' }}>
             {section.heading && <div className="navh">{section.heading}</div>}
@@ -147,6 +151,32 @@ export function SidebarNav() {
         </>,
         document.body,
       )}
+
+      <a
+        className="phbtn"
+        style={{ textDecoration: 'none' }}
+        href={ENGINEER_APP_URL}
+        target="_blank"
+        rel="noreferrer"
+        aria-label="Open the engineer app"
+        onMouseEnter={(e) => showTip(e, 'Engineer app')}
+        onMouseLeave={hideTip}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          className="ico"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.8}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+          <path d="M10.5 18.5h3" />
+        </svg>
+        <span>App</span>
+      </a>
     </>
   );
 }
