@@ -22,6 +22,8 @@ export type NewSite = { clientId: number; name: string; address?: string; postco
 /** Body of POST /api/jobs (CreateJobDto), the fields the New job page sends. */
 export type CreateJobBody = {
   type: JobListItem['type'];
+  /** Quotes only: the kind of job the work becomes. */
+  quoteFor?: Exclude<JobListItem['type'], 'QUOTE'>;
   name: string;
   category: string;
   clientId: number;

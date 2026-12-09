@@ -25,6 +25,24 @@ export class JobsRepository {
     });
   }
 
+  /** Every quote (a job of type QUOTE) with what the quotes list shows. */
+  findAllQuotes() {
+    return this.prisma.job.findMany({
+      where: { type: 'QUOTE' },
+      include: {
+        client: { select: { id: true, name: true } },
+        site: { select: { id: true, name: true, postcode: true } },
+        assignments: { include: { engineer: { select: { id: true, code: true, name: true, avatarColor: true } } } },
+        visits: {
+          select: { id: true, date: true, startTime: true, endTime: true, outcome: true, engineerId: true },
+          orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+        },
+        costLines: { where: { billable: true }, select: { qty: true, unitSell: true } },
+      },
+      orderBy: { jobNumber: 'desc' },
+    });
+  }
+
   findByIdOrNumber(idOrNo: number) {
     return this.prisma.job.findFirst({
       where: { OR: [{ id: idOrNo }, { jobNumber: idOrNo }] },

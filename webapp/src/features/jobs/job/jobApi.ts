@@ -1,3 +1,4 @@
+import type { QuoteFor, QuoteStatus } from '../../quotes/quotesApi';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../api/client';
 import { jobKeys } from '../jobsApi';
@@ -42,6 +43,11 @@ export type JobDetail = Omit<JobListItem, 'visits'> & {
   costLines: CostLine[];
   purchaseOrders: PurchaseOrder[];
   invoices: Invoice[];
+  /** Quotes only (type QUOTE). */
+  quoteStatus: QuoteStatus | null;
+  quoteFor: QuoteFor | null;
+  quoteSentAt: string | null;
+  convertedJobNo: number | null;
   /** The detail includes the whole client; these are the extra fields used. */
   client: { paymentTermsDays?: number; invoiceEmail?: string | null };
 };

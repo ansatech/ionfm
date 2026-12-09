@@ -16,18 +16,25 @@ type Props = {
   /** The New job tab is the current page. */
   activeNew?: boolean;
   actions?: ReactNode;
+  /** Shown on the Quotes list, so the first tab leads back to Quotes. */
+  quotes?: boolean;
 };
 
-export function WorkspaceTabs({ activeJob, activeNew, actions }: Props) {
+export function WorkspaceTabs({ activeJob, activeNew, actions, quotes }: Props) {
   const jobs = useOpenJobs();
   const newJob = useNewJob();
   const navigate = useNavigate();
   if (!jobs.length && !newJob && !actions) return null;
+  // As the prototype's wsTabs: on a quote, the new quote form or the Quotes list, the first tab is Quotes.
+  const quoteContext =
+    quotes || (activeNew && !!newJob?.quote) || jobs.some((j) => j.jobNumber === activeJob && j.type === 'QUOTE');
+  const newWhat = newJob?.quote ? 'quote' : 'job';
 
   const closeNew = () => {
-    if (newJob && isStarted(newJob) && !window.confirm('Close the new job and lose what you have filled in?')) return;
+    if (newJob && isStarted(newJob) && !window.confirm(`Close the new ${newWhat} and lose what you have filled in?`))
+      return;
     newJobStore.close();
-    if (activeNew) navigate('/jobs');
+    if (activeNew) navigate(newJob?.quote ? '/quotes' : '/jobs');
   };
 
   const close = (jobNumber: number) => {
@@ -36,16 +43,23 @@ export function WorkspaceTabs({ activeJob, activeNew, actions }: Props) {
     const left = openJobsStore.close(jobNumber);
     if (jobNumber === activeJob) {
       const next = left.at(-1);
-      navigate(next ? `/jobs/${next.jobNumber}` : '/jobs');
+      navigate(next ? `/jobs/${next.jobNumber}` : open?.type === 'QUOTE' ? '/quotes' : '/jobs');
     }
   };
 
   return (
     <div className="wst" role="tablist">
-      <NavLink to="/jobs" end className={({ isActive }) => (isActive ? 'wt on' : 'wt')}>
-        <Icon name="jobs" />
-        Jobs
-      </NavLink>
+      {quoteContext ? (
+        <NavLink to="/quotes" end className={({ isActive }) => (isActive ? 'wt on' : 'wt')}>
+          <Icon name="quote" />
+          Quotes
+        </NavLink>
+      ) : (
+        <NavLink to="/jobs" end className={({ isActive }) => (isActive ? 'wt on' : 'wt')}>
+          <Icon name="jobs" />
+          Jobs
+        </NavLink>
+      )}
       {jobs.map((j) => {
         const type = j.type === 'QUOTE' ? null : JOB_TYPES[j.type];
         return (
@@ -64,7 +78,11 @@ export function WorkspaceTabs({ activeJob, activeNew, actions }: Props) {
             }}
           >
             {type && <span className={`ttag ${type.cls}`}>{type.label}</span>}
-            <span className="num">{j.jobNumber}</span>
+            {j.type === 'QUOTE' && <span className="ttag quote">Quote</span>}
+            <span className="num">
+              {j.type === 'QUOTE' ? 'QU-' : ''}
+              {j.jobNumber}
+            </span>
             {j.name && <span className="wtn">{short(j.name)}</span>}
             {j.draft && <span className="wdot" title="Unsaved changes" />}
             <button
@@ -96,11 +114,12 @@ export function WorkspaceTabs({ activeJob, activeNew, actions }: Props) {
           }}
         >
           <span className="wdot" />
-          New job{newJob.name.trim() ? `: ${short(newJob.name.trim())}` : ''}
+          New {newWhat}
+          {newJob.name.trim() ? `: ${short(newJob.name.trim())}` : ''}
           <button
             type="button"
             className="wx"
-            aria-label="Close the new job"
+            aria-label={`Close the new ${newWhat}`}
             onClick={(e) => {
               e.stopPropagation();
               closeNew();

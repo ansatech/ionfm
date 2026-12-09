@@ -35,6 +35,16 @@ export class CreateJobDto {
   @IsEnum(JobType)
   type!: JobType;
 
+  /** Quotes only: the kind of job the work becomes once accepted. */
+  @IsOptional()
+  @IsEnum(JobType)
+  quoteFor?: JobType;
+
+  /** Quotes only: the job number the quote was raised from. */
+  @IsOptional()
+  @IsInt()
+  fromJobNo?: number;
+
   @IsString()
   name!: string;
 

@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { Icon } from '../../../components/ui/Icon';
 import { PopoverMenu } from '../../../components/ui/PopoverMenu';
+import { QuoteStatusPill } from '../../quotes/QuoteStatusPill';
 import { StatusPill } from '../components/StatusPill';
 import { JOB_TYPES, PRIORITIES, priorityLabel } from '../jobMeta';
 import { countdownText, gbp, slaLight } from '../jobList';
@@ -30,10 +31,12 @@ export function JobHeader({ job, draft, change, now, clientName, site, onEdit }:
   const [priOpen, setPriOpen] = useState(false);
   const closePri = useCallback(() => setPriOpen(false), []);
 
+  const isQuote = draft.type === 'QUOTE';
   const type = draft.type === 'QUOTE' ? null : JOB_TYPES[draft.type];
+  const quoteFor = isQuote && job.quoteFor ? JOB_TYPES[job.quoteFor] : null;
   const isService = draft.type === 'SERVICE';
   const planned = draft.priority === 7 && draft.type === 'CALL';
-  const showDeadline = draft.type !== 'PROJECT';
+  const showDeadline = draft.type !== 'PROJECT' && !isQuote;
 
   // Countdown reflects unsaved priority/target changes, as in the prototype.
   const live = {
@@ -61,7 +64,12 @@ export function JobHeader({ job, draft, change, now, clientName, site, onEdit }:
       <div className="jptop">
         <div className="jpk">
           {type && <span className={`ttag ${type.cls}`}>{type.label}</span>}
-          <span className="jpno num">{job.jobNumber}</span>
+          {isQuote && <span className="ttag quote">Quote</span>}
+          <span className="jpno num">
+            {isQuote ? 'QU-' : ''}
+            {job.jobNumber}
+          </span>
+          {quoteFor && <span className="jpcat">{quoteFor.label}</span>}
           {draft.category && <span className="jpcat">{draft.category}</span>}
         </div>
         <h1 className="jpt">{draft.name.trim() || site?.name || 'Untitled job'}</h1>
@@ -72,14 +80,22 @@ export function JobHeader({ job, draft, change, now, clientName, site, onEdit }:
           <div className="jpcell">
             <small>Status</small>
             <div>
-              <StatusPill
-                status={draft.status}
-                subStatus={draft.subStatus}
-                onChange={(status, subStatus) => change({ status, subStatus })}
-              />
+              {isQuote ? (
+                <QuoteStatusPill
+                  jobNumber={job.jobNumber}
+                  status={job.quoteStatus ?? 'draft'}
+                  convertedJobNo={job.convertedJobNo}
+                />
+              ) : (
+                <StatusPill
+                  status={draft.status}
+                  subStatus={draft.subStatus}
+                  onChange={(status, subStatus) => change({ status, subStatus })}
+                />
+              )}
             </div>
           </div>
-          <div className="jpcell">
+          <div className="jpcell" hidden={isQuote}>
             <small>{isService ? 'Type' : 'Priority'}</small>
             {isService ? (
               <span className="prb pserv">PPM</span>

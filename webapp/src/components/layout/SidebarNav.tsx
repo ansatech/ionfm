@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouse
 import { createPortal } from 'react-dom';
 import { NavLink, useLocation } from 'react-router';
 import { NAV, PAGES, type NavEntry, type PageKey } from '../../app/navigation';
+import { useOpenJobs } from '../../features/jobs/job/openJobsStore';
+import { useNewJob } from '../../features/jobs/new/newJobStore';
 import { Icon } from '../ui/Icon';
 
 type Tip = { text: string; top: number; left: number; path: string } | null;
@@ -20,7 +22,17 @@ export function SidebarNav() {
   const flyTimer = useRef<number | undefined>(undefined);
   const groupBtn = useRef<HTMLButtonElement>(null);
 
-  const isActive = (key: PageKey) => pathname === PAGES[key].path || pathname.startsWith(`${PAGES[key].path}/`);
+  const openJobs = useOpenJobs();
+  const newJob = useNewJob();
+  // A quote opens on the job page (/jobs/N) and a new quote on /jobs/new; both belong to Quotes, as in the prototype.
+  const jobNo = /^\/jobs\/(\d+)$/.exec(pathname)?.[1];
+  const onQuote =
+    (jobNo !== undefined && openJobs.some((j) => j.jobNumber === Number(jobNo) && j.type === 'QUOTE')) ||
+    (pathname === '/jobs/new' && !!newJob?.quote);
+  const isActive = (key: PageKey) =>
+    onQuote && (key === 'jobs' || key === 'quotes')
+      ? key === 'quotes'
+      : pathname === PAGES[key].path || pathname.startsWith(`${PAGES[key].path}/`);
 
   const showTip = (e: ReactMouseEvent<HTMLElement>, text: string) => {
     const r = e.currentTarget.getBoundingClientRect();

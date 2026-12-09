@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { Icon, type IconName } from '../../components/ui/Icon';
 import { useToast } from '../../components/ui/toastContext';
 import { useNow } from '../../hooks/useNow';
 import { useContacts } from '../clients/clientsApi';
 import { WorkspaceTabs } from '../jobs/job/WorkspaceTabs';
 import { dmy } from '../jobs/jobList';
-import { newJobStore } from '../jobs/new/newJobStore';
+import { NewJobButton } from '../jobs/new/NewJobButton';
 import { DocumentsCard } from '../records/DocumentsCard';
 import { useDocuments } from '../records/documentsApi';
 import { HistoryCard } from '../records/HistoryCard';
@@ -25,7 +25,6 @@ const TABS: { key: string; label: string; icon: IconName }[] = [
 export function SitePage() {
   const id = Number(useParams().siteId);
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
   const q = useSite(id);
   const contacts = useContacts('site', id);
   const docs = useDocuments('site', id);
@@ -96,18 +95,7 @@ export function SitePage() {
             {cell('Open jobs', s.openJobs)}
           </div>
           <div className="rcha">
-            <button
-              type="button"
-              className="btn go"
-              onClick={() => {
-                newJobStore.open();
-                newJobStore.update({ clientId: s.client.id, siteId: s.id });
-                navigate('/jobs/new');
-              }}
-            >
-              <Icon name="plus" />
-              New job
-            </button>
+            <NewJobButton preset={{ clientId: s.client.id, siteId: s.id }} />
           </div>
         </div>
         <nav className="jtabs jnav rcjt" role="tablist">

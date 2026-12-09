@@ -83,6 +83,10 @@ export function JobPage() {
     );
   }
 
+  const isQuote = job.type === 'QUOTE';
+  /** "Job 1201" or "Quote QU-1201". */
+  const what = isQuote ? `Quote QU-${job.jobNumber}` : `Job ${job.jobNumber}`;
+
   const change = (patch: Partial<JobDraft>) => {
     const next = { ...draft, ...patch };
     openJobsStore.setDraft(job.jobNumber, hasChanges(job, next) ? next : undefined);
@@ -91,13 +95,13 @@ export function JobPage() {
   const closeTab = () => {
     const left = openJobsStore.close(job.jobNumber);
     const next = left.at(-1);
-    navigate(next ? `/jobs/${next.jobNumber}` : '/jobs');
+    navigate(next ? `/jobs/${next.jobNumber}` : isQuote ? '/quotes' : '/jobs');
   };
 
   const save = (finish: boolean) => {
     if (draft.siteId === null) {
       setEditingJob(job.jobNumber);
-      toast('Choose a site for the job before saving', { warn: true });
+      toast(`Choose a site for the ${isQuote ? 'quote' : 'job'} before saving`, { warn: true });
       return;
     }
     const patch = draftChanges(job, draft);
@@ -112,7 +116,7 @@ export function JobPage() {
         onSuccess: () => {
           openJobsStore.setDraft(job.jobNumber, undefined);
           if (finish) {
-            toast(`Job ${job.jobNumber} saved`);
+            toast(`${what} saved`);
             closeTab();
           } else toast('Changes saved');
         },
@@ -122,7 +126,7 @@ export function JobPage() {
   };
 
   const cancel = () => {
-    toast(dirty ? `Job ${job.jobNumber} closed without saving` : `Job ${job.jobNumber} closed`);
+    toast(dirty ? `${what} closed without saving` : `${what} closed`);
     closeTab();
   };
 
@@ -152,7 +156,7 @@ export function JobPage() {
         Save
       </button>
       <button type="button" className="btn go" onClick={() => save(true)} disabled={update.isPending}>
-        Save and finish
+        {isQuote ? 'Save and close' : 'Save and finish'}
       </button>
     </>
   );
@@ -194,7 +198,7 @@ export function JobPage() {
           {tabButton('job', 'jobs', 'Job')}
           {tabButton('costs', 'inv', 'Costs')}
           {tabButton('po', 'po', 'Purchase orders', openPos ? String(openPos) : undefined)}
-          {(currentInvoice || tab === 'invoice') && tabButton('invoice', 'inv', 'Invoice')}
+          {!isQuote && (currentInvoice || tab === 'invoice') && tabButton('invoice', 'inv', 'Invoice')}
         </nav>
       </section>
       <div className="jlay">

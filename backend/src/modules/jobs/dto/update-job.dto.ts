@@ -1,5 +1,20 @@
 import { JobStatus, JobType } from '@prisma/client';
-import { Allow, IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
+import {
+  Allow,
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  MaxLength,
+  Max,
+  Min,
+} from 'class-validator';
+
+export const QUOTE_STATUSES = ['draft', 'sent', 'accepted', 'declined', 'archived'] as const;
 
 export class UpdateJobDto {
   @IsOptional()
@@ -160,4 +175,18 @@ export class UpdateJobDto {
   @IsOptional()
   @IsString()
   reportSentTo?: string | null;
+
+  /** Quotes only. */
+  @IsOptional()
+  @IsIn(QUOTE_STATUSES)
+  quoteStatus?: (typeof QUOTE_STATUSES)[number];
+
+  @IsOptional()
+  @IsEnum(JobType)
+  quoteFor?: JobType;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  quoteLostReason?: string | null;
 }

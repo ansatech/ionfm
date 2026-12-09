@@ -264,8 +264,19 @@ export class JobsService {
     if (site.clientId !== clientId) throw new BadRequestException('The site does not belong to that client');
   }
 
+  /** Every quote, with its value (billable cost lines, else the quoted value) and next site visit. */
+  async listQuotes() {
+    const quotes = await this.repo.findAllQuotes();
+    return quotes.map(({ costLines, ...q }) => {
+      const priced = costLines.reduce((sum, l) => sum + l.qty * l.unitSell, 0);
+      return { ...q, quoteValue: Math.round((priced || q.value || 0) * 100) / 100 };
+    });
+  }
+
   async create(dto: CreateJobDto, actorName: string) {
     await this.assertSiteOfClient(dto.siteId, dto.clientId);
+    const isQuote = dto.type === 'QUOTE';
+    if (dto.quoteFor === 'QUOTE') throw new BadRequestException('A quote must be for a call-out, PPM, project or installation');
     const nextNo = (await this.repo.getMaxJobNumber()) + 1;
     const visitEngIds = dto.initialVisit?.engineerIds || [];
     const engIds = Array.from(new Set([...(dto.engineerIds || []), ...visitEngIds]));
@@ -304,6 +315,9 @@ export class JobsService {
       engineerNoteImportant: dto.engineerNoteImportant ?? false,
       internalNotes: dto.internalNotes || null,
       extrasJson: dto.extrasJson ? (dto.extrasJson as Prisma.InputJsonValue) : undefined,
+      ...(isQuote
+        ? { quoteStatus: 'draft', quoteFor: dto.quoteFor ?? 'CALL', fromJobNo: dto.fromJobNo ?? null }
+        : {}),
       // A quoted price goes in the costs as a "Works as quoted" line, so later cost
       // lines add to it instead of replacing the job's value.
       costLines:
@@ -344,7 +358,9 @@ export class JobsService {
         create: {
           actorName,
           kind: 'created',
-          message: `Job #${nextNo} created (${dto.category})`,
+          message: isQuote
+            ? `Quote QU-${nextNo} created${dto.fromJobNo ? ` from job ${dto.fromJobNo}` : ''} (${dto.category})`
+            : `Job #${nextNo} created (${dto.category})`,
         },
       },
     });
@@ -376,6 +392,18 @@ export class JobsService {
     }
 
     const activityMessages: string[] = [];
+    const quoteFields = dto.quoteStatus !== undefined || dto.quoteFor !== undefined || dto.quoteLostReason !== undefined;
+    if (quoteFields && existing.type !== 'QUOTE' && dto.type !== 'QUOTE') {
+      throw new BadRequestException('Only quotes have a quote status');
+    }
+    if (dto.quoteFor === 'QUOTE') throw new BadRequestException('A quote must be for a call-out, PPM, project or installation');
+    if (dto.quoteLostReason !== undefined) data.quoteLostReason = dto.quoteLostReason?.trim() || null;
+    if (dto.quoteStatus && dto.quoteStatus !== existing.quoteStatus) {
+      if (dto.quoteStatus === 'sent' && !existing.quoteSentAt) data.quoteSentAt = new Date();
+      if (dto.quoteStatus !== 'declined' && dto.quoteLostReason === undefined) data.quoteLostReason = null;
+      const label = dto.quoteStatus.charAt(0).toUpperCase() + dto.quoteStatus.slice(1);
+      activityMessages.push(`Quote marked as ${label}${dto.quoteStatus === 'declined' && dto.quoteLostReason?.trim() ? `: ${dto.quoteLostReason.trim()}` : ''}`);
+    }
     if (dto.status && (dto.status !== existing.status || dto.subStatus !== existing.subStatus)) {
       activityMessages.push(
         `Status changed to ${dto.status}${dto.subStatus ? ` (${dto.subStatus})` : ''}`,

@@ -75,15 +75,17 @@ export function NewJobPage() {
   const set = (patch: Partial<NewJobForm>) => newJobStore.update(patch);
   const missing = tried ? findMissing(form) : {};
 
-  const isCall = form.type === 'CALL';
+  const isQuote = form.quote;
+  const what = isQuote ? 'quote' : 'job';
+  const isCall = form.type === 'CALL' && !isQuote;
   const planned = isCall && form.priority === 7;
   const noTarget = planned && !form.planTarget;
   const target = form.target ?? targetForPriority(form.priority);
 
   const cancel = () => {
-    if (started && !window.confirm('Close the new job and lose what you have filled in?')) return;
+    if (started && !window.confirm(`Close the new ${what} and lose what you have filled in?`)) return;
     newJobStore.close();
-    navigate('/jobs');
+    navigate(isQuote ? '/quotes' : '/jobs');
   };
 
   const submit = () => {
@@ -91,7 +93,7 @@ export function NewJobPage() {
     const miss = findMissing(form);
     const keys = (Object.keys(miss) as (keyof Missing)[]).filter((k) => miss[k]);
     if (keys.length) {
-      toast(`Add the ${listText(keys.map((k) => MISSING_LABEL[k]))} to create the job`, { warn: true });
+      toast(`Add the ${listText(keys.map((k) => MISSING_LABEL[k]))} to create the ${what}`, { warn: true });
       return;
     }
     const v = form.visit;
@@ -101,18 +103,19 @@ export function NewJobPage() {
     }
     const text = (s: string) => s.trim() || undefined;
     const body: CreateJobBody = {
-      type: form.type,
+      type: isQuote ? 'QUOTE' : form.type,
+      ...(isQuote ? { quoteFor: form.type } : {}),
       name: form.name.trim(),
       category: joinCategories(form.categories),
       clientId: form.clientId!,
       siteId: form.siteId!,
-      priority: form.priority,
+      priority: isQuote ? 7 : form.priority,
       description: form.description.trim(),
       orderRef: text(form.orderRef),
       value: parseMoney(form.quoted),
-      targetAt: noTarget ? undefined : target,
-      noTarget,
-      ramsRequired: form.rams,
+      targetAt: noTarget || isQuote ? undefined : target,
+      noTarget: noTarget || isQuote,
+      ramsRequired: !isQuote && form.rams,
       officeNotesForEngineer: text(form.notes),
       engineerNoteImportant: form.engineerNoteImportant && !!form.notes.trim(),
       internalNotes: text(form.internalNotes),
@@ -123,10 +126,10 @@ export function NewJobPage() {
     create.mutate(body, {
       onSuccess: (job) => {
         newJobStore.close();
-        toast(`Job ${job.jobNumber} created`);
+        toast(isQuote ? `Quote QU-${job.jobNumber} created` : `Job ${job.jobNumber} created`);
         navigate(`/jobs/${job.jobNumber}`);
       },
-      onError: (e) => toast(`Couldn't create the job: ${e.message}`, { warn: true }),
+      onError: (e) => toast(`Couldn't create the ${what}: ${e.message}`, { warn: true }),
     });
   };
 
@@ -137,7 +140,7 @@ export function NewJobPage() {
       </button>
       <button type="button" className="btn go" onClick={submit} disabled={create.isPending}>
         <Icon name="check" />
-        {create.isPending ? 'Creating…' : 'Create job'}
+        {create.isPending ? 'Creating…' : isQuote ? 'Create quote' : 'Create job'}
       </button>
     </>
   );
@@ -147,8 +150,8 @@ export function NewJobPage() {
       <WorkspaceTabs activeNew />
       <div className="njhead">
         <div>
-          <h1>New job</h1>
-          <p>Fill in the works order details.</p>
+          <h1>{isQuote ? 'New quote' : 'New job'}</h1>
+          <p>{isQuote ? 'Fill in what the client has asked for.' : 'Fill in the works order details.'}</p>
         </div>
         <div className="row-r">{actions}</div>
       </div>
@@ -169,17 +172,21 @@ export function NewJobPage() {
           </section>
 
           <section className="card njc">
-            <h2>The job</h2>
+            <h2>{isQuote ? 'The quote' : 'The job'}</h2>
             <div className="ng">
-              <Field label="Job name">
+              <Field label={isQuote ? 'Quote name' : 'Job name'}>
                 <input
                   className="in"
                   value={form.name}
                   onChange={(e) => set({ name: e.target.value })}
-                  aria-label="Job name"
+                  aria-label={isQuote ? 'Quote name' : 'Job name'}
                 />
               </Field>
-              <TypeField value={form.type} onChange={(type) => set({ type })} />
+              <TypeField
+                value={form.type}
+                onChange={(type) => set({ type })}
+                label={isQuote ? 'Quote type' : 'Job type'}
+              />
               {form.type !== 'SERVICE' && (
                 <CategoryField
                   value={form.categories}
@@ -195,7 +202,10 @@ export function NewJobPage() {
                   aria-label="Client order number"
                 />
               </Field>
-              <Field label="Quoted cost" hint="Optional, if this job was quoted">
+              <Field
+                label="Quoted cost"
+                hint={isQuote ? 'Optional. Add the detail in Costs later' : 'Optional, if this job was quoted'}
+              >
                 <label className="money">
                   £
                   <input
@@ -207,7 +217,12 @@ export function NewJobPage() {
                   />
                 </label>
               </Field>
-              <Field label="Works description" req full missing={missing.description}>
+              <Field
+                label={isQuote ? 'Quoted works description' : 'Works description'}
+                req
+                full
+                missing={missing.description}
+              >
                 <textarea
                   className="in"
                   rows={3}
@@ -226,7 +241,7 @@ export function NewJobPage() {
             </div>
           </section>
 
-          <section className="card njc">
+          <section className="card njc" hidden={isQuote}>
             <h2>
               {form.type === 'SERVICE' ? 'Service due' : isCall ? 'Priority and deadlines' : 'Target completion date'}
             </h2>
@@ -266,7 +281,8 @@ export function NewJobPage() {
               </div>
             </div>
             <p className="njschp">
-              Book engineer(s) to attend. <span>Optional, can be booked later from the schedule.</span>
+              {isQuote ? 'Book a site visit to survey the work.' : 'Book engineer(s) to attend.'}{' '}
+              <span>Optional, can be booked later from the schedule.</span>
             </p>
             <div className="ng">
               <Field label="Engineers" full>

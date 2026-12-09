@@ -5,7 +5,7 @@ import { useToast } from '../../components/ui/toastContext';
 import { AddSiteModal } from '../sites/AddSiteModal';
 import { WorkspaceTabs } from '../jobs/job/WorkspaceTabs';
 import { gbp } from '../jobs/jobList';
-import { newJobStore } from '../jobs/new/newJobStore';
+import { NewJobButton } from '../jobs/new/NewJobButton';
 import { DocumentsCard } from '../records/DocumentsCard';
 import { useDocuments } from '../records/documentsApi';
 import { HistoryCard } from '../records/HistoryCard';
@@ -26,7 +26,6 @@ const TABS: { key: string; label: string; icon: IconName }[] = [
 export function ClientPage() {
   const id = Number(useParams().clientId);
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
   const q = useClient(id);
   const contacts = useContacts('client', id);
   const docs = useDocuments('client', id);
@@ -94,18 +93,7 @@ export function ClientPage() {
             {cell('Terms', termsLabel(c.paymentTermsDays))}
           </div>
           <div className="rcha">
-            <button
-              type="button"
-              className="btn go"
-              onClick={() => {
-                newJobStore.open();
-                newJobStore.update({ clientId: c.id, siteId: c.sites.length === 1 ? c.sites[0].id : null });
-                navigate('/jobs/new');
-              }}
-            >
-              <Icon name="plus" />
-              New job
-            </button>
+            <NewJobButton preset={{ clientId: c.id, siteId: c.sites.length === 1 ? c.sites[0].id : null }} />
           </div>
         </div>
         <nav className="jtabs jnav rcjt" role="tablist">

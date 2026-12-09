@@ -11,10 +11,18 @@ const CATEGORY_OPTIONS: DropdownOption[] = CATEGORY_GROUPS.flatMap(([group, list
 
 const TYPE_ORDER: FormJobType[] = ['CALL', 'SERVICE', 'PROJECT', 'INSTALL'];
 
-export function TypeField({ value, onChange }: { value: FormJobType; onChange: (t: FormJobType) => void }) {
+export function TypeField({
+  value,
+  onChange,
+  label = 'Job type',
+}: {
+  value: FormJobType;
+  onChange: (t: FormJobType) => void;
+  label?: string;
+}) {
   return (
-    <Field label="Job type">
-      <div className="tseg" role="radiogroup" aria-label="Job type">
+    <Field label={label}>
+      <div className="tseg" role="radiogroup" aria-label={label}>
         {TYPE_ORDER.map((t) => (
           <button
             key={t}

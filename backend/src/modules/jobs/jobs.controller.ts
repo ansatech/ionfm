@@ -26,6 +26,11 @@ export class JobsController {
     return this.jobs.list(query);
   }
 
+  @Get('quotes')
+  quotes() {
+    return this.jobs.listQuotes();
+  }
+
   @Get('visits/schedule')
   schedule(@Query('from') from?: string, @Query('to') to?: string) {
     return this.jobs.schedule(from, to);

@@ -3,6 +3,8 @@ import type { FormJobType } from '../form/jobFormMeta';
 
 /** The New job form while it is being filled in (the prototype's NJ). */
 export type NewJobForm = {
+  /** A new quote rather than a job. `type` is then the kind of job the quote is for. */
+  quote: boolean;
   clientId: number | null;
   siteId: number | null;
   name: string;
@@ -24,6 +26,7 @@ export type NewJobForm = {
 };
 
 export const emptyNewJob = (): NewJobForm => ({
+  quote: false,
   clientId: null,
   siteId: null,
   name: '',
@@ -84,6 +87,26 @@ export const newJobStore = {
   open() {
     if (!state) set(emptyNewJob());
   },
+  /**
+   * Start a new job (the prototype's openNewJob). An empty quote form becomes a job form; a quote form
+   * with something in it stays, and this returns false.
+   */
+  openJob(): boolean {
+    if (state && !state.quote) return true;
+    if (state && isStarted(state)) return false;
+    set(emptyNewJob());
+    return true;
+  },
+  /**
+   * Start a new quote (the prototype's openNewQuote). An empty job form becomes a quote form; a job form
+   * with something in it stays, and this returns false.
+   */
+  openQuote(): boolean {
+    if (state?.quote) return true;
+    if (state && isStarted(state)) return false;
+    set({ ...emptyNewJob(), quote: true, priority: 7 });
+    return true;
+  },
   update(patch: Partial<NewJobForm>) {
     set({ ...(state ?? emptyNewJob()), ...patch });
   },
@@ -94,7 +117,7 @@ export const newJobStore = {
 
 /** Whether anything has been filled in, so closing should ask first. */
 export function isStarted(f: NewJobForm) {
-  const e = emptyNewJob();
+  const e = { ...emptyNewJob(), ...(f.quote ? { priority: 7 } : {}) };
   return (
     f.clientId !== null ||
     f.name.trim() !== '' ||

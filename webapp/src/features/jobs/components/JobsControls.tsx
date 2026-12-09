@@ -1,5 +1,4 @@
 import { useCallback, useRef, useState } from 'react';
-import { Link } from 'react-router';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Dropdown, type DropdownOption } from '../../../components/ui/Dropdown';
 import { Icon } from '../../../components/ui/Icon';
@@ -8,6 +7,7 @@ import type { JobStatus } from '../../../types/api';
 import { JOB_TYPES, STATUS_BY_KEY, STATUSES, SUB_STATUS } from '../jobMeta';
 import { ATTENTION, type AttnKey, type JobFilters, type ListType, type SourceKey } from '../jobList';
 import type { ClientOption, EngineerOption } from '../types';
+import { NewJobButton } from '../new/NewJobButton';
 import { statusMenuItems } from './statusMenuItems';
 
 /* ---------- attention strip ---------- */
@@ -47,10 +47,7 @@ export function AttentionStrip({ counts, active, onToggle }: AttentionStripProps
           );
         })}
       </div>
-      <Link className="btn go" to="/jobs/new">
-        <Icon name="plus" />
-        <span>New job</span>
-      </Link>
+      <NewJobButton />
     </section>
   );
 }

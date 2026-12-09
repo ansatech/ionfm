@@ -224,6 +224,18 @@ model Job {
   poNumber                String?
   invoiceNumber           String?
   fromQuoteNo             Int?
+  /// Quotes only (type QUOTE): draft, sent, accepted, declined or archived.
+  quoteStatus             String?
+  /// Quotes only: the kind of job the work becomes once accepted.
+  quoteFor                JobType?
+  quoteSentAt             DateTime?
+  quoteChasedAt           DateTime?
+  quoteLostReason         String?
+  quoteRevision           Int       @default(1)
+  /// Quotes only: the job number made when the quote was accepted.
+  convertedJobNo          Int?
+  /// Quotes only: the job the quote was raised from.
+  fromJobNo               Int?
   completionOutcome       String?
   customerName            String?
   engineerNotes           String?
@@ -263,6 +275,7 @@ model Job {
   @@index([clientId])
   @@index([siteId])
   @@index([type])
+  @@index([quoteStatus])
 }
 
 model JobVisit {
