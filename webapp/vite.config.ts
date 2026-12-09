@@ -9,7 +9,7 @@ export default defineConfig({
   server: {
     // In dev, forward API calls to the local NestJS backend (nginx does this in production).
     proxy: {
-      '/api': { target: 'http://127.0.0.1:3001', changeOrigin: true },
+      '/api': { target: `http://127.0.0.1:${process.env.API_PORT ?? 3001}`, changeOrigin: true },
     },
   },
 })
