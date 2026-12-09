@@ -283,6 +283,7 @@ export function JobCostsCard({
   poNumbers = {},
   onInvoice,
   invoiceNumber,
+  quote = false,
 }: {
   jobId: number;
   lines: CostLine[];
@@ -291,6 +292,8 @@ export function JobCostsCard({
   /** Opens the Invoice tab; `invoiceNumber` is the job's current invoice, if any. */
   onInvoice?: () => void;
   invoiceNumber?: string;
+  /** On a quote the costs are the quote's pricing. */
+  quote?: boolean;
 }) {
   const toast = useToast();
   const add = useAddCostLine(jobId);
@@ -343,8 +346,12 @@ export function JobCostsCard({
     <section className="card njc cost4">
       <div className="njch">
         <div>
-          <h2>Costs</h2>
-          <p>Materials the engineers log in the app are added for you.</p>
+          <h2>{quote ? 'Quote costs' : 'Costs'}</h2>
+          <p>
+            {quote
+              ? 'Add items, labour and rates. The billable lines are what the client sees on the quote.'
+              : 'Materials the engineers log in the app are added for you.'}
+          </p>
         </div>
         {onInvoice && (
           <div className="njbtns">
@@ -542,7 +549,7 @@ export function JobCostsCard({
         </div>
         {inv.hasDrc && <small>Some lines are domestic reverse charge. The client accounts for that VAT.</small>}
         <div className="cvt">
-          <span>Total to invoice</span>
+          <span>{quote ? 'Quote total' : 'Total to invoice'}</span>
           <b className="num">{gbp(inv.total)}</b>
         </div>
       </div>

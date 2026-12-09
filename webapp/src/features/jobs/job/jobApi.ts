@@ -48,6 +48,8 @@ export type JobDetail = Omit<JobListItem, 'visits'> & {
   quoteFor: QuoteFor | null;
   quoteSentAt: string | null;
   convertedJobNo: number | null;
+  quoteChasedAt: string | null;
+  quoteRevision: number;
   /** The detail includes the whole client; these are the extra fields used. */
   client: { paymentTermsDays?: number; invoiceEmail?: string | null };
 };
@@ -55,6 +57,7 @@ export type JobDetail = Omit<JobListItem, 'visits'> & {
 /** Fields PATCH /api/jobs/:id accepts that the job page edits. */
 export type JobPatch = Partial<{
   name: string;
+  quoteFor: QuoteFor;
   type: JobDetail['type'];
   category: string;
   clientId: number;

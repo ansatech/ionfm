@@ -11,6 +11,7 @@ import { CreateJobDto } from './dto/create-job.dto';
 import { SyncJobAssetsDto, UpdateJobAssetDto } from './dto/job-asset.dto';
 import { JobQueryDto } from './dto/job-query.dto';
 import { ParseWoDto } from './dto/parse-wo.dto';
+import { QuoteAcceptDto, QuoteChaseDto, QuoteSentDto } from './dto/quote.dto';
 import { RaisePoDto } from './dto/raise-po.dto';
 import { UpdateJobDto } from './dto/update-job.dto';
 import { CreateVisitDto, MoveVisitsDto, UpdateVisitDto } from './dto/visit.dto';
@@ -84,6 +85,21 @@ export class JobsController {
   @Delete(':id')
   remove(@Param('id', ParseIntPipe) id: number) {
     return this.jobs.deleteJob(id);
+  }
+
+  @Post(':id/quote/sent')
+  quoteSent(@Param('id', ParseIntPipe) id: number, @Body() dto: QuoteSentDto, @CurrentUser() user: AuthUser) {
+    return this.jobs.quoteSent(id, dto, user.name);
+  }
+
+  @Post(':id/quote/chase')
+  quoteChase(@Param('id', ParseIntPipe) id: number, @Body() dto: QuoteChaseDto, @CurrentUser() user: AuthUser) {
+    return this.jobs.quoteChase(id, dto, user.name);
+  }
+
+  @Post(':id/quote/accept')
+  quoteAccept(@Param('id', ParseIntPipe) id: number, @Body() dto: QuoteAcceptDto, @CurrentUser() user: AuthUser) {
+    return this.jobs.quoteAccept(id, dto, user.name);
   }
 
   @Post(':id/activities')

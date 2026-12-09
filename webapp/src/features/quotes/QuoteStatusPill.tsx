@@ -5,6 +5,7 @@ import { Modal } from '../../components/ui/Modal';
 import { PopoverMenu, type MenuItem } from '../../components/ui/PopoverMenu';
 import { useToast } from '../../components/ui/toastContext';
 import { Field } from '../jobs/form/Field';
+import { AcceptQuoteModal, ChaseQuoteModal } from './QuoteModals';
 import { DECLINE_REASONS, QUOTE_STATUS, QUOTE_STATUSES } from './quoteMeta';
 import { useSetQuoteStatus, type QuoteStatus } from './quotesApi';
 
@@ -17,17 +18,27 @@ const chevronDown = (
 /** Menu order: the working statuses, then Archived (the prototype's [...QST.slice(1), QST[0]]). */
 const MENU_ORDER: QuoteStatus[] = ['draft', 'sent', 'accepted', 'declined', 'archived'];
 
-type Props = {
+/** What the status menu needs to know about a quote. */
+export type QuotePillData = {
   jobNumber: number;
-  status: QuoteStatus;
-  convertedJobNo?: number | null;
+  name: string;
+  orderRef: string | null;
+  /** Before VAT. */
+  value: number;
+  quoteStatus: QuoteStatus | null;
+  quoteSentAt: string | null;
+  convertedJobNo: number | null;
+  client: { id: number; invoiceEmail?: string | null };
+  site: { name: string; postcode: string | null };
 };
 
 /** A quote's status as a button that opens a menu to change it (the prototype's qstPill and qSetSt). */
-export function QuoteStatusPill({ jobNumber, status, convertedJobNo }: Props) {
+export function QuoteStatusPill({ quote }: { quote: QuotePillData }) {
+  const { jobNumber, convertedJobNo } = quote;
+  const status = quote.quoteStatus ?? 'draft';
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [declining, setDeclining] = useState(false);
+  const [dialog, setDialog] = useState<'decline' | 'accept' | 'chase' | null>(null);
   const close = useCallback(() => setOpen(false), []);
   const navigate = useNavigate();
   const toast = useToast();
@@ -36,10 +47,8 @@ export function QuoteStatusPill({ jobNumber, status, convertedJobNo }: Props) {
 
   const change = (next: QuoteStatus, lostReason?: string) => {
     if (next === status) return;
-    if (next === 'declined' && lostReason === undefined) {
-      setDeclining(true);
-      return;
-    }
+    if (next === 'declined' && lostReason === undefined) return setDialog('decline');
+    if (next === 'accepted') return setDialog('accept');
     set.mutate(
       { jobNumber, patch: { quoteStatus: next, ...(lostReason !== undefined ? { quoteLostReason: lostReason } : {}) } },
       {
@@ -62,6 +71,10 @@ export function QuoteStatusPill({ jobNumber, status, convertedJobNo }: Props) {
       onSelect: () => change(k),
     };
   });
+  if (status === 'sent')
+    items.push({ key: 'chase', content: 'Send a chase email', onSelect: () => setDialog('chase') });
+  if (status === 'accepted' && !convertedJobNo)
+    items.push({ key: 'make', content: 'Create the job', onSelect: () => setDialog('accept') });
   if (convertedJobNo)
     items.push({
       key: 'job',
@@ -90,16 +103,18 @@ export function QuoteStatusPill({ jobNumber, status, convertedJobNo }: Props) {
         {chevronDown}
       </button>
       <PopoverMenu anchorRef={ref} open={open} onClose={close} items={items} />
-      {declining && (
+      {dialog === 'decline' && (
         <DeclineModal
           jobNumber={jobNumber}
-          onClose={() => setDeclining(false)}
+          onClose={() => setDialog(null)}
           onDecline={(reason) => {
-            setDeclining(false);
+            setDialog(null);
             change('declined', reason);
           }}
         />
       )}
+      {dialog === 'accept' && <AcceptQuoteModal quote={quote} onClose={() => setDialog(null)} />}
+      {dialog === 'chase' && <ChaseQuoteModal quote={quote} onClose={() => setDialog(null)} />}
     </>
   );
 }

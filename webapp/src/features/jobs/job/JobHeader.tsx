@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../../../components/ui/Icon';
 import { PopoverMenu } from '../../../components/ui/PopoverMenu';
+import { pillDataOf } from '../../quotes/quoteMeta';
 import { QuoteStatusPill } from '../../quotes/QuoteStatusPill';
 import { StatusPill } from '../components/StatusPill';
 import { JOB_TYPES, PRIORITIES, priorityLabel } from '../jobMeta';
@@ -24,16 +25,18 @@ type Props = {
   clientName: string;
   site: { name: string; address: string | null; postcode: string | null } | null;
   onEdit: () => void;
+  /** Quotes only: Send, Preview, Chase and Convert to job. */
+  quoteActions?: ReactNode;
 };
 
-export function JobHeader({ job, draft, change, now, clientName, site, onEdit }: Props) {
+export function JobHeader({ job, draft, change, now, clientName, site, onEdit, quoteActions }: Props) {
   const priRef = useRef<HTMLButtonElement>(null);
   const [priOpen, setPriOpen] = useState(false);
   const closePri = useCallback(() => setPriOpen(false), []);
 
   const isQuote = draft.type === 'QUOTE';
   const type = draft.type === 'QUOTE' ? null : JOB_TYPES[draft.type];
-  const quoteFor = isQuote && job.quoteFor ? JOB_TYPES[job.quoteFor] : null;
+  const quoteFor = isQuote ? JOB_TYPES[draft.quoteFor] : null;
   const isService = draft.type === 'SERVICE';
   const planned = draft.priority === 7 && draft.type === 'CALL';
   const showDeadline = draft.type !== 'PROJECT' && !isQuote;
@@ -81,11 +84,7 @@ export function JobHeader({ job, draft, change, now, clientName, site, onEdit }:
             <small>Status</small>
             <div>
               {isQuote ? (
-                <QuoteStatusPill
-                  jobNumber={job.jobNumber}
-                  status={job.quoteStatus ?? 'draft'}
-                  convertedJobNo={job.convertedJobNo}
-                />
+                <QuoteStatusPill quote={pillDataOf(job)} />
               ) : (
                 <StatusPill
                   status={draft.status}
@@ -194,6 +193,7 @@ export function JobHeader({ job, draft, change, now, clientName, site, onEdit }:
           )}
         </div>
         <div className="jpa">
+          {quoteActions}
           <button type="button" className="btn" onClick={onEdit}>
             <Icon name="edit" />
             Edit

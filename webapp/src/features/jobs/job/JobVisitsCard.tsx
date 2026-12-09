@@ -293,7 +293,8 @@ export function JobVisitsCard({ job }: { job: JobDetail }) {
       </div>
       {empty && (
         <p className="njschp">
-          Book engineer(s) to attend. <span>Nothing booked yet.</span>
+          {job.type === 'QUOTE' ? 'Book a site visit to survey the work.' : 'Book engineer(s) to attend.'}{' '}
+          <span>Nothing booked yet.</span>
         </p>
       )}
       {booking !== null && (

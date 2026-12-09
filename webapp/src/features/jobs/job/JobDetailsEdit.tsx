@@ -16,6 +16,7 @@ type Props = {
  * jdedit / jobDetailsForm). Changes go into the draft and save with the page's Save.
  */
 export function JobDetailsEdit({ draft, change, onDone }: Props) {
+  const isQuote = draft.type === 'QUOTE';
   const done = () => {
     if (draft.siteId === null) return; // the Site field shows as required
     onDone();
@@ -23,7 +24,7 @@ export function JobDetailsEdit({ draft, change, onDone }: Props) {
   return (
     <div className="jdedit">
       <div className="jdeh">
-        <b>Job details</b>
+        <b>{isQuote ? 'Quote details' : 'Job details'}</b>
         <button type="button" className="btn sm go" onClick={done} disabled={draft.siteId === null}>
           <Icon name="check" />
           Done
@@ -36,16 +37,20 @@ export function JobDetailsEdit({ draft, change, onDone }: Props) {
           onChange={({ clientId, siteId }) => clientId !== null && change({ clientId, siteId })}
           missingSite={draft.siteId === null}
         />
-        <Field label="Job name">
+        <Field label={isQuote ? 'Quote name' : 'Job name'}>
           <input
             className="in"
             value={draft.name}
             onChange={(e) => change({ name: e.target.value })}
-            aria-label="Job name"
+            aria-label={isQuote ? 'Quote name' : 'Job name'}
           />
         </Field>
-        {draft.type !== 'QUOTE' && <TypeField value={draft.type} onChange={(type) => change({ type })} />}
-        {draft.type !== 'SERVICE' && (
+        {draft.type === 'QUOTE' ? (
+          <TypeField value={draft.quoteFor} onChange={(quoteFor) => change({ quoteFor })} label="Quote type" />
+        ) : (
+          <TypeField value={draft.type} onChange={(type) => change({ type })} />
+        )}
+        {(isQuote ? draft.quoteFor : draft.type) !== 'SERVICE' && (
           <CategoryField
             value={splitCategories(draft.category)}
             onChange={(list) => change({ category: joinCategories(list) })}

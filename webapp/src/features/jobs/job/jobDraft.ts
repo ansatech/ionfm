@@ -1,3 +1,4 @@
+import type { QuoteFor } from '../../quotes/quotesApi';
 import type { JobDetail, JobPatch } from './jobApi';
 
 /**
@@ -7,6 +8,8 @@ import type { JobDetail, JobPatch } from './jobApi';
 export type JobDraft = {
   name: string;
   type: JobDetail['type'];
+  /** Quotes only: the kind of job the work becomes. */
+  quoteFor: QuoteFor;
   category: string;
   clientId: number;
   /** Null after the client changes, until a site of that client is chosen. */
@@ -34,6 +37,7 @@ export function draftFromJob(j: JobDetail): JobDraft {
   return {
     name: j.name,
     type: j.type,
+    quoteFor: j.quoteFor ?? 'CALL',
     category: j.category,
     clientId: j.client.id,
     siteId: j.site.id,
@@ -73,6 +77,7 @@ export function draftChanges(j: JobDetail, d: JobDraft): JobPatch {
   }
   if (d.name.trim() !== saved.name.trim()) patch.name = d.name.trim();
   if (d.type !== saved.type) patch.type = d.type;
+  if (j.type === 'QUOTE' && d.quoteFor !== saved.quoteFor) patch.quoteFor = d.quoteFor;
   if (d.category !== saved.category) patch.category = d.category;
   // The API checks the site belongs to the client, so send both together.
   if ((d.clientId !== saved.clientId || d.siteId !== saved.siteId) && d.siteId !== null) {

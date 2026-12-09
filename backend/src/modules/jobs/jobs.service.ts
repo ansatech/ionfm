@@ -9,6 +9,7 @@ import { UpdateJobAssetDto } from './dto/job-asset.dto';
 import { JobQueryDto } from './dto/job-query.dto';
 import { RaisePoDto } from './dto/raise-po.dto';
 import { UpdateJobDto } from './dto/update-job.dto';
+import { QuoteAcceptDto, QuoteChaseDto, QuoteSentDto } from './dto/quote.dto';
 import { CreateVisitDto, MoveVisitsDto, UpdateVisitDto } from './dto/visit.dto';
 import { JobsRepository } from './jobs.repository';
 
@@ -425,6 +426,103 @@ export class JobsService {
     }
 
     return this.get(existing.id);
+  }
+
+  private async getQuote(idOrNo: number) {
+    const quote = await this.get(idOrNo);
+    if (quote.type !== 'QUOTE') throw new BadRequestException(`Job ${quote.jobNumber} is not a quote`);
+    return quote;
+  }
+
+  /** The quote was emailed: it is sent, its 30 days start again, and a re-send is a new revision. */
+  async quoteSent(idOrNo: number, dto: QuoteSentDto, actorName: string) {
+    const quote = await this.getQuote(idOrNo);
+    if (quote.convertedJobNo) throw new BadRequestException(`Quote QU-${quote.jobNumber} is already job ${quote.convertedJobNo}`);
+    const revised = !!quote.quoteSentAt;
+    const revision = revised ? quote.quoteRevision + 1 : quote.quoteRevision;
+    await this.repo.update(quote.id, {
+      quoteStatus: quote.quoteStatus === 'accepted' ? 'accepted' : 'sent',
+      quoteSentAt: new Date(),
+      quoteRevision: revision,
+      quoteLostReason: null,
+    });
+    await this.repo.createActivity(
+      quote.id,
+      actorName,
+      'mail',
+      `${revised ? `Revised quote (rev ${revision})` : 'Quote'} QU-${quote.jobNumber} sent to ${dto.to.trim()}`,
+    );
+    return this.get(quote.id);
+  }
+
+  async quoteChase(idOrNo: number, dto: QuoteChaseDto, actorName: string) {
+    const quote = await this.getQuote(idOrNo);
+    if (quote.quoteStatus !== 'sent') throw new BadRequestException('Only a sent quote can be chased');
+    await this.repo.update(quote.id, { quoteChasedAt: new Date() });
+    await this.repo.createActivity(
+      quote.id,
+      actorName,
+      'mail',
+      `Quote QU-${quote.jobNumber} chased${dto.to?.trim() ? ` with ${dto.to.trim()}` : ''}`,
+    );
+    return this.get(quote.id);
+  }
+
+  /**
+   * The client accepted. With createJob, a new job of the quoted type is made with the works, price,
+   * assets and documents copied over, as the prototype's qMakeJob; without an order number it is
+   * flagged as awaiting a purchase order.
+   */
+  async quoteAccept(idOrNo: number, dto: QuoteAcceptDto, actorName: string) {
+    const quote = await this.getQuote(idOrNo);
+    const po = dto.orderRef?.trim() || null;
+    const was = quote.quoteStatus ?? 'draft';
+    const patch: Prisma.JobUpdateInput = {
+      quoteStatus: 'accepted',
+      quoteLostReason: null,
+      ...(po ? { orderRef: po } : {}),
+    };
+    if (!dto.createJob || quote.convertedJobNo) {
+      await this.repo.update(quote.id, patch);
+      if (was !== 'accepted') {
+        await this.repo.createActivity(quote.id, actorName, 'status', `Quote marked as Accepted${po ? `, order no. ${po}` : ''}`);
+      }
+      return { quote: await this.get(quote.id), job: null };
+    }
+    const jobNumber = (await this.repo.getMaxJobNumber()) + 1;
+    const made = await this.repo.convertQuote(
+      quote.id,
+      {
+        jobNumber,
+        type: quote.quoteFor && quote.quoteFor !== 'QUOTE' ? quote.quoteFor : 'CALL',
+        name: quote.name,
+        description: quote.description,
+        category: quote.category,
+        client: { connect: { id: quote.clientId } },
+        site: { connect: { id: quote.siteId } },
+        orderRef: po ?? 'None',
+        priority: 7,
+        status: 'NEW',
+        noTarget: true,
+        awaitingPo: !po,
+        value: quote.value,
+        fromQuoteNo: quote.jobNumber,
+        officeNotesForEngineer: quote.officeNotesForEngineer,
+        engineerNoteImportant: quote.engineerNoteImportant,
+        internalNotes: quote.internalNotes,
+        ramsRequired: quote.ramsRequired,
+        activities: {
+          create: {
+            actorName,
+            kind: 'created',
+            message: `Job ${jobNumber} created from quote QU-${quote.jobNumber}${po ? `, order no. ${po}` : ', purchase order still to come'}`,
+          },
+        },
+      },
+      patch,
+      { actorName, message: `Converted to job {job}${was !== 'accepted' ? ` (was ${was.charAt(0).toUpperCase()}${was.slice(1)})` : ''}` },
+    );
+    return { quote: await this.get(quote.id), job: await this.get(made.id) };
   }
 
   async bulkStatus(dto: BulkStatusDto, actorName: string) {

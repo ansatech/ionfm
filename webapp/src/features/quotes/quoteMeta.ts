@@ -1,3 +1,6 @@
+import { invoiceTotals } from '../jobs/job/costs/costMath';
+import type { JobDetail } from '../jobs/job/jobApi';
+import type { QuotePillData } from './QuoteStatusPill';
 import type { QuoteRow, QuoteStatus } from './quotesApi';
 
 /** Quote statuses in list order, with the prototype's QST colours. */
@@ -39,3 +42,8 @@ export const isExpiring = (q: Pick<QuoteRow, 'quoteStatus' | 'quoteSentAt'>, now
 
 /** £1,240 (no pence), as the prototype's gbp0. */
 export const gbp0 = (v: number) => `£${Math.round(v).toLocaleString('en-GB')}`;
+
+/** A quote's price before VAT: its billable cost lines, else the quoted value. */
+export const quoteValueOf = (job: JobDetail) => invoiceTotals(job.costLines ?? []).net || job.value || 0;
+
+export const pillDataOf = (job: JobDetail): QuotePillData => ({ ...job, value: quoteValueOf(job) });

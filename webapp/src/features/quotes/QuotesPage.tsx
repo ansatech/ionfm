@@ -314,11 +314,7 @@ export function QuotesPage() {
                       </td>
                       <td className="c-val val num">{gbp0(x.quoteValue)}</td>
                       <td className="c-st" data-stop>
-                        <QuoteStatusPill
-                          jobNumber={x.jobNumber}
-                          status={quoteStatusOf(x)}
-                          convertedJobNo={x.convertedJobNo}
-                        />
+                        <QuoteStatusPill quote={{ ...x, value: x.quoteValue }} />
                       </td>
                       <td className="sch">
                         <b>{dmy(x.createdAt)}</b>

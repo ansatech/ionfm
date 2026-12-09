@@ -153,3 +153,16 @@
 
 /* contact role chips: the prototype font shorthand is invalid for buttons */
 button.rcmn{font-family:inherit;font-size:11px;font-weight:700;line-height:1;padding:0 7px}
+
+/* quotes: preview, send, accept */
+.mbox.qpmodal{width:min(820px,94vw)}
+.mbox.qsmodal{width:min(760px,94vw)}
+.mbox.qpmodal .mb,.mbox.qsmodal .mb{max-height:72vh;overflow:auto}
+.qpmodal .worev.one{padding:0}
+.qsmodal .mb{display:flex;flex-direction:column;gap:12px}
+.qsatt{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.qsatt .nfl{width:100%}
+.qsprev{padding:0;max-height:none;border-top:1px solid var(--line2);padding-top:12px!important}
+.qsum{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 14px;border-radius:12px;background:var(--soft);margin-bottom:12px}
+.qsum b{font-size:14px}
+.qokp{margin:0;line-height:1.5}

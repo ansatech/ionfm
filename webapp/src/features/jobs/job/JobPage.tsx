@@ -10,6 +10,7 @@ import { currentDraft, draftChanges, hasChanges, type JobDraft } from './jobDraf
 import { JobDetailsEdit } from './JobDetailsEdit';
 import { JobCostsCard } from './costs/JobCostsCard';
 import { JobPurchaseOrders } from './po/JobPurchaseOrders';
+import { QuoteActions } from '../../quotes/QuoteActions';
 import { JobInvoiceTab } from './invoice/JobInvoiceTab';
 import { JobActivityPanel } from './JobActivityPanel';
 import { JobHeader } from './JobHeader';
@@ -192,6 +193,9 @@ export function JobPage() {
             clientName={clientName}
             site={site}
             onEdit={() => setEditingJob(job.jobNumber)}
+            quoteActions={
+              isQuote ? <QuoteActions job={job} dirty={dirty} onCosts={() => setTab('costs')} /> : undefined
+            }
           />
         )}
         <nav className="jtabs jnav" role="tablist">
@@ -213,8 +217,9 @@ export function JobPage() {
               jobId={job.id}
               lines={job.costLines ?? []}
               poNumbers={Object.fromEntries((job.purchaseOrders ?? []).map((p) => [p.id, p.poNumber]))}
-              onInvoice={() => setTab('invoice')}
+              onInvoice={isQuote ? undefined : () => setTab('invoice')}
               invoiceNumber={currentInvoice?.invoiceNumber}
+              quote={isQuote}
             />
           ) : tab === 'invoice' ? (
             <JobInvoiceTab job={job} onBack={() => setTab('costs')} />

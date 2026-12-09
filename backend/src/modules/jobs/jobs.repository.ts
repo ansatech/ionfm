@@ -156,6 +156,61 @@ export class JobsRepository {
     });
   }
 
+  /**
+   * Makes a job from an accepted quote in one transaction: the job with copies of the quote's cost
+   * lines, assets and documents, then the quote marked accepted and linked to it.
+   */
+  convertQuote(
+    quoteId: number,
+    job: Prisma.JobCreateInput,
+    quotePatch: Prisma.JobUpdateInput,
+    quoteActivity: { actorName: string; message: string },
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const quote = await tx.job.findUniqueOrThrow({
+        where: { id: quoteId },
+        include: { costLines: true, attachments: true, jobAssets: true },
+      });
+      const made = await tx.job.create({
+        data: {
+          ...job,
+          costLines: {
+            create: quote.costLines.map((l) => ({
+              sortOrder: l.sortOrder,
+              kind: l.kind,
+              description: l.description,
+              qty: l.qty,
+              unitCost: l.unitCost,
+              markupPct: l.markupPct,
+              unitSell: l.unitSell,
+              vatCode: l.vatCode,
+              stockItemId: l.stockItemId,
+              engineerId: l.engineerId,
+              tbc: l.tbc,
+              billable: l.billable,
+              addedBy: l.addedBy,
+            })),
+          },
+          attachments: {
+            create: quote.attachments.map((a) => ({
+              kind: a.kind,
+              filename: a.filename,
+              mimeType: a.mimeType,
+              dataUrl: a.dataUrl,
+              uploadedBy: a.uploadedBy,
+            })),
+          },
+          jobAssets: { create: quote.jobAssets.map((a) => ({ assetId: a.assetId })) },
+        },
+      });
+      await tx.job.update({ where: { id: quoteId }, data: { ...quotePatch, convertedJobNo: made.jobNumber } });
+      await tx.jobActivity.create({
+        data: { jobId: quoteId, actorName: quoteActivity.actorName, kind: 'status', message: quoteActivity.message.replace('{job}', String(made.jobNumber)) },
+      });
+      return made;
+    });
+  }
+
   createActivity(jobId: number, actorName: string, kind: string, message: string) {
     return this.prisma.jobActivity.create({
       data: { jobId, actorName, kind, message },

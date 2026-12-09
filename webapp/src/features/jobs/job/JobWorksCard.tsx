@@ -12,7 +12,13 @@ export function JobWorksCard({ draft: d, change }: Props) {
     <section className="card njc jwork jw2">
       <div className="jw2a">
         <div className="jwh">
-          <span>{d.returnVisit ? 'Return visit description' : 'Works description'}</span>
+          <span>
+            {d.type === 'QUOTE'
+              ? 'Quoted works description'
+              : d.returnVisit
+                ? 'Return visit description'
+                : 'Works description'}
+          </span>
           {d.returnVisit && (
             <button
               type="button"

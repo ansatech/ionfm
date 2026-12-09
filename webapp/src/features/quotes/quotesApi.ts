@@ -74,3 +74,36 @@ export function useSetQuoteStatus() {
     onSettled: () => qc.invalidateQueries({ queryKey: jobKeys.all }),
   });
 }
+
+/** The quote was emailed (POST /jobs/:id/quote/sent). */
+export function useQuoteSent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ jobNumber, to }: { jobNumber: number; to: string }) =>
+      api.post(`/jobs/${jobNumber}/quote/sent`, { to }),
+    onSettled: () => qc.invalidateQueries({ queryKey: jobKeys.all }),
+  });
+}
+
+/** A sent quote was chased (POST /jobs/:id/quote/chase). */
+export function useQuoteChase() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ jobNumber, to }: { jobNumber: number; to?: string }) =>
+      api.post(`/jobs/${jobNumber}/quote/chase`, { to }),
+    onSettled: () => qc.invalidateQueries({ queryKey: jobKeys.all }),
+  });
+}
+
+/** The client accepted; with createJob the job is made from the quote (POST /jobs/:id/quote/accept). */
+export function useQuoteAccept() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ jobNumber, orderRef, createJob }: { jobNumber: number; orderRef?: string; createJob: boolean }) =>
+      api.post<{ job: { jobNumber: number } | null }>(`/jobs/${jobNumber}/quote/accept`, {
+        ...(orderRef ? { orderRef } : {}),
+        createJob,
+      }),
+    onSettled: () => qc.invalidateQueries({ queryKey: jobKeys.all }),
+  });
+}
