@@ -1,29 +1,31 @@
 import { Topbar } from '../../components/layout/Topbar';
 import { Icon } from '../../components/ui/Icon';
 import { VanGrid } from './VanGrid';
-import { STATE_COLOUR, VANS, type VanState } from './trackerSample';
+import { STATES, STATE_COLOUR, useTracker, vanState } from './trackerApi';
 
-const STATES: [VanState, string][] = [
-  ['Moving', 'On the road'],
-  ['Idling', 'Engine on, not moving'],
-  ['Stopped', 'Ignition off'],
-];
-
-/** Van tracker (the prototype's final renderTracker): a RAM Tracking mock-up with sample vans. */
+/**
+ * Van tracker (the prototype's final renderTracker). RAM Tracking is not connected, so it shows each
+ * engineer's last position from the engineer app.
+ */
 export function TrackerPage() {
+  const vans = useTracker().data ?? [];
   return (
     <>
       <Topbar title="Tracker" />
       <div className="draftb">
-        <b>Mock-up</b>
-        <span>The tracker is a mock-up only. It is not connected to RAM Tracking and the layout is not finalised.</span>
+        <b>Not live</b>
+        <span>
+          RAM Tracking is not connected yet. Until it is, this shows where each engineer last checked in from the
+          engineer app.
+        </span>
       </div>
       <div className="rtnote">
         <Icon name="van" />
         <div>
-          <b>RAM Tracking live view, mock-up</b>
+          <b>RAM Tracking live view, not connected</b>
           <span>
-            The real page will be RAM&apos;s own dashboard shown here through their API. Nothing on this screen is live.
+            The real page will be RAM&apos;s own dashboard shown here through their API. Positions below come from the
+            engineer app, not the vans.
           </span>
         </div>
       </div>
@@ -34,7 +36,7 @@ export function TrackerPage() {
             return (
               <div key={s} className="alrt" style={{ cursor: 'default' }}>
                 <span className="an num" style={{ background: c + '22', color: c }}>
-                  {VANS.filter((v) => v.state === s).length}
+                  {vans.filter((v) => vanState(v) === s).length}
                 </span>
                 <span className="at">
                   <b>{s}</b>

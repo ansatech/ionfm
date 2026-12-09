@@ -20,6 +20,7 @@ import { SubPage, SubsPage } from '../features/people/Subs';
 import { EngineerPage, StaffPage } from '../features/people/Staff';
 import { InvoicesPage } from '../features/invoices/InvoicesPage';
 import { QuotesPage } from '../features/quotes/QuotesPage';
+import { ReportsPage } from '../features/reports/ReportsPage';
 import { SchedulePage } from '../features/schedule/SchedulePage';
 import { SitePage } from '../features/sites/SitePage';
 import { SitesPage } from '../features/sites/SitesPage';
@@ -34,6 +35,7 @@ const PORTED: Partial<Record<PageKey, ReactNode>> = {
   sites: <SitesPage />,
   quotes: <QuotesPage />,
   invoices: <InvoicesPage />,
+  reports: <ReportsPage />,
   tracker: <TrackerPage />,
   assets: <AssetsPage />,
   pos: <PosPage />,
