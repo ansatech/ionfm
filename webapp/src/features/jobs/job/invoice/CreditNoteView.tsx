@@ -117,7 +117,7 @@ export function CreditNoteView({
     const d = draftDoc(lines);
     const cnNo = d.creditNumber;
     raise.mutate(
-      { id: inv.id, credit: { creditNumber: cnNo, reason: d.why, lines, net, vat } },
+      { id: inv.id, credit: { creditNumber: cnNo, reason: d.why, lines, net, vat, pdfDataUrl: pdfDataUrl(creditNotePdf(d)) } },
       {
         onSuccess: ({ creditNote }) => {
           if (!send) {

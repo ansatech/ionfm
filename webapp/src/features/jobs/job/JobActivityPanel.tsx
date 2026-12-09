@@ -4,7 +4,6 @@ import { Icon, type IconName } from '../../../components/ui/Icon';
 import { useToast } from '../../../components/ui/toastContext';
 import { dmy, hm } from '../jobList';
 import { ShowMail } from '../../mail/ShowMail';
-import { useMockActs } from '../../../mock/invoiceMock';
 import { useAddJobNote, type JobActivity } from './jobApi';
 
 /**
@@ -25,6 +24,10 @@ const KIND: Record<string, { cls: string; icon: IconName; group: Group }> = {
   mail: { cls: 'mail', icon: 'mail', group: 'changes' },
   material: { cls: 'inv', icon: 'stock', group: 'changes' },
   item: { cls: 'inv', icon: 'stock', group: 'changes' },
+  done: { cls: 'done', icon: 'check', group: 'visits' },
+  warn: { cls: 'warn', icon: 'alert', group: 'visits' },
+  attachment: { cls: 'doc', icon: 'doc', group: 'changes' },
+  form: { cls: 'doc', icon: 'shield', group: 'changes' },
 };
 
 type Group = 'notes' | 'visits' | 'changes';
@@ -38,10 +41,7 @@ const chevron = (d: string) => (
   </svg>
 );
 
-export function JobActivityPanel({ jobId, activities: saved }: { jobId: number; activities: JobActivity[] }) {
-  // Invoice activity and emails run on the in-browser mock for now (src/mock/invoiceMock.ts).
-  const mockActs = useMockActs();
-  const activities = useMemo(() => [...saved, ...mockActs.filter((a) => a.jobId === jobId).map((a) => ({ ...a, id: -a.id }))], [saved, mockActs, jobId]);
+export function JobActivityPanel({ jobId, activities }: { jobId: number; activities: JobActivity[] }) {
   const toast = useToast();
   const addNote = useAddJobNote();
   const [text, setText] = useState('');

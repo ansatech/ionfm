@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { mockInvoices } from '../../../../mock/invoiceMock';
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Dropdown } from '../../../../components/ui/Dropdown';
 import { Icon } from '../../../../components/ui/Icon';
 import { Modal } from '../../../../components/ui/Modal';
@@ -26,7 +25,6 @@ import {
   dueFrom,
   invoiceDoc,
   kindsOf,
-  mockJobOf,
   refOf,
   type DocJob,
   type DraftLine,
@@ -78,13 +76,6 @@ export function InvoiceDraft({ job, docJob, inv }: { job: JobDetail; docJob: Doc
   const pending = useRef<Record<Field, HTMLInputElement | null>>({ to: null, cc: null, bcc: null });
 
   const lines = buildLines(job.costLines ?? [], layout, order[layout]);
-  // The Invoices list shows a draft's lines and job details as they are now.
-  const mockJob = mockJobOf(job);
-  const linesKey = JSON.stringify([lines, mockJob]);
-  useEffect(() => {
-    const [l, j] = JSON.parse(linesKey) as [typeof lines, typeof mockJob];
-    mockInvoices.syncDraft(inv.id, j, l);
-  }, [inv.id, linesKey]);
   const { net, vat, total } = docTotals(lines);
   const doc = () => invoiceDoc(docJob, inv, lines, { terms, now });
   const pdfName = `Invoice ${inv.invoiceNumber}.pdf`;
@@ -177,10 +168,7 @@ export function InvoiceDraft({ job, docJob, inv }: { job: JobDetail; docJob: Doc
     send.mutate(
       {
         id: inv.id,
-        jobId: job.id,
-        lines,
         paymentTerms: terms,
-        docNames: jobDocs.filter((d) => docs.has(d.id)).map((d) => d.filename),
         email: {
           to: list,
           ...(all.cc.length ? { cc: all.cc } : {}),
@@ -192,7 +180,7 @@ export function InvoiceDraft({ job, docJob, inv }: { job: JobDetail; docJob: Doc
         },
       },
       {
-        onSuccess: () => toast(`Invoice emailed to ${list.join(', ')} and synced to QuickBooks`),
+        onSuccess: () => toast(`Invoice emailed to ${list.join(', ')}`),
         onError: (e) => toast(`Couldn't send the invoice: ${e.message}`, { warn: true }),
       },
     );
@@ -201,11 +189,11 @@ export function InvoiceDraft({ job, docJob, inv }: { job: JobDetail; docJob: Doc
   const doMark = () => {
     if (!lines.length) return toast('There are no billable costs to invoice', { warn: true });
     markSent.mutate(
-      { id: inv.id, jobId: job.id, lines, paymentTerms: terms, how: how.trim() || undefined },
+      { id: inv.id, paymentTerms: terms, how: how.trim() || undefined, pdfDataUrl: pdfDataUrl(invoicePdf(doc())) },
       {
         onSuccess: () => {
           setDialog(null);
-          toast('Marked as sent and synced to QuickBooks');
+          toast('Marked as sent');
         },
         onError: (e) => toast(`Couldn't mark it as sent: ${e.message}`, { warn: true }),
       },
@@ -337,7 +325,7 @@ export function InvoiceDraft({ job, docJob, inv }: { job: JobDetail; docJob: Doc
         <Signature from={null} />
         <p className="qbn" style={{ margin: '12px 0 0' }}>
           <Icon name="inv" />
-          Sending or marking as sent also syncs the invoice to QuickBooks.
+          Sending or marking as sent fixes the invoice lines and moves the job to Invoiced.
         </p>
         <div className="pofoot">
           <span className="grow" />
@@ -394,7 +382,7 @@ export function InvoiceDraft({ job, docJob, inv }: { job: JobDetail; docJob: Doc
           }
         >
           <p style={{ margin: '0 0 10px' }}>
-            Use this when the invoice goes through a client portal. It still syncs to QuickBooks and the job moves to
+            Use this when the invoice goes through a client portal. The lines are fixed and the job still moves to
             Invoiced.
           </p>
           <label className="lf">

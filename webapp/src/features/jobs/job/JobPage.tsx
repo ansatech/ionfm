@@ -12,7 +12,7 @@ import { JobCostsCard } from './costs/JobCostsCard';
 import { JobPurchaseOrders } from './po/JobPurchaseOrders';
 import { QuoteActions } from '../../quotes/QuoteActions';
 import type { InvoiceGo } from '../../invoices/InvoicesPage';
-import { useJobInvoice } from './invoice/invoiceApi';
+import { jobInvoiceOf } from './invoice/invoiceApi';
 import { JobInvoiceTab } from './invoice/JobInvoiceTab';
 import { JobActivityPanel } from './JobActivityPanel';
 import { JobHeader } from './JobHeader';
@@ -38,7 +38,7 @@ export function JobPage() {
   const toast = useToast();
   const now = useNow(30_000).getTime();
   const { data: job, isPending, isError, error, refetch } = useJob(jobNumber);
-  const currentInvoice = useJobInvoice(job?.id ?? 0);
+  const currentInvoice = jobInvoiceOf(job);
   const update = useUpdateJob();
   const open = useOpenJobs().find((j) => j.jobNumber === jobNumber);
   const location = useLocation();

@@ -1,12 +1,21 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, UseGuards } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { AuthUser } from '../../common/types/auth-user.type';
-import { CreateFromJobDto, CreateInvoiceDto } from './dto/create-invoice.dto';
-import { BulkChaseDto, ChaseInvoiceDto, CreateCreditNoteDto, UpdateInvoiceDto } from './dto/update-invoice.dto';
+import { CreateInvoiceDto } from './dto/create-invoice.dto';
+import {
+  ChaseDto,
+  DraftInvoiceDto,
+  InvoiceEmailDto,
+  MarkSentDto,
+  PaymentDto,
+  RaiseCreditNoteDto,
+  SendInvoiceDto,
+  StatementDto,
+} from './dto/invoice-actions.dto';
 import { InvoicesService } from './invoices.service';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -16,8 +25,8 @@ export class InvoicesController {
   constructor(private readonly invoices: InvoicesService) {}
 
   @Get()
-  list(@Query('status') status?: string, @Query('q') q?: string) {
-    return this.invoices.list(status, q);
+  list() {
+    return this.invoices.list();
   }
 
   @Get('credit-notes')
@@ -25,41 +34,83 @@ export class InvoicesController {
     return this.invoices.listCreditNotes();
   }
 
-  @Post('bulk-chase')
-  bulkChase(@Body() dto: BulkChaseDto) {
-    return this.invoices.bulkChase(dto);
-  }
-
   @Post()
   create(@Body() dto: CreateInvoiceDto, @CurrentUser() user: AuthUser) {
     return this.invoices.create(dto, user.name);
   }
 
+  /** Create invoice on a job's costs: the draft, new or already started. */
   @Post('from-job/:jobId')
-  createFromJob(
-    @Param('jobId', ParseIntPipe) jobId: number,
-    @Body() dto: CreateFromJobDto,
-    @CurrentUser() user: AuthUser,
-  ) {
-    return this.invoices.createFromJob(jobId, dto ?? {}, user.name);
+  createFromJob(@Param('jobId', ParseIntPipe) jobId: number, @CurrentUser() user: AuthUser) {
+    return this.invoices.createFromJob(jobId, user.name);
   }
 
-  @Post(':id/credit-notes')
-  createCreditNote(
-    @Param('id', ParseIntPipe) id: number,
-    @Body() dto: CreateCreditNoteDto,
-    @CurrentUser() user: AuthUser,
-  ) {
-    return this.invoices.createCreditNote(id, dto, user.name);
+  /** One reminder email for one client's invoices. */
+  @Post('chase')
+  chase(@Body() dto: ChaseDto, @CurrentUser() user: AuthUser) {
+    return this.invoices.chase(dto, user);
   }
 
-  @Post(':id/chase')
-  chase(@Param('id', ParseIntPipe) id: number, @Body() dto: ChaseInvoiceDto, @CurrentUser() user: AuthUser) {
-    return this.invoices.chase(id, dto, user.name);
+  @Post('statement')
+  statement(@Body() dto: StatementDto, @CurrentUser() user: AuthUser) {
+    return this.invoices.statement(dto, user);
   }
 
   @Patch(':id')
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateInvoiceDto, @CurrentUser() user: AuthUser) {
-    return this.invoices.update(id, dto, user.name);
+  updateDraft(@Param('id', ParseIntPipe) id: number, @Body() dto: DraftInvoiceDto, @CurrentUser() user: AuthUser) {
+    return this.invoices.updateDraft(id, dto, user.name);
+  }
+
+  @Post(':id/send')
+  send(@Param('id', ParseIntPipe) id: number, @Body() dto: SendInvoiceDto, @CurrentUser() user: AuthUser) {
+    return this.invoices.send(id, dto, user);
+  }
+
+  @Post(':id/mark-sent')
+  markSent(@Param('id', ParseIntPipe) id: number, @Body() dto: MarkSentDto, @CurrentUser() user: AuthUser) {
+    return this.invoices.markSent(id, dto, user.name);
+  }
+
+  @Post(':id/resend')
+  resend(@Param('id', ParseIntPipe) id: number, @Body() dto: InvoiceEmailDto, @CurrentUser() user: AuthUser) {
+    return this.invoices.resend(id, dto.email, user);
+  }
+
+  @Post(':id/payments')
+  addPayment(@Param('id', ParseIntPipe) id: number, @Body() dto: PaymentDto, @CurrentUser() user: AuthUser) {
+    return this.invoices.addPayment(id, dto, user.name);
+  }
+
+  @Delete(':id/payments/:paymentId')
+  removePayment(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('paymentId', ParseIntPipe) paymentId: number,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.invoices.removePayment(id, paymentId, user.name);
+  }
+
+  @Post(':id/unpaid')
+  markUnpaid(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.invoices.markUnpaid(id, user.name);
+  }
+
+  @Post(':id/credit-notes')
+  raiseCreditNote(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RaiseCreditNoteDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.invoices.raiseCreditNote(id, dto, user.name);
+  }
+
+  @Post(':id/credit-notes/:creditNoteId/email')
+  emailCreditNote(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('creditNoteId', ParseIntPipe) creditNoteId: number,
+    @Body() dto: InvoiceEmailDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.invoices.emailCreditNote(id, creditNoteId, dto.email, user);
   }
 }

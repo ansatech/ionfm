@@ -1,10 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../../api/client';
-import { useCurrentUser } from '../../../../api/auth';
-import { mockInvoices, useMockInvoices, type MockJob } from '../../../../mock/invoiceMock';
 import type { EmailPayload } from '../../../mail/mailTypes';
-import type { CreditLine, DocLine } from '../../../invoices/invoiceDocs';
+import type { CreditLine } from '../../../invoices/invoiceDocs';
 import { jobKeys } from '../../jobsApi';
+import type { JobDetail } from '../jobApi';
 import type { VatCode } from '../costs/costApi';
 
 export type InvoiceStatus = 'DRAFT' | 'SENT' | 'PARTIAL' | 'PAID' | 'OVERDUE' | 'CREDITED' | 'VOID';
@@ -64,98 +63,87 @@ export type Invoice = {
   creditNotes: CreditNote[];
 };
 
-/** Who is acting, for the activity log and the email's sender. */
-function useWho() {
-  const me = useCurrentUser().data;
-  return { name: me?.name ?? '', email: me?.email ?? '' };
-}
-
 /**
- * Invoices run on the in-browser mock for now (src/mock/invoiceMock.ts). A short wait stands in
- * for the request, so buttons show their busy state as they will with the API.
+ * An invoice action (POST /api/invoices/...). Every change is recorded on the job's activity by the
+ * API, so the job and the Invoices list are refetched afterwards.
  */
-function useInvoiceMutation<V, R = unknown>(fn: (v: V, who: { name: string; email: string }) => R) {
+function useInvoiceMutation<V, R = unknown>(fn: (v: V) => Promise<R>) {
   const qc = useQueryClient();
-  const who = useWho();
   return useMutation({
-    mutationFn: async (v: V) => {
-      await new Promise((r) => setTimeout(r, 150));
-      return fn(v, who);
-    },
+    mutationFn: fn,
     onSettled: () => qc.invalidateQueries({ queryKey: jobKeys.all }),
   });
 }
 
-/** Moves the job to Invoiced, as sending does in the prototype (a real API call). */
-function useJobInvoiced() {
-  return (jobId: number) => api.patch(`/jobs/${jobId}`, { status: 'INVOICED' }).catch(() => undefined);
-}
-
-/** Opening the Invoice tab: the draft, new or already started. */
+/** Opening the Invoice tab: the draft, new or already started (POST /invoices/from-job/:jobId). */
 export const useCreateInvoiceFromJob = () =>
-  useInvoiceMutation(({ job, lines }: { job: MockJob; lines: DocLine[] }) => mockInvoices.createFromJob(job, lines));
+  useInvoiceMutation((jobId: number) => api.post<Invoice>(`/invoices/from-job/${jobId}`));
 
 export type DraftPatch = { layout?: 'item' | 'sum'; lineOrder?: string[]; paymentTerms?: string };
 export const useUpdateDraft = () =>
-  useInvoiceMutation(({ id, patch }: { id: number; patch: DraftPatch }, who) => mockInvoices.updateDraft(id, patch, who));
+  useInvoiceMutation(({ id, patch }: { id: number; patch: DraftPatch }) => api.patch<Invoice>(`/invoices/${id}`, patch));
 
-type Finalise = { id: number; jobId: number; lines: DocLine[]; paymentTerms: string };
-export const useSendInvoice = () => {
-  const invoiced = useJobInvoiced();
-  return useInvoiceMutation(
-    async ({ id, jobId, lines, paymentTerms, email, docNames }: Finalise & { email: EmailPayload; docNames: string[] }, who) => {
-      const inv = mockInvoices.send(id, lines, paymentTerms, email, who, docNames);
-      await invoiced(jobId);
-      return inv;
-    },
+/**
+ * Emails the draft and marks it sent: the API fixes the lines from the job's costs, keeps the PDF
+ * with the job's documents and moves the job to Invoiced.
+ */
+export const useSendInvoice = () =>
+  useInvoiceMutation(({ id, paymentTerms, email }: { id: number; paymentTerms: string; email: EmailPayload }) =>
+    api.post<Invoice>(`/invoices/${id}/send`, { paymentTerms, email }),
   );
-};
 
-export const useMarkSent = () => {
-  const invoiced = useJobInvoiced();
-  return useInvoiceMutation(async ({ id, jobId, lines, paymentTerms, how }: Finalise & { how?: string }, who) => {
-    const inv = mockInvoices.markSent(id, lines, paymentTerms, who, how);
-    await invoiced(jobId);
-    return inv;
-  });
-};
+export const useMarkSent = () =>
+  useInvoiceMutation(
+    ({ id, paymentTerms, how, pdfDataUrl }: { id: number; paymentTerms: string; how?: string; pdfDataUrl: string }) =>
+      api.post<Invoice>(`/invoices/${id}/mark-sent`, { paymentTerms, pdfDataUrl, ...(how ? { how } : {}) }),
+  );
 
 export const useResendInvoice = () =>
-  useInvoiceMutation(({ id, email }: { id: number; email: EmailPayload }, who) => mockInvoices.resend(id, email, who));
+  useInvoiceMutation(({ id, email }: { id: number; email: EmailPayload }) =>
+    api.post<{ ok: true }>(`/invoices/${id}/resend`, { email }),
+  );
 
 export type NewPayment = { amount: number; paidOn: string; method: string; reference?: string };
 export const useAddPayment = () =>
-  useInvoiceMutation(({ id, payment }: { id: number; payment: NewPayment }, who) =>
-    mockInvoices.addPayment(id, { ...payment, reference: payment.reference ?? null }, who),
+  useInvoiceMutation(({ id, payment }: { id: number; payment: NewPayment }) =>
+    api.post<Invoice>(`/invoices/${id}/payments`, payment),
   );
 
 export const useRemovePayment = () =>
-  useInvoiceMutation(({ id, paymentId }: { id: number; paymentId: number }, who) =>
-    mockInvoices.removePayment(id, paymentId, who),
+  useInvoiceMutation(({ id, paymentId }: { id: number; paymentId: number }) =>
+    api.delete<Invoice>(`/invoices/${id}/payments/${paymentId}`),
   );
 
-export const useMarkUnpaid = () => useInvoiceMutation((id: number, who) => mockInvoices.markUnpaid(id, who));
+export const useMarkUnpaid = () => useInvoiceMutation((id: number) => api.post<Invoice>(`/invoices/${id}/unpaid`));
 
-export type NewCreditNote = { creditNumber: string; reason: string; lines: CreditLine[]; net: number; vat: number };
+export type NewCreditNote = {
+  creditNumber: string;
+  reason: string;
+  lines: CreditLine[];
+  net: number;
+  vat: number;
+  /** The credit note PDF, kept with the job's documents. */
+  pdfDataUrl: string;
+};
 export const useRaiseCreditNote = () =>
-  useInvoiceMutation(({ id, credit }: { id: number; credit: NewCreditNote }, who) =>
-    mockInvoices.raiseCreditNote(id, credit, who),
+  useInvoiceMutation(({ id, credit }: { id: number; credit: NewCreditNote }) =>
+    api.post<{ creditNote: CreditNote; full: boolean }>(`/invoices/${id}/credit-notes`, credit),
   );
 
 export const useEmailCreditNote = () =>
-  useInvoiceMutation(({ id, creditNoteId, email }: { id: number; creditNoteId: number; email: EmailPayload }, who) =>
-    mockInvoices.emailCreditNote(id, creditNoteId, email, who),
+  useInvoiceMutation(({ id, creditNoteId, email }: { id: number; creditNoteId: number; email: EmailPayload }) =>
+    api.post<{ ok: true }>(`/invoices/${id}/credit-notes/${creditNoteId}/email`, { email }),
   );
 
 /** One payment reminder email for one client's invoices. */
 export const useChaseInvoices = () =>
-  useInvoiceMutation(({ invoiceIds, email }: { invoiceIds: number[]; email: EmailPayload }, who) =>
-    mockInvoices.chase(invoiceIds, email, who),
+  useInvoiceMutation(({ invoiceIds, email }: { invoiceIds: number[]; email: EmailPayload }) =>
+    api.post<{ chased: number }>('/invoices/chase', { invoiceIds, email }),
   );
 
-/** A statement is an email only: nothing is kept. */
+/** A statement of account: an email only, nothing else is kept. */
 export const useSendStatement = () =>
-  useInvoiceMutation((v: { clientId: number; email: EmailPayload }) => ({ ok: true, clientId: v.clientId }));
+  useInvoiceMutation((v: { clientId: number; email: EmailPayload }) => api.post<{ ok: true }>('/invoices/statement', v));
 
 /** Adds a file to the job's documents. */
 export const useAddJobDocument = (jobId: number) =>
@@ -163,8 +151,6 @@ export const useAddJobDocument = (jobId: number) =>
     api.post<{ id: number }>(`/jobs/${jobId}/attachments`, { ...f, kind: f.mimeType.startsWith('image/') ? 'photo' : 'doc' }),
   );
 
-/** The job's invoice: the latest one that is not void. */
-export function useJobInvoice(jobId: number) {
-  const all = useMockInvoices();
-  return [...all].reverse().find((i) => i.job?.id === jobId && i.status !== 'VOID');
-}
+/** The job's invoice: the latest one that is not void (GET /jobs/:id lists them newest first). */
+export const jobInvoiceOf = (job: Pick<JobDetail, 'invoices'> | undefined) =>
+  (job?.invoices ?? []).find((i) => i.status !== 'VOID');

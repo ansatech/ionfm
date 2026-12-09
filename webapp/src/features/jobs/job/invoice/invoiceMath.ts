@@ -1,7 +1,6 @@
 import type { CreditDocData, DocLine, DocSite, InvoiceDocData } from '../../../invoices/invoiceDocs';
 import type { CostLine, VatCode } from '../costs/costApi';
 import type { JobAttachment, JobDetail } from '../jobApi';
-import type { MockJob } from '../../../../mock/invoiceMock';
 import type { CreditNote, Invoice } from './invoiceApi';
 
 export const TERMS = ['7 days', '14 days', '30 days', '30 days end of month', '60 days'];
@@ -173,20 +172,5 @@ export const docJobOf = (job: JobDetail): DocJob => {
     orderRef: job.orderRef,
     site: { name: site.name ?? '', address: site.address ?? null, postcode: site.postcode ?? null },
     client: { name: job.client.name, invoiceEmail: job.client.invoiceEmail ?? null },
-  };
-};
-
-/** What the mock invoices keep of the job, for the Invoices list. */
-export const mockJobOf = (job: JobDetail): MockJob => {
-  const d = docJobOf(job);
-  const c = job.client as { id: number; name: string; paymentTermsDays?: number | null; invoiceEmail?: string | null };
-  return {
-    id: job.id,
-    jobNumber: job.jobNumber,
-    name: job.name,
-    orderRef: job.orderRef,
-    subStatus: job.subStatus ?? null,
-    site: { id: (job.site as { id: number }).id, ...d.site },
-    client: { id: c.id, name: c.name, paymentTermsDays: c.paymentTermsDays ?? null, invoiceEmail: c.invoiceEmail ?? null },
   };
 };

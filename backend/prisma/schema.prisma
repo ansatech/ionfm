@@ -460,6 +460,8 @@ model JobActivity {
   actorName String
   kind      String   @default("note")
   message   String
+  /// A copy of the email, for kind "mail": to, cc, bcc, subject, body, attachment names.
+  mailJson  Json?
   createdAt DateTime @default(now())
 
   job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
@@ -530,6 +532,10 @@ model JobAttachment {
   mimeType   String   @default("image/png")
   dataUrl    String
   uploadedBy String
+  /// The engineer can see it on the mobile app.
+  visibleToEngineer Boolean @default(false)
+  /// The visits a job card (kind "jobcard") reports on, so it is replaced when saved again.
+  reportKey  String?
   createdAt  DateTime @default(now())
 
   job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
@@ -591,6 +597,12 @@ model Invoice {
   chasedAt      DateTime?
   paymentTerms  String    @default("30 days")
   notes         String?
+  /// item (one line per cost line) or sum (one line per group), as the prototype's invMode.
+  layout        String    @default("item")
+  /// Line keys in the order chosen on the draft: cost line ids, or summary keys.
+  lineOrder     Json?
+  /// Addresses the invoice was emailed to; resends and reminders go to them.
+  sentTo        Json?
   createdBy     String
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
@@ -599,6 +611,7 @@ model Invoice {
   job         Job?          @relation(fields: [jobId], references: [id], onDelete: SetNull)
   lines       InvoiceLine[]
   creditNotes CreditNote[]
+  payments    InvoicePayment[]
 
   @@index([clientId])
   @@index([jobId])
@@ -609,11 +622,30 @@ model CreditNote {
   id           Int      @id @default(autoincrement())
   creditNumber String   @unique
   invoiceId    Int
+  /// Total credit including VAT.
   amount       Float
+  net          Float?
+  vat          Float?
   reason       String?
   linesJson    Json?
   createdBy    String
   createdAt    DateTime @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+}
+
+model InvoicePayment {
+  id        Int      @id @default(autoincrement())
+  invoiceId Int
+  amount    Float
+  paidOn    DateTime
+  /// Bank transfer, Card, Cheque or Cash.
+  method    String
+  reference String?
+  createdBy String
+  createdAt DateTime @default(now())
 
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 
@@ -630,6 +662,8 @@ model InvoiceLine {
   total       Float  @default(0)
   /// std (20%), drc (domestic reverse charge) or zero.
   vatCode     String @default("std")
+  /// "hrs" for time lines, shown as "4 hrs × £60.00".
+  unit        String @default("")
 
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 

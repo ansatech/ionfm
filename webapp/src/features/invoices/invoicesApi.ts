@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import { useMockInvoices } from '../../mock/invoiceMock';
 import type { Invoice } from '../jobs/job/invoice/invoiceApi';
 import { jobKeys } from '../jobs/jobsApi';
 
@@ -21,20 +20,11 @@ export type InvoiceRow = Invoice & {
 /** Under jobKeys.all, so invoice changes made from a job refresh the list too. */
 export const invoiceKeys = { list: [...jobKeys.all, 'invoices'] as const };
 
-/**
- * The invoices, from the in-browser mock for now (src/mock/invoiceMock.ts). "Jobs to invoice"
- * still comes from the API.
- */
+/** Every invoice (GET /api/invoices); a draft's lines and totals follow the job's costs until it is sent. */
 export function useInvoices() {
-  const items = useMockInvoices();
-  const summary = useQuery({
+  return useQuery({
     queryKey: invoiceKeys.list,
-    queryFn: ({ signal }) => api.get<{ summary: { jobsToInvoice: number } }>('/invoices', undefined, signal),
+    queryFn: ({ signal }) =>
+      api.get<{ items: InvoiceRow[]; summary: { totalCount: number; jobsToInvoice: number } }>('/invoices', undefined, signal),
   });
-  return {
-    isPending: false,
-    isError: false as const,
-    error: null as Error | null,
-    data: { items, summary: { totalCount: items.length, jobsToInvoice: summary.data?.summary.jobsToInvoice ?? 0 } },
-  };
 }

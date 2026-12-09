@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { JobStatus, Prisma } from '@prisma/client';
+import { INVOICE_PARTS } from '../invoices/invoices.repository';
 import { PrismaService } from '../../prisma/prisma.service';
 
 @Injectable()
@@ -69,7 +70,7 @@ export class JobsRepository {
           orderBy: { createdAt: 'desc' },
         },
         invoices: {
-          include: { lines: { orderBy: { id: 'asc' } } },
+          include: INVOICE_PARTS,
           orderBy: { createdAt: 'desc' },
         },
         attachments: { orderBy: { createdAt: 'desc' } },

@@ -2,9 +2,9 @@ import { useEffect, useRef } from 'react';
 import { useToast } from '../../../../components/ui/toastContext';
 import type { InvoiceGo } from '../../../invoices/InvoicesPage';
 import type { JobDetail } from '../jobApi';
-import { useCreateInvoiceFromJob, useJobInvoice } from './invoiceApi';
+import { jobInvoiceOf, useCreateInvoiceFromJob } from './invoiceApi';
 import { InvoiceDraft } from './InvoiceDraft';
-import { buildLines, docJobOf, mockJobOf } from './invoiceMath';
+import { docJobOf } from './invoiceMath';
 import { InvoiceSent } from './InvoiceSent';
 
 /**
@@ -22,14 +22,14 @@ export function JobInvoiceTab({
   onGoDone: () => void;
 }) {
   const toast = useToast();
-  const inv = useJobInvoice(job.id);
+  const inv = jobInvoiceOf(job);
   const create = useCreateInvoiceFromJob();
   const asked = useRef(false);
 
   useEffect(() => {
     if (inv || asked.current) return;
     asked.current = true;
-    create.mutate({ job: mockJobOf(job), lines: buildLines(job.costLines ?? [], 'item', null) }, {
+    create.mutate(job.id, {
       onError: (e) => toast(`Couldn't start the invoice: ${e.message}`, { warn: true }),
     });
   }, [inv, create, toast, job]);
