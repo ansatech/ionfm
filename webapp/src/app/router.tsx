@@ -23,6 +23,7 @@ import { QuotesPage } from '../features/quotes/QuotesPage';
 import { SchedulePage } from '../features/schedule/SchedulePage';
 import { SitePage } from '../features/sites/SitePage';
 import { SitesPage } from '../features/sites/SitesPage';
+import { JobReportsPage } from '../features/jobreports/JobReportsPage';
 import { DEFAULT_PATH, PAGES, type PageKey } from './navigation';
 
 /** Pages that have been ported. Every other sidebar page shows a placeholder. */
@@ -34,6 +35,7 @@ const PORTED: Partial<Record<PageKey, ReactNode>> = {
   sites: <SitesPage />,
   quotes: <QuotesPage />,
   invoices: <InvoicesPage />,
+  jreports: <JobReportsPage />,
   tracker: <TrackerPage />,
   assets: <AssetsPage />,
   pos: <PosPage />,

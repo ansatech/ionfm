@@ -1,3 +1,4 @@
+import { VisitJobCard } from '../../jobreports/VisitJobCard';
 import { useState } from 'react';
 import { Dropdown } from '../../../components/ui/Dropdown';
 import { Icon } from '../../../components/ui/Icon';
@@ -154,7 +155,18 @@ function VisitForm({
   );
 }
 
-function VisitRow({ v, onEdit, onRemove }: { v: JobVisitDetail; onEdit?: () => void; onRemove?: () => void }) {
+function VisitRow({
+  v,
+  onEdit,
+  onRemove,
+  onCard,
+}: {
+  v: JobVisitDetail;
+  onEdit?: () => void;
+  onRemove?: () => void;
+  /** Opens the visit's job card. */
+  onCard?: () => void;
+}) {
   const past = v.outcome !== 'Booked';
   const start = (past && hhmm(v.arrivedAt)) || v.startTime;
   const end = (past && hhmm(v.leftAt)) || v.endTime;
@@ -229,6 +241,22 @@ function VisitRow({ v, onEdit, onRemove }: { v: JobVisitDetail; onEdit?: () => v
           </button>
         </span>
       )}
+      {onCard && (
+        <span className="bs4">
+          <button
+            type="button"
+            className="circ sm"
+            title="Open job card"
+            aria-label={`Open ${e.name}'s job card`}
+            onClick={(ev) => {
+              ev.stopPropagation();
+              onCard();
+            }}
+          >
+            <Icon name="eye" />
+          </button>
+        </span>
+      )}
       {past && v.workCarriedOut && <p className="bknote">{v.workCarriedOut}</p>}
     </div>
   );
@@ -243,6 +271,7 @@ export function JobVisitsCard({ job }: { job: JobDetail }) {
   /** The date the booking form opens on, or null while it's closed. */
   const [booking, setBooking] = useState<string | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
+  const [card, setCard] = useState<JobVisitDetail | null>(null);
   const visits = job.visits;
 
   const byDate = (a: JobVisitDetail, b: JobVisitDetail) =>
@@ -379,11 +408,12 @@ export function JobVisitsCard({ job }: { job: JobDetail }) {
           </div>
           <div className="bkl">
             {past.map((v) => (
-              <VisitRow key={v.id} v={v} />
+              <VisitRow key={v.id} v={v} onCard={() => setCard(v)} />
             ))}
           </div>
         </>
       )}
+      {card && <VisitJobCard job={job} v={card} onClose={() => setCard(null)} />}
     </section>
   );
 }

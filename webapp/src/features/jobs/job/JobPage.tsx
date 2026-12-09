@@ -17,6 +17,8 @@ import { JobInvoiceTab } from './invoice/JobInvoiceTab';
 import { JobActivityPanel } from './JobActivityPanel';
 import { JobHeader } from './JobHeader';
 import { JobVisitsCard } from './JobVisitsCard';
+import { JobAssetsCard } from './assets/JobAssetsCard';
+import { JobDocsCard } from './docs/JobDocsCard';
 import { JobWorksCard } from './JobWorksCard';
 import { openJobsStore, useOpenJobs } from './openJobsStore';
 import { WorkspaceTabs } from './WorkspaceTabs';
@@ -231,7 +233,15 @@ export function JobPage() {
           {tab === 'job' ? (
             <>
               <JobWorksCard draft={draft} change={change} />
-              <JobVisitsCard job={job} />
+              <JobAssetsCard job={job} />
+              <div className="j2 jhalf">
+                <div className="jsch">
+                  <JobVisitsCard job={job} />
+                </div>
+                <div className="jcolB">
+                  <JobDocsCard job={job} />
+                </div>
+              </div>
             </>
           ) : tab === 'costs' ? (
             <JobCostsCard

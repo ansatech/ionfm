@@ -19,9 +19,50 @@ export type JobVisitDetail = {
   endTime: string;
   outcome: string;
   isReturn: boolean;
+  travelStartedAt: string | null;
   arrivedAt: string | null;
   leftAt: string | null;
+  travelMins: number;
+  onSiteMins: number;
   workCarriedOut: string | null;
+  officeOnlyNote: string | null;
+  partsNeeded: string | null;
+  customerName: string | null;
+  customerPosition: string | null;
+  customerSigUrl: string | null;
+  engineerSigUrl: string | null;
+  reportReviewed: boolean;
+  reportSentAt: string | null;
+};
+
+/** A site asset on the job (JobAsset with its SiteAsset), and the engineer's service sheet for it. */
+export type JobAssetDetail = {
+  id: number;
+  assetId: number;
+  engineerNote: string | null;
+  /** TODO until the sheet is filled in; DONE or PASS when it passed, REMEDIALS or FAIL when it failed. */
+  formStatus: string;
+  condition: string | null;
+  remedialNotes: string | null;
+  formDataJson: unknown;
+  certificateHtml: string | null;
+  completedBy: string | null;
+  completedAt: string | null;
+  asset: {
+    id: number;
+    assetTag: string;
+    name: string;
+    category: string;
+    manufacturer: string | null;
+    model: string | null;
+    serialNumber: string | null;
+    location: string | null;
+    condition: string | null;
+    warrantyUntil: string | null;
+    ppmIntervalDays: number;
+    lastServiceAt: string | null;
+    nextServiceDue: string | null;
+  };
 };
 
 export type JobActivity = {
@@ -42,6 +83,10 @@ export type JobAttachment = {
   mimeType: string;
   dataUrl: string;
   uploadedBy: string;
+  /** Shown to the engineer on the mobile app. */
+  visibleToEngineer: boolean;
+  /** Job cards: which report it is, so saving again replaces it. */
+  reportKey: string | null;
   createdAt: string;
 };
 
@@ -58,6 +103,8 @@ export type JobDetail = Omit<JobListItem, 'visits'> & {
   purchaseOrders: PurchaseOrder[];
   invoices: Invoice[];
   attachments: JobAttachment[];
+  jobAssets: JobAssetDetail[];
+  extrasJson: unknown;
   /** Quotes only (type QUOTE). */
   quoteStatus: QuoteStatus | null;
   quoteFor: QuoteFor | null;

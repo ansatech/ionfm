@@ -5,6 +5,7 @@ import { Avatar } from '../ui/Avatar';
 import { Icon } from '../ui/Icon';
 import { useLocation, useNavigate } from 'react-router';
 import { PAGES } from '../../app/navigation';
+import { useReportsToReview } from '../../features/jobreports/reportsApi';
 
 const ENGINEER_APP_URL = 'https://ionfm-mobile.ansatech.uk/';
 
@@ -23,9 +24,6 @@ type TopbarProps = {
   children?: ReactNode;
 };
 
-/** Job reports waiting to be checked and sent: the prototype's sample count until reports are built. */
-const REPORTS_TO_REVIEW = 18;
-
 /** Page header (the prototype's final topbar): title, global search, engineer app, job reports and user. */
 export function Topbar({ title, date, children }: TopbarProps) {
   const { data: user } = useCurrentUser();
@@ -33,6 +31,8 @@ export function Topbar({ title, date, children }: TopbarProps) {
   const navigate = useNavigate();
   const onReports = useLocation().pathname.startsWith(PAGES.jreports.path);
   const [query, setQuery] = useState('');
+  /** Job reports waiting to be checked and sent. */
+  const reportsToReview = useReportsToReview();
 
   return (
     <div className="top">
@@ -82,7 +82,7 @@ export function Topbar({ title, date, children }: TopbarProps) {
         >
           <Icon name="doc" />
           Job reports
-          <span className="c">{REPORTS_TO_REVIEW}</span>
+          {reportsToReview > 0 && <span className="c">{reportsToReview}</span>}
         </button>
         {user && (
           <div className="me">
