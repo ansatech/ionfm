@@ -9,6 +9,7 @@ import { NewJobPage } from '../features/jobs/new/NewJobPage';
 import { ClientPage } from '../features/clients/ClientPage';
 import { ClientsPage } from '../features/clients/ClientsPage';
 import { ComingSoonPage } from '../features/placeholder/ComingSoonPage';
+import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { InvoicesPage } from '../features/invoices/InvoicesPage';
 import { QuotesPage } from '../features/quotes/QuotesPage';
 import { SchedulePage } from '../features/schedule/SchedulePage';
@@ -18,6 +19,7 @@ import { DEFAULT_PATH, PAGES, type PageKey } from './navigation';
 
 /** Pages that have been ported. Every other sidebar page shows a placeholder. */
 const PORTED: Partial<Record<PageKey, ReactNode>> = {
+  dashboard: <DashboardPage />,
   jobs: <JobsPage />,
   schedule: <SchedulePage />,
   clients: <ClientsPage />,

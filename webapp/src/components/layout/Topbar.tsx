@@ -3,7 +3,8 @@ import { useCurrentUser, useLogout } from '../../api/auth';
 import type { UserRole } from '../../types/api';
 import { Avatar } from '../ui/Avatar';
 import { Icon } from '../ui/Icon';
-import { useShell } from './ShellContext';
+import { useLocation, useNavigate } from 'react-router';
+import { PAGES } from '../../app/navigation';
 
 const ENGINEER_APP_URL = 'https://ionfm-mobile.ansatech.uk/';
 
@@ -16,43 +17,72 @@ const ROLE_LABEL: Record<UserRole, string> = {
 
 type TopbarProps = {
   title: ReactNode;
+  /** Shown above the title, as on the dashboard ("Monday 2nd November 2026"); the search is then left out. */
+  date?: string;
   /** Optional extra controls shown before the right-hand group. */
   children?: ReactNode;
 };
 
-/** Page header: title, global search, engineer app link, notifications and user. */
-export function Topbar({ title, children }: TopbarProps) {
+/** Job reports waiting to be checked and sent: the prototype's sample count until reports are built. */
+const REPORTS_TO_REVIEW = 18;
+
+/** Page header (the prototype's final topbar): title, global search, engineer app, job reports and user. */
+export function Topbar({ title, date, children }: TopbarProps) {
   const { data: user } = useCurrentUser();
   const logout = useLogout();
-  const { openNotifications } = useShell();
+  const navigate = useNavigate();
+  const onReports = useLocation().pathname.startsWith(PAGES.jreports.path);
   const [query, setQuery] = useState('');
-  const unread = 0; // Notifications have no API yet.
 
   return (
     <div className="top">
-      <h1>{title}</h1>
-      <label className="gsearch">
-        <Icon name="search" />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search jobs, quotes, clients, assets"
-          autoComplete="off"
-          aria-label="Search everything"
-        />
-      </label>
+      {date ? (
+        <div className="dhwrap">
+          <span className="dhdate">{date}</span>
+          <h1>{title}</h1>
+        </div>
+      ) : (
+        <h1>{title}</h1>
+      )}
+      {!date && (
+        <label className="gsearch">
+          <Icon name="search" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search jobs, quotes, clients, assets"
+            autoComplete="off"
+            aria-label="Search everything"
+          />
+        </label>
+      )}
       {children}
       <div className="topr">
         <a className="btn phtop" href={ENGINEER_APP_URL} target="_blank" rel="noreferrer">
-          <svg viewBox="0 0 24 24" className="ico" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg
+            viewBox="0 0 24 24"
+            className="ico"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
             <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
             <path d="M10.5 18.5h3" />
           </svg>
           Engineer app
         </a>
-        <button type="button" className="circ" onClick={openNotifications} aria-label={`Notifications, ${unread} unread`}>
-          <Icon name="bell" />
-          {unread > 0 && <span className="dot">{unread}</span>}
+        <button
+          type="button"
+          className={onReports ? 'btn rptop on' : 'btn rptop'}
+          title="Job reports to check and send"
+          onClick={() => navigate(PAGES.jreports.path)}
+        >
+          <Icon name="doc" />
+          Job reports
+          <span className="c">{REPORTS_TO_REVIEW}</span>
         </button>
         {user && (
           <div className="me">
