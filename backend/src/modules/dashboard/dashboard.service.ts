@@ -119,7 +119,7 @@ export class DashboardService {
         ppmsAutoLogged,
         assetsOverdue,
         posToReceive: { n: poOpen.length, value: val(poOpen.reduce((a, p) => a + poNet(p), 0)) },
-        posInQuery: pos.filter((p) => p.status === 'IN_QUERY').length,
+        posInQuery: pos.filter((p) => p.inQuery && p.status !== 'CANCELLED').length,
         supplierInvoicesToApprove: siToCheck,
       },
     };

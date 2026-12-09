@@ -5,7 +5,7 @@ import { Dropdown } from '../../components/ui/Dropdown';
 import { Icon } from '../../components/ui/Icon';
 import { downloadCsv } from '../../lib/csv';
 import { usePoActions } from './poActions';
-import { AwaitChip, HoldChip, InvChip, Och, PoChip2, PoInvCell, PoMeth, PoWho, TypeTag } from './PoBits';
+import { AwaitChip, HoldChip, InvChip, Och, PoChip2, PoInvCell, PoLoading, PoMeth, PoWho, TypeTag } from './PoBits';
 import {
   NOW,
   POMETH,
@@ -100,7 +100,7 @@ const tabIs = (tab: string, p: Po) =>
         : p.status === tab && !poNeedsAppr(p);
 
 function PoList() {
-  usePoStore();
+  const store = usePoStore();
   const ui = usePoUi();
   const [params, setParams] = useSearchParams();
   const [sel, setSel] = useState<string[]>([]);
@@ -514,7 +514,7 @@ function PoList() {
     <>
       <Topbar title="Purchase orders" />
       {head}
-      {body}
+      {store.loaded ? body : <PoLoading err={store.err} />}
     </>
   );
 }

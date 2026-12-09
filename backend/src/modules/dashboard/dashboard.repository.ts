@@ -45,10 +45,28 @@ export class DashboardRepository {
     return this.prisma.siteAsset.count({ where: { nextServiceDue: { lt: now } } });
   }
 
-  findPurchaseOrders() {
-    return this.prisma.purchaseOrder.findMany({
-      select: { status: true, total: true, lines: { select: { qty: true, unitCost: true } } },
-    });
+  /** Job POs and POs not for a job, in one shape. A query is open while queryReason (or dataJson.query) is set. */
+  async findPurchaseOrders() {
+    const [jobPos, genPos] = await Promise.all([
+      this.prisma.purchaseOrder.findMany({
+        select: { status: true, total: true, queryReason: true, lines: { select: { qty: true, unitCost: true } } },
+      }),
+      this.prisma.generalPurchaseOrder.findMany({ select: { status: true, total: true, dataJson: true } }),
+    ]);
+    const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+    return [
+      ...jobPos.map(({ queryReason, ...p }) => ({ ...p, inQuery: p.status === 'IN_QUERY' || !!queryReason })),
+      ...genPos.map((g) => {
+        const data = obj(g.dataJson);
+        const items = Array.isArray(data.items) ? (data.items as { qty?: number; cost?: number }[]) : [];
+        return {
+          status: g.status,
+          total: g.total,
+          lines: items.map((i) => ({ qty: Number(i.qty) || 0, unitCost: Number(i.cost) || 0 })),
+          inQuery: !!data.query,
+        };
+      }),
+    ];
   }
 
   countSupplierInvoicesToCheck() {

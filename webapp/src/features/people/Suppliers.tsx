@@ -4,7 +4,7 @@ import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
 import { PoUiProvider } from '../pos/PoUi';
 import { poPath } from '../pos/poActions';
-import { PoChipX, ToneChip } from '../pos/PoBits';
+import { PoChipX, PoLoading, ToneChip } from '../pos/PoBits';
 import {
   ITEMS,
   NOW,
@@ -52,6 +52,7 @@ import {
   Two,
 } from './RecParts';
 import { moreMenu, useRecTab, useSavedToast, type RecTab } from './recUtil';
+import { supDocFile } from './supSync';
 
 const FNS = ['Orders', 'Accounts', 'Returns', 'Technical'];
 type Row = { id: string; name: string };
@@ -83,7 +84,7 @@ const COLS: RecordCol<Row>[] = [
 
 /** Suppliers (the prototype's rcList for sup). */
 export function SuppliersPage() {
-  usePoStore();
+  const store = usePoStore();
   const [adding, setAdding] = useState(false);
   const rows: Row[] = Object.keys(SUPPLIERS).map((k) => ({ id: k, name: k }));
   return (
@@ -93,7 +94,12 @@ export function SuppliersPage() {
         one="supplier"
         path="/suppliers"
         cols={COLS}
-        query={{ data: rows, isPending: false, isError: false, error: null }}
+        query={{
+          data: rows,
+          isPending: !store.loaded && !store.err,
+          isError: !store.loaded && !!store.err,
+          error: store.err ? new Error(store.err) : null,
+        }}
         hay={(r) => {
           const s = SUPPLIERS[r.id];
           return `${r.id} Account ${s.acc || 'not set'} ${s.acc} ${s.email}`.toLowerCase();
@@ -127,7 +133,7 @@ export function SupplierPage() {
 }
 
 function Supplier() {
-  usePoStore();
+  const store = usePoStore();
   const id = useParams().supId ?? '';
   const ui = usePoUi();
   const navigate = useNavigate();
@@ -141,6 +147,7 @@ function Supplier() {
     { key: 'docs', label: 'Documents', icon: 'doc', count: s ? supX(id).docs.length : 0 },
   ];
   const [tab, setTab] = useRecTab(tabs);
+  if (!s && !store.loaded) return <PoLoading err={store.err} what="supplier" />;
   if (!s) {
     return (
       <>
@@ -264,6 +271,7 @@ function Supplier() {
           hint="Trade account forms, price lists, credit applications."
           toggle="Show to engineers"
           sheet={{ one: 'Supplier', name: id }}
+          fileOf={(d) => supDocFile(id, d)}
         />
       )}
     </RecShell>

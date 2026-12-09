@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import { Dropdown } from '../../components/ui/Dropdown';
 import { Icon } from '../../components/ui/Icon';
 import { usePoActions } from './poActions';
-import { HoldChip, PoChipX, PoMeth, PovStChip, ToneChip } from './PoBits';
+import { HoldChip, PoChipX, PoLoading, PoMeth, PovStChip, ToneChip } from './PoBits';
 import {
   ME,
   NOW,
@@ -63,11 +63,12 @@ export type PoMode = '' | 'receive' | 'edit' | 'log' | 'editinv' | 'another' | '
 export type SaveRef = { current: (() => boolean) | null };
 
 function PoView() {
-  usePoStore();
+  const store = usePoStore();
   const { no = '' } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const p = poRow(no);
+  if (!p && !store.loaded) return <PoLoading err={store.err} what="purchase order" />;
   if (!p) {
     return (
       <section className="card">
@@ -1179,7 +1180,7 @@ function PoBody({ p, tab, mode }: { p: Po; tab: 'order' | 'inv'; mode: PoMode })
             </span>
           ) : (
             <span>
-              <button type="button" className="lnk" onClick={() => navigate('/van-stock')}>
+              <button type="button" className="lnk" onClick={() => navigate(vanE ? `/engineers/${encodeURIComponent(vanE.k)}?tab=stock` : '/engineers')}>
                 Open {vanE ? first(vanE.name) + "'s" : ''} van stock
               </button>
             </span>

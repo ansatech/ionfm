@@ -21,12 +21,11 @@ import {
   TYPE_L,
   VANS,
   YARD,
-  addPo,
+  createPo,
   dmy,
   engByKey,
   gbp,
   mutate,
-  nextPoNo,
   nowIso,
   poAll,
   poInv,
@@ -138,7 +137,7 @@ export function EmailModal({ no, onClose }: { no: string; onClose: () => void })
       poLog(p, `${p.no} emailed to ${to.trim()}${cc.trim() ? `, cc ${cc.trim()}` : ''}`);
     });
     onClose();
-    ui.toast('Email logged on the job. Sending is switched off in this prototype');
+    ui.toast('Email logged on the order. Email sending is not connected yet, so send it from your mailbox');
   };
   return (
     <Modal
@@ -326,7 +325,7 @@ const GENS = [
 /** poGenNew: a PO that is not for a job. */
 export function GenModal({ onClose }: { onClose: () => void }) {
   const ui = usePoUi();
-  const [sup, setSup] = useState(SUP_NAMES[0]);
+  const [sup, setSup] = useState(SUP_NAMES[0] ?? '');
   const [gen, setGen] = useState('Van stock');
   const [type, setType] = useState('Delivery');
   const [van, setVan] = useState('');
@@ -360,13 +359,14 @@ export function GenModal({ onClose }: { onClose: () => void }) {
       return [...L, { d: x.d, qty: '1', cost: (+x.cost).toFixed(2) }];
     });
   };
-  const raise = () => {
+  const [busy, setBusy] = useState(false);
+  const raise = async () => {
+    if (!sup) return ui.toast('Choose the supplier', true);
     const its = items.filter((it) => String(it.d).trim());
     if (!its.length) return ui.toast('Add at least one item', true);
     if (its.some((it) => !(+it.qty > 0))) return ui.toast('Every line needs a quantity', true);
     const sp = SUPPLIERS[sup];
-    const p: Po = {
-      no: nextPoNo(),
+    const draft: Omit<Po, 'no'> = {
       sup,
       type,
       addr: type === 'Collection' ? sp?.branch || '' : YARD,
@@ -388,7 +388,14 @@ export function GenModal({ onClose }: { onClose: () => void }) {
       j: { gen: true, no: 0 },
       acts: [],
     };
-    mutate(() => addPo(p));
+    setBusy(true);
+    let p: Po;
+    try {
+      p = await createPo(draft);
+    } catch (e) {
+      setBusy(false);
+      return ui.toast('Could not raise the order: ' + (e instanceof Error ? e.message : String(e)), true);
+    }
     onClose();
     const vn = p.van ? engByKey(p.van) : null;
     const sn = p.staff ? engByKey(p.staff) : null;
@@ -414,7 +421,7 @@ export function GenModal({ onClose }: { onClose: () => void }) {
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="btn go" onClick={raise}>
+          <button type="button" className="btn go" disabled={busy} onClick={() => void raise()}>
             <Icon name="check" />
             Raise PO
           </button>
@@ -874,14 +881,14 @@ export function SnpModal({ onClose }: { onClose: () => void }) {
   const [d, setD] = useState(ymd(NOW));
   const [note, setNote] = useState('');
   const [picking, setPicking] = useState(false);
-  const go = () => {
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
     if (!sup) return ui.toast('Choose the supplier', true);
     if (gen === 'job' && !job) return ui.toast('Choose the job the invoice is for', true);
     const who = by && engByKey(by) ? engByKey(by)!.name : by === 'office' ? 'the office' : '';
     const dt = new Date(d + 'T12:00').toISOString();
     const src = job ? poAll().find((x) => x.j.no === job.no)?.j : null;
-    const p: Po = {
-      no: nextPoNo(),
+    const draft: Omit<Po, 'no'> = {
       sup,
       type: 'Delivery',
       addr: '',
@@ -903,13 +910,20 @@ export function SnpModal({ onClose }: { onClose: () => void }) {
       acts: [],
     };
     if (!job) {
-      p.gen = gen || 'Other';
-      p.genNote = why + ', no PO raised';
-      if (gen === 'Van stock' && van) p.van = van;
-      if (gen === 'Tools and equipment' && staff) p.staff = staff;
+      draft.gen = gen || 'Other';
+      draft.genNote = why + ', no PO raised';
+      if (gen === 'Van stock' && van) draft.van = van;
+      if (gen === 'Tools and equipment' && staff) draft.staff = staff;
+    }
+    setBusy(true);
+    let p: Po;
+    try {
+      p = await createPo(draft);
+    } catch (e) {
+      setBusy(false);
+      return ui.toast('Could not create the order: ' + (e instanceof Error ? e.message : String(e)), true);
     }
     mutate(() => {
-      addPo(p);
       poLog(
         p,
         `${p.no} created by ${ME} from a supplier invoice. No purchase order was raised: ${why.toLowerCase()}${who ? ', bought by ' + who : ''}`,
@@ -947,7 +961,7 @@ export function SnpModal({ onClose }: { onClose: () => void }) {
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="btn go" onClick={go}>
+          <button type="button" className="btn go" disabled={busy} onClick={() => void go()}>
             Continue to the invoice
           </button>
         </>

@@ -5,7 +5,17 @@ import sample from './peopleSample.json';
    purchase orders' store, so a change on either page shows on both until the tab is reloaded. Staff and
    subcontractors come from the API (peopleApi.ts, peopleConst.ts). */
 
-export type RecDoc = { name: string; at: string; exp: string; eng: boolean | null };
+export type RecDoc = {
+  name: string;
+  at: string;
+  exp: string;
+  eng: boolean | null;
+  /** Saved documents: the RecordDocument id, and whether a file was uploaded with it. */
+  id?: number;
+  file?: boolean;
+  /** The file, as a data URL, until it is saved. */
+  url?: string;
+};
 export type RecFile = { name: string };
 export type SupX = {
   vat: string;
@@ -91,44 +101,24 @@ export const domain = (n: string) =>
     .replace(/[^a-z]/g, '')
     .slice(0, 16) + '.co.uk';
 
-/** A new supplier with the defaults the prototype fills in (rcNewGo, rcX). */
+/** A new supplier: just the name, the rest is filled in on its page (rcNewGo). Saved by people/supSync. */
 export function addSupplier(n: string) {
-  const d = digits('sup' + n, 20);
-  const h = hash(n) % 4;
   SUPPLIERS[n] = {
     acc: '',
     email: '',
     phone: '',
     branch: '',
-    terms: ['30 days end of month', '30 days', 'Pro forma', '14 days'][h],
+    terms: '30 days',
     orders: null,
     accounts: null,
-    contacts: [
-      { name: 'Trade counter', role: 'Sales', email: '', phone: '', fn: ['Orders', 'Returns'], main: [] },
-      {
-        name: 'Credit control',
-        role: 'Accounts',
-        email: 'accounts@' + domain(n),
-        phone: '',
-        fn: ['Accounts'],
-        main: [],
-      },
-    ],
+    contacts: [],
   };
-  SUPX[n] = {
-    vat: 'GB ' + d.slice(0, 3) + ' ' + d.slice(3, 7) + ' ' + d.slice(7, 9),
-    co: '0' + d.slice(9, 16),
-    web: 'www.' + domain(n),
-    limit: [5000, 2500, 10000, 1500][h],
-    minOrder: '',
-    bank: '',
-    sort: '',
-    accno: '',
-    notes: '',
-    docs: [],
-  };
+  SUPX[n] = { vat: '', co: '', web: '', limit: 0, minOrder: '', bank: '', sort: '', accno: '', notes: '', docs: [] };
 }
-export const archiveSup = (id: string) => (supX(id).archived = true);
+export const archiveSup = (id: string) => {
+  supX(id).archived = true;
+  if (SUPPLIERS[id]) SUPPLIERS[id].archived = true;
+};
 export const deleteSup = (id: string) => {
   delete SUPPLIERS[id];
   delete SUPX[id];

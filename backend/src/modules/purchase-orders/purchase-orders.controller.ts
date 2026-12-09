@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -11,12 +11,57 @@ import {
   UpdatePoDto,
   UpdateSupplierInvoiceDto,
 } from './dto/update-po.dto';
+import { PoRegisterService, type RegInv, type RegPo } from './po-register.service';
 import { PurchaseOrdersService } from './purchase-orders.service';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('purchase-orders')
 export class PurchaseOrdersController {
-  constructor(private readonly pos: PurchaseOrdersService) {}
+  constructor(
+    private readonly pos: PurchaseOrdersService,
+    private readonly reg: PoRegisterService,
+  ) {}
+
+  /* The purchase orders pages: orders, supplier invoices and open jobs in the page's shape. */
+  @Get('register')
+  register() {
+    return this.reg.register();
+  }
+
+  @Get('register/:no')
+  registerPo(@Param('no') no: string) {
+    return this.reg.poByNumber(no);
+  }
+
+  @Roles(UserRole.DIRECTOR, UserRole.OFFICE)
+  @Post('register')
+  raise(@Body() body: RegPo, @CurrentUser() user: AuthUser) {
+    return this.reg.create(body, user.name);
+  }
+
+  @Roles(UserRole.DIRECTOR, UserRole.OFFICE)
+  @Put('register/:no')
+  save(@Param('no') no: string, @Body() body: RegPo, @CurrentUser() user: AuthUser) {
+    return this.reg.save(no, body, user.name);
+  }
+
+  @Roles(UserRole.DIRECTOR, UserRole.OFFICE)
+  @Post('register-invoices')
+  logInvoice(@Body() body: RegInv) {
+    return this.reg.createInvoice(body);
+  }
+
+  @Roles(UserRole.DIRECTOR, UserRole.OFFICE)
+  @Put('register-invoices/:id')
+  saveInvoice(@Param('id', ParseIntPipe) id: number, @Body() body: RegInv) {
+    return this.reg.saveInvoice(id, body);
+  }
+
+  @Roles(UserRole.DIRECTOR, UserRole.OFFICE)
+  @Delete('register-invoices/:id')
+  deleteInvoice(@Param('id', ParseIntPipe) id: number) {
+    return this.reg.deleteInvoice(id);
+  }
 
   @Get()
   list(

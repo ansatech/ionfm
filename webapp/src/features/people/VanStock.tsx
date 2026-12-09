@@ -1,17 +1,58 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { api } from '../../api/client';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
 import { downloadCsv } from '../../lib/csv';
 import { SearchField } from '../assets/AssetsPage';
 import { poPath } from '../pos/poActions';
 import { Och, PoChipX, PoWho } from '../pos/PoBits';
-import { ENG, ITEMS, ME, TONES, TYPE_L, dmy, gbp, hm, mutate, poAll, poNet, type Po } from '../pos/poData';
+import { ENG, ITEMS, STAFF, TONES, TYPE_L, addSyncer, dmy, gbp, hm, poAll, poNet, usePoStore, type Po } from '../pos/poData';
 import { usePoUi } from '../pos/poUiContext';
-import { ENGS, VANLOG, VANSTOCK, VANUSED, type Engineer, type StockLine } from './peopleData';
+import { VANSTOCK, type Engineer, type StockLine, type VanLog, type VanUse } from './peopleData';
 import { RcPager } from './RecParts';
 
-/* The Van stock page, shown as a tab on each engineer (the prototype folds renderStock into Staff). */
+/* The Van stock page, shown as a tab on each engineer (the prototype folds renderStock into Staff). Each line
+   is a StockItem on the engineer, from GET /api/stock/vans with its history (StockMovement) and what was used
+   on jobs (job cost lines taken from the van). Changes go straight to the API. */
+
+type VanLine = StockLine & { id: number; eng: string; min: number };
+type VanData = { lines: VanLine[]; log: (VanLog & { eng: string })[]; used: VanUse[] };
+const VAN_KEY = ['stock', 'vans'] as const;
+function useVans() {
+  usePoStore();
+  return useQuery({
+    queryKey: VAN_KEY,
+    queryFn: ({ signal }) => api.get<VanData>('/stock/vans', undefined, signal),
+  });
+}
+/** Run a change, then show the vans as the API has them. */
+function useVanChange() {
+  const ui = usePoUi();
+  const qc = useQueryClient();
+  return async (fn: () => Promise<unknown>, done?: string) => {
+    try {
+      await fn();
+      if (done) ui.toast(done);
+      return true;
+    } catch (e) {
+      ui.toast(e instanceof Error ? e.message : String(e), true);
+      return false;
+    } finally {
+      await qc.invalidateQueries({ queryKey: VAN_KEY });
+    }
+  };
+}
+// Every staff engineer has a van: the engineer page shows the Van stock tab for those in VANSTOCK.
+addSyncer({
+  load: async () => {},
+  flush: async () => {},
+  after: () => {
+    for (const k of Object.keys(VANSTOCK)) if (!STAFF.some((e) => e.k === k)) delete VANSTOCK[k];
+    STAFF.forEach((e) => (VANSTOCK[e.k] ??= []));
+  },
+});
 
 const vanMin = (r: StockLine) => (r.min == null ? 2 : r.min);
 const vanSt = (r: StockLine) => (r.qty <= 0 ? 'out' : r.qty <= vanMin(r) ? 'low' : 'ok');
@@ -20,9 +61,8 @@ const VC: Record<string, [string, string]> = {
   low: ['Low', 'amber'],
   out: ['Out of stock', 'red'],
 };
-const vanLog = (t: string) => VANLOG.unshift({ d: new Date().toISOString(), who: ME, t, po: '' });
-const engName = (k: string) => ENGS.find((e) => e.k === k)?.name ?? ENG.find((e) => e.k === k)?.name ?? k;
-const vans = () => ENGS.filter((e) => VANSTOCK[e.k]);
+const engName = (k: string) => ENG.find((e) => e.k === k)?.name ?? k;
+const vans = () => STAFF;
 
 type SortKey = 'item' | 'qty' | 'cost' | 'val' | 'status';
 const SORTS: Record<SortKey, (r: StockLine) => string | number> = {
@@ -38,7 +78,10 @@ type Form = { mode: 'add' | 'edit' | 'move'; i?: number };
 export function VanStockTab({ e }: { e: Engineer }) {
   const ui = usePoUi();
   const k = e.k;
-  const L = VANSTOCK[k];
+  const q0 = useVans();
+  const change = useVanChange();
+  const all = q0.data?.lines ?? [];
+  const L = all.filter((r) => r.eng === k);
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<SortKey>('item');
   const [dir, setDir] = useState(1);
@@ -68,12 +111,16 @@ export function VanStockTab({ e }: { e: Engineer }) {
       <span className="ar">{sort === key && dir < 0 ? '↓' : '↑'}</span>
     </th>
   );
-  const adj = (i: number, d: number) =>
-    mutate(() => {
-      const r = L[i];
-      r.qty = Math.max(0, r.qty + d);
-      vanLog(`${r.d} on ${e.name}'s van ${d > 0 ? 'increased' : 'reduced'} to ${r.qty}`);
-    });
+  const adj = (i: number, d: number) => {
+    const r = L[i];
+    const n = Math.max(0, r.qty + d);
+    void change(() =>
+      api.post(`/stock/${r.id}/adjust`, {
+        delta: n - r.qty,
+        reason: `${r.d} on ${e.name}'s van ${d > 0 ? 'increased' : 'reduced'} to ${n}`,
+      }),
+    );
+  };
   const more = (el: HTMLElement, i: number) => {
     const r = L[i];
     ui.menu(el, [
@@ -87,13 +134,11 @@ export function VanStockTab({ e }: { e: Engineer }) {
             head: `${r.qty} × ${r.d}`,
             body: `Comes off ${e.name}'s van. Engineers will no longer see it in the app.`,
             btn: 'Remove',
-            fn: () => {
-              mutate(() => {
-                L.splice(i, 1);
-                vanLog(`${r.d} removed from ${e.name}'s van`);
-              });
-              ui.toast('Removed from the van');
-            },
+            fn: () =>
+              void change(
+                () => api.post(`/stock/${r.id}/remove`, { reason: `${r.d} removed from ${e.name}'s van` }),
+                'Removed from the van',
+              ),
           }),
       },
     ]);
@@ -103,7 +148,9 @@ export function VanStockTab({ e }: { e: Engineer }) {
       'Van stock.csv',
       ['Item', 'Van', 'In stock', 'Minimum', 'Unit cost', 'Value'],
       vans().flatMap((v) =>
-        VANSTOCK[v.k].map((r) => [r.d, v.name, r.qty, vanMin(r), r.cost.toFixed(2), (r.qty * r.cost).toFixed(2)]),
+        all
+          .filter((r) => r.eng === v.k)
+          .map((r) => [r.d, v.name, r.qty, vanMin(r), r.cost.toFixed(2), (r.qty * r.cost).toFixed(2)]),
       ),
     );
   return (
@@ -126,7 +173,12 @@ export function VanStockTab({ e }: { e: Engineer }) {
             </button>
           </div>
         </div>
-        {list.length ? (
+        {q0.isPending || q0.isError ? (
+          <div className="empty">
+            <b>{q0.isPending ? 'Loading van stock…' : 'Couldn\u2019t load the van stock'}</b>
+            {q0.error && <p>{q0.error.message}</p>}
+          </div>
+        ) : list.length ? (
           <div className="tw">
             <table className="jobs lpt">
               <colgroup>
@@ -204,8 +256,8 @@ export function VanStockTab({ e }: { e: Engineer }) {
           </div>
         )}
       </section>
-      <StockHistory e={e} />
-      {form && <VanForm e={e} form={form} onClose={() => setForm(null)} />}
+      <StockHistory e={e} data={q0.data} />
+      {form && <VanForm e={e} form={form} lines={all} onClose={() => setForm(null)} />}
     </>
   );
 }
@@ -213,18 +265,19 @@ export function VanStockTab({ e }: { e: Engineer }) {
 const jobLabel = (u: { name: string; type: string; cat: string }) =>
   u.name || (u.type === 'service' ? u.cat + ' service' : u.cat);
 
-function StockHistory({ e }: { e: Engineer }) {
+function StockHistory({ e, data }: { e: Engineer; data: VanData | undefined }) {
   const ui = usePoUi();
   const navigate = useNavigate();
   const [tab, setTab] = useState<'jobs' | 'pos' | 'adj'>('jobs');
   const [pg, setPg] = useState(0);
-  const used = VANUSED.filter((u) => u.eng === e.k)
+  const used = (data?.used ?? [])
+    .filter((u) => u.eng === e.k)
     .slice()
     .reverse();
   const pos = poAll()
     .filter((p) => p.gen === 'Van stock' && p.van === e.k)
     .sort((a, b) => +new Date(b.d) - +new Date(a.d));
-  const adj = VANLOG.filter((l) => !l.po);
+  const adj = (data?.log ?? []).filter((l) => !l.po && l.eng === e.k);
   const up = Math.min(pg, Math.max(0, Math.ceil(used.length / 10) - 1));
   const tb = (k: typeof tab, l: string, n: number) => (
     <button type="button" className={tab === k ? 'on' : ''} role="tab" onClick={() => setTab(k)}>
@@ -401,7 +454,7 @@ function StockHistory({ e }: { e: Engineer }) {
 /** A van stock order in the history (vanPoTable). */
 function VanPoRow({ p, onOpen, onDoc }: { p: Po; onOpen: () => void; onDoc: () => void }) {
   const n = p.items.length;
-  const v = ENGS.find((e) => e.k === p.van);
+  const v = ENG.find((e) => e.k === p.van);
   const got = p.items.reduce((a, i) => a + (i.got || 0), 0);
   const ord = p.items.reduce((a, i) => a + (+i.qty || 0), 0);
   return (
@@ -520,10 +573,11 @@ function VanPick({ value, exclude, onChange }: { value: string; exclude?: string
   );
 }
 
-function VanForm({ e, form, onClose }: { e: Engineer; form: Form; onClose: () => void }) {
+function VanForm({ e, form, lines, onClose }: { e: Engineer; form: Form; lines: VanLine[]; onClose: () => void }) {
   const ui = usePoUi();
+  const change = useVanChange();
   const k = e.k;
-  const r = form.i === undefined ? null : VANSTOCK[k][form.i];
+  const r = form.i === undefined ? null : lines.filter((x) => x.eng === k)[form.i];
   const [to, setTo] = useState(form.mode === 'move' ? (vans().find((v) => v.k !== k)?.k ?? '') : k);
   const [sup, setSup] = useState<string | null>(null);
   const [supQ, setSupQ] = useState('');
@@ -544,9 +598,7 @@ function VanForm({ e, form, onClose }: { e: Engineer; form: Form; onClose: () =>
     if (sup === OTHER) {
       if (!ql) return [];
       const seen = new Set<string>();
-      Object.values(VANSTOCK)
-        .flat()
-        .forEach((x) => {
+      lines.forEach((x) => {
           if (!seen.has(x.d)) {
             seen.add(x.d);
             L.push({ d: x.d, sub: 'Already in van stock', cost: x.cost });
@@ -564,48 +616,45 @@ function VanForm({ e, form, onClose }: { e: Engineer; form: Form; onClose: () =>
   }, []);
   const submit = () => {
     const qn = +qty;
+    let save: () => Promise<unknown>;
     if (form.mode === 'add') {
       const item = d.trim();
       if (!item || !(qn > 0)) {
         ui.toast('Add the item and quantity', true);
         return;
       }
-      mutate(() => {
-        const L = VANSTOCK[to];
-        const ex = L.find((x) => x.d.toLowerCase() === item.toLowerCase());
-        if (ex) {
-          ex.qty += qn;
-          if (cost) ex.cost = +cost;
-        } else L.push({ d: item, qty: qn, cost: +cost || 0, min: +min || 0 });
-        vanLog(`${qn} × ${item} added to ${engName(to)}'s van`);
-      });
+      save = () =>
+        api.post(`/stock/vans/${encodeURIComponent(to)}`, {
+          name: item,
+          qty: qn,
+          ...(cost ? { unitCost: +cost } : {}),
+          minQty: +min || 0,
+          reason: `${qn} × ${item} added to ${engName(to)}'s van`,
+        });
     } else if (form.mode === 'move') {
       if (!(qn > 0) || qn > r!.qty) {
         ui.toast(`Enter a quantity up to ${r!.qty}`, true);
         return;
       }
-      mutate(() => {
-        const line = r!;
-        line.qty -= qn;
-        const L = VANSTOCK[to];
-        const ex = L.find((x) => x.d === line.d);
-        if (ex) ex.qty += qn;
-        else L.push({ d: line.d, qty: qn, cost: line.cost, min: line.min });
-        if (line.qty === 0) VANSTOCK[k].splice(form.i!, 1);
-        vanLog(`${qn} × ${line.d} moved from ${e.name} to ${engName(to)}`);
-      });
+      save = () =>
+        api.post(`/stock/${r!.id}/move`, {
+          to,
+          qty: qn,
+          reason: `${qn} × ${r!.d} moved from ${e.name} to ${engName(to)}`,
+        });
     } else {
-      mutate(() => {
-        const line = r!;
-        const o = line.qty;
-        line.qty = Math.max(0, +qty || 0);
-        line.min = Math.max(0, +min || 0);
-        line.cost = +cost || 0;
-        if (o !== line.qty) vanLog(`${line.d} on ${e.name}'s van counted, ${o} changed to ${line.qty}`);
-      });
+      const line = r!;
+      const n = Math.max(0, +qty || 0);
+      save = () =>
+        api.post(`/stock/${line.id}/count`, {
+          qty: n,
+          minQty: Math.max(0, +min || 0),
+          unitCost: +cost || 0,
+          reason: `${line.d} on ${e.name}'s van counted, ${line.qty} changed to ${n}`,
+        });
     }
     onClose();
-    ui.toast('Van stock updated');
+    void change(save, 'Van stock updated');
   };
 
   const nf = (

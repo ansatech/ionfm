@@ -523,6 +523,14 @@ export function SampleSheet({ s, onClose }: { s: Sheet; onClose: () => void }) {
   );
 }
 
+const readDataUrl = (f: File) =>
+  new Promise<string>((ok, bad) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result));
+    r.onerror = () => bad(r.error);
+    r.readAsDataURL(f);
+  });
+
 /** Files kept against a record (the prototype's final rcDocs). */
 export function DocList({
   list,
@@ -531,6 +539,7 @@ export function DocList({
   toggle,
   sheet,
   kept = 'Documents',
+  fileOf,
 }: {
   list: RecDoc[];
   title?: string;
@@ -540,9 +549,18 @@ export function DocList({
   /** Rows for the stand-in page: the record's kind and name. */
   sheet: { one: string; name: string };
   kept?: string;
+  /** Fetches a saved document's file (a data URL); documents with one open it instead of the stand-in page. */
+  fileOf?: (d: RecDoc) => Promise<string | null>;
 }) {
   const ui = usePoUi();
   const [open, setOpen] = useState<Sheet | null>(null);
+  const openFile = async (d: RecDoc) => {
+    const url = d.url ?? (fileOf && d.file ? await fileOf(d).catch(() => null) : null);
+    if (!url) return false;
+    const blob = await (await fetch(url)).blob();
+    window.open(URL.createObjectURL(blob), '_blank', 'noopener');
+    return true;
+  };
   return (
     <RecordCard
       title={title}
@@ -559,8 +577,13 @@ export function DocList({
               const fs = [...(e.target.files ?? [])];
               e.target.value = '';
               if (!fs.length) return;
-              mutate(() => fs.forEach((f) => list.push({ name: f.name, at: NOW.toISOString(), exp: '', eng: false })));
-              ui.toast(`${fs.length} document${fs.length > 1 ? 's' : ''} added`);
+              // The files go up with the documents (as data URLs) when the record is saved.
+              void Promise.all(fs.map(readDataUrl)).then((urls) => {
+                mutate(() =>
+                  fs.forEach((f, n) => list.push({ name: f.name, at: NOW.toISOString(), exp: '', eng: false, url: urls[n] })),
+                );
+                ui.toast(`${fs.length} document${fs.length > 1 ? 's' : ''} added`);
+              });
             }}
           />
         </label>
@@ -606,7 +629,8 @@ export function DocList({
                 className="circ sm"
                 aria-label={`Open ${d.name}`}
                 title="Open"
-                onClick={() =>
+                onClick={async () =>
+                  (await openFile(d)) ||
                   setOpen({
                     name: d.name,
                     title: d.name.replace(/\.[a-z0-9]+$/i, ''),
