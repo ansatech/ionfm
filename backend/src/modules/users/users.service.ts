@@ -59,6 +59,14 @@ export class UsersService {
     if (!existing) throw new NotFoundException('User not found');
 
     const data: Record<string, unknown> = {};
+    if (dto.email !== undefined) {
+      const email = dto.email.trim().toLowerCase();
+      if (email !== existing.email) {
+        const taken = await this.repo.findByEmail(email);
+        if (taken) throw new ConflictException('An account with this email already exists');
+        data.email = email;
+      }
+    }
     if (dto.name !== undefined) {
       const name = dto.name.trim();
       data.name = name;

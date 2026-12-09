@@ -16,6 +16,33 @@ export class TrackerRepository {
     });
   }
 
+  /** The newest ping from each user. */
+  findLastPerUser() {
+    return this.prisma.locationPing.findMany({
+      distinct: ['userId'],
+      orderBy: [{ userId: 'asc' }, { createdAt: 'desc' }],
+    });
+  }
+
+  findStaff() {
+    return this.prisma.engineer.findMany({
+      where: { isSubcontractor: false, isActive: true },
+      select: { id: true, code: true, name: true, avatarColor: true, vanReg: true, vehicleModel: true, userId: true },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  findJobs(ids: number[]) {
+    return this.prisma.job.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, jobNumber: true, name: true, site: { select: { name: true, postcode: true } } },
+    });
+  }
+
+  findEngineerOfUser(userId: number) {
+    return this.prisma.engineer.findUnique({ where: { userId }, select: { id: true } });
+  }
+
   createPing(data: {
     userId: number;
     engineerId: number | null;

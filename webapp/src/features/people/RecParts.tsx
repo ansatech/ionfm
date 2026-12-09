@@ -645,6 +645,8 @@ export function DocList({
 
 /* ---------- add a record ---------- */
 
+type AddResult = { go: string } | { err: string };
+
 /** "Add supplier" and the like (rcNew): a name and a field or two, the rest on the record page. */
 export function RecNew({
   one,
@@ -657,23 +659,27 @@ export function RecNew({
   nameLabel: string;
   extra?: { l: string; ph?: string }[];
   onClose: () => void;
-  /** Returns the path to open, or an error to show. */
-  onAdd: (name: string, extra: string[]) => { go: string } | { err: string };
+  /** Returns the path to open, or an error to show (straight away, or once the record is saved). */
+  onAdd: (name: string, extra: string[]) => AddResult | Promise<AddResult>;
 }) {
   const toast = useToast();
   const navigate = useNavigate();
   const [n, setN] = useState('');
   const [x, setX] = useState<string[]>(() => (extra ?? []).map(() => ''));
-  const go = () => {
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
     const name = n.trim();
     if (!name) {
       toast('Give it a name first', { warn: true });
       return;
     }
-    const r = onAdd(
+    if (busy) return;
+    setBusy(true);
+    const r = await onAdd(
       name,
       x.map((v) => v.trim()),
     );
+    setBusy(false);
     if ('err' in r) {
       toast(r.err, { warn: true });
       return;
@@ -695,7 +701,7 @@ export function RecNew({
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="btn go" onClick={go}>
+          <button type="button" className="btn go" disabled={busy} onClick={() => void go()}>
             <Icon name="check" />
             Add {one}
           </button>

@@ -1,36 +1,67 @@
-import { MAP_LABELS, STATE_COLOUR, VANS } from './trackerSample';
+import { STATE_COLOUR, ago, MAP_LABELS, pin, useTracker, vanState } from './trackerApi';
 
 /** Vehicles and the map (the prototype's tracker .rtg), on the tracker and the dashboard. */
 export function VanGrid() {
+  const q = useTracker();
+  const vans = q.data ?? [];
+  const placed = vans.filter((v) => v.ping);
   return (
     <div className="rtg">
       <section className="card rtl">
         <div className="njch">
           <div>
             <h2>Vehicles</h2>
-            <p>{VANS.length} vans, updated every minute.</p>
+            <p>
+              {q.isPending
+                ? 'Loading…'
+                : q.isError
+                  ? `Couldn’t load: ${q.error.message}`
+                  : `${vans.length} van${vans.length === 1 ? '' : 's'}, updated every minute.`}
+            </p>
           </div>
         </div>
-        {VANS.map((v) => {
-          const c = STATE_COLOUR[v.state];
+        {!q.isPending && !q.isError && !vans.length && (
+          <div className="docsempty">No staff yet. Add engineers under Team and suppliers, Staff.</div>
+        )}
+        {vans.map((v) => {
+          const st = vanState(v);
+          const c = STATE_COLOUR[st];
+          const p = v.ping;
+          const where = !p
+            ? 'No location from the engineer app yet'
+            : p.job
+              ? `Job ${p.job.jobNumber}, ${p.job.site.name}${p.job.site.postcode ? ', ' + p.job.site.postcode : ''}`
+              : `${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`;
           return (
-            <div key={v.reg} className="rtv">
-              <span className="av sm" style={{ background: v.colour }}>
-                {v.initials}
+            <div key={v.id} className="rtv">
+              <span className="av sm" style={{ background: v.avatarColor }}>
+                {v.code}
               </span>
               <div className="grow">
                 <b>
-                  {v.name} <span className="muted num">{v.reg}</span>
+                  {v.name} <span className="muted num">{v.vanReg}</span>
                 </b>
-                <small>{v.where}</small>
+                <small>
+                  {p ? (
+                    <a
+                      className="lnk"
+                      href={`https://www.google.com/maps?q=${p.lat},${p.lng}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {where}
+                    </a>
+                  ) : (
+                    where
+                  )}
+                </small>
               </div>
               <div className="rts">
                 <span className="och" style={{ background: c + '1f', color: c }}>
                   <i style={{ background: c }} />
-                  {v.state}
-                  {v.mph ? `, ${v.mph} mph` : ''}
+                  {st}
                 </span>
-                <small className="muted">{v.ago}</small>
+                <small className="muted">{p ? ago(p.at) : ''}</small>
               </div>
             </div>
           );
@@ -51,16 +82,20 @@ export function VanGrid() {
             <path d="M0 40 C30 34 60 40 100 30" />
           </g>
         </svg>
-        {VANS.map((v) => (
-          <span
-            key={v.reg}
-            className="rtpin"
-            style={{ left: `${v.pin.left}%`, top: `${v.pin.top}%`, background: STATE_COLOUR[v.state] }}
-            title={`${v.name}, ${v.state}`}
-          >
-            {v.initials}
-          </span>
-        ))}
+        {placed.map((v) => {
+          const xy = pin(v.ping!.lat, v.ping!.lng);
+          const st = vanState(v);
+          return (
+            <span
+              key={v.id}
+              className="rtpin"
+              style={{ left: `${xy.left}%`, top: `${xy.top}%`, background: STATE_COLOUR[st] }}
+              title={`${v.name}, ${st}, ${ago(v.ping!.at)}`}
+            >
+              {v.code}
+            </span>
+          );
+        })}
         {MAP_LABELS.map((l) => (
           <span key={l.text} className="rtlab" style={{ left: `${l.left}%`, top: `${l.top}%` }}>
             {l.text}

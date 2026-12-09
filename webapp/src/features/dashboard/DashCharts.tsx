@@ -1,5 +1,5 @@
 import { Icon } from '../../components/ui/Icon';
-import type { Bucket, Period } from './dashboardSample';
+import type { Bucket, Period } from './dashboardApi';
 
 const DPN: Record<Period, [string, string]> = {
   day: ['Today', 'yesterday'],

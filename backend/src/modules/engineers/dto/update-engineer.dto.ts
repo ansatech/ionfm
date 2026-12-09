@@ -104,4 +104,93 @@ export class UpdateEngineerDto {
   @IsOptional()
   @Allow()
   permissionsJson?: unknown;
+
+
+  @IsOptional()
+  @IsString()
+  address?: string;
+
+  @IsOptional()
+  @IsString()
+  dateOfBirth?: string;
+
+  @IsOptional()
+  @IsString()
+  niNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  payrollNo?: string;
+
+  @IsOptional()
+  @IsString()
+  startDate?: string;
+
+  @IsOptional()
+  @IsString()
+  emergencyName?: string;
+
+  @IsOptional()
+  @IsString()
+  emergencyRelation?: string;
+
+  @IsOptional()
+  @IsString()
+  emergencyPhone?: string;
+
+  @IsOptional()
+  @IsString()
+  bankAccountName?: string;
+
+  @IsOptional()
+  @IsString()
+  bankSortCode?: string;
+
+  @IsOptional()
+  @IsString()
+  bankAccountNo?: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+
+  @IsOptional()
+  @IsString()
+  vatNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  companyNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  website?: string;
+
+  @IsOptional()
+  @IsString()
+  utr?: string;
+
+  @IsOptional()
+  @IsString()
+  cisStatus?: string;
+
+  @IsOptional()
+  @IsString()
+  paymentTerms?: string;
+
+  @IsOptional()
+  @IsString()
+  insuranceCover?: string;
+
+  @IsOptional()
+  @IsString()
+  rateNote?: string;
+
+  @IsOptional()
+  @IsNumber()
+  calloutRate?: number;
+
+  @IsOptional()
+  @IsNumber()
+  contractedHours?: number;
 }

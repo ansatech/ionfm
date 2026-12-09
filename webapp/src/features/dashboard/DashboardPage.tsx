@@ -5,7 +5,8 @@ import { Icon } from '../../components/ui/Icon';
 import { PAGES } from '../../app/navigation';
 import { VanGrid } from '../tracker/VanGrid';
 import { DashBars, DashHero, DashLine } from './DashCharts';
-import { ATTN_TEXT, DASH, INVOICED, JOBS_LOGGED, type Period } from './dashboardSample';
+import { gbp } from '../pos/poData';
+import { ATTN_TEXT, series, useDashboard, type DashSummary, type Period } from './dashboardApi';
 import { dLong, g0, n0 } from './dashFormat';
 
 const PERIODS: [Period, string][] = [
@@ -90,15 +91,37 @@ function Card({
 
 const s = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** The dashboard (the prototype's final renderDash), showing the prototype's sample figures. */
+const EMPTY: DashSummary['tiles'] = {
+  jobsOverdue: 0,
+  ramsOutstanding: 0,
+  reportsToReview: 0,
+  readyToInvoice: { n: 0, value: 0 },
+  outstanding: { n: 0, value: 0 },
+  overdue: { n: 0, value: 0 },
+  waitingForPo: 0,
+  draftQuotes: 0,
+  awaitingApproval: { n: 0, value: 0 },
+  ppmsAutoLogged: 0,
+  assetsOverdue: 0,
+  posToReceive: { n: 0, value: 0 },
+  posInQuery: 0,
+  supplierInvoicesToApprove: 0,
+};
+
+/** "£1,234.56", or nothing for someone who can't see money. */
+const money = (v: number | null) => (v === null ? '' : gbp(v));
+
+/** The dashboard (the prototype's final renderDash), from /api/dashboard/summary. */
 export function DashboardPage() {
   const navigate = useNavigate();
   const [jobsPer, setJobsPer] = useState<Period>('week');
   const [accPer, setAccPer] = useState<Period>('month');
   const [today] = useState(() => dLong(new Date()));
-  const jB = JOBS_LOGGED[jobsPer];
-  const aB = INVOICED[accPer];
-  const D = DASH;
+  const q = useDashboard();
+  const D = q.data?.tiles ?? EMPTY;
+  const showMoney = q.data?.money ?? false;
+  const jB = series(jobsPer, q.data?.series.jobsByDay);
+  const aB = series(accPer, q.data?.series.invoicedByDay);
 
   return (
     <>
@@ -109,6 +132,12 @@ export function DashboardPage() {
           First layout for ION to react to. It will be finalised once they confirm what they want to see here.
         </span>
       </div>
+      {q.isError && (
+        <div className="draftb">
+          <b>Not loaded</b>
+          <span>Couldn&rsquo;t load the figures: {q.error.message}</span>
+        </div>
+      )}
       <div className="dgrid">
         <Card
           cls="dj"
@@ -133,6 +162,7 @@ export function DashboardPage() {
             </div>
           </div>
         </Card>
+        {showMoney && (
         <Card cls="da" title="Accounts" sub="Net of VAT." aside={<PeriodSeg value={accPer} onChange={setAccPer} />}>
           <DashHero B={aB} per={accPer} fmt={g0} money label="Invoiced" />
           <DashLine B={aB} fmt={g0} label="Invoiced" />
@@ -140,19 +170,19 @@ export function DashboardPage() {
             <MoneyRow
               l="Jobs ready to invoice"
               sub={`${s(D.readyToInvoice.n, 'job')} complete, not invoiced`}
-              v={D.readyToInvoice.value}
+              v={money(D.readyToInvoice.value)}
               to="/jobs?tab=REQINV"
             />
             <MoneyRow
               l="Outstanding"
               sub={`${s(D.outstanding.n, 'invoice')} sent, not paid`}
-              v={D.outstanding.value}
+              v={money(D.outstanding.value)}
               to="/invoices?tab=sent"
             />
             <MoneyRow
               l="Overdue"
               sub={`${s(D.overdue.n, 'invoice')} past the due date`}
-              v={D.overdue.value}
+              v={money(D.overdue.value)}
               cls={D.overdue.n ? 'r' : ''}
               to="/invoices?tab=overdue"
             />
@@ -167,13 +197,14 @@ export function DashboardPage() {
             )}
           </div>
         </Card>
+        )}
         <Card cls="dq" title="Quotes">
           <div className="dtl">
             <Tile n={D.draftQuotes} t="Draft quotes" s="Not sent yet" to="/quotes?tab=draft" />
             <Tile
               n={D.awaitingApproval.n}
               t="Awaiting approval"
-              s={`${D.awaitingApproval.value} sent, no reply yet`}
+              s={showMoney ? `${money(D.awaitingApproval.value)} sent, no reply yet` : 'Sent, no reply yet'}
               cls="a"
               to="/quotes?tab=sent"
             />
@@ -193,7 +224,7 @@ export function DashboardPage() {
         </Card>
         <Card cls="dq" title="Purchase orders">
           <div className="dtl">
-            <Tile n={D.posToReceive.n} t="POs to receive" s={`${D.posToReceive.value} on order`} to={PAGES.pos.path} />
+            <Tile n={D.posToReceive.n} t="POs to receive" s={showMoney ? `${money(D.posToReceive.value)} on order` : 'On order'} to={PAGES.pos.path} />
             <Tile n={D.posInQuery} t="POs in query" s="Waiting on the supplier" cls="a" to={PAGES.pos.path} />
             <Tile
               n={D.supplierInvoicesToApprove}
@@ -207,7 +238,7 @@ export function DashboardPage() {
           <div className="njch" style={{ padding: '20px 20px 12px' }}>
             <div>
               <h2>Van tracker</h2>
-              <p>From RAM Tracking. Mock-up, nothing here is live yet.</p>
+              <p>Last positions from the engineer app. RAM Tracking is not connected yet.</p>
             </div>
             <button type="button" className="btn sm" onClick={() => navigate(PAGES.tracker.path)}>
               <Icon name="van" />

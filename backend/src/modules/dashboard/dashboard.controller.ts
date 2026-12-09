@@ -1,5 +1,7 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, UseGuards } from '@nestjs/common';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { AuthUser } from '../../common/types/auth-user.type';
 import { DashboardService } from './dashboard.service';
 
 @UseGuards(JwtAuthGuard)
@@ -7,11 +9,9 @@ import { DashboardService } from './dashboard.service';
 export class DashboardController {
   constructor(private readonly dashboard: DashboardService) {}
 
+  /** Every figure on the dashboard. Money values are null unless the user is a director or office. */
   @Get('summary')
-  summary(
-    @Query('jobsPeriod') jobsPeriod?: string,
-    @Query('accPeriod') accPeriod?: string,
-  ) {
-    return this.dashboard.summary(jobsPeriod, accPeriod);
+  summary(@CurrentUser() user: AuthUser) {
+    return this.dashboard.summary(user);
   }
 }

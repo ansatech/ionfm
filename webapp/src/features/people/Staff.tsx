@@ -1,29 +1,31 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { Icon } from '../../components/ui/Icon';
 import { PoUiProvider } from '../pos/PoUi';
-import { ENG, mutate, usePoStore } from '../pos/poData';
 import { usePoUi } from '../pos/poUiContext';
 import { RecordCard } from '../records/RecordParts';
 import { RecordList, type RecordCol } from '../records/RecordList';
+import { ensureVan } from './peopleData';
 import {
-  ENGS,
-  VANSTOCK,
-  addEngineer,
-  archive,
-  deleteEng,
-  engDue,
-  engOf,
-  rcAbs,
-  rcDays,
-  type Engineer,
-} from './peopleData';
-import { DocList, F, FChoice, FDate, FName, Grid, RecNew, RecShell, Saved, SubHead, Two } from './RecParts';
+  useAddEngineer,
+  useDeleteEngineer,
+  useEngineer,
+  useEngineerList,
+  useIsOffice,
+  usePeopleDocs,
+  useRecordId,
+  useUpdateEngineer,
+  type EngineerDetail,
+  type EngineerFields,
+  type EngineerRow,
+} from './peopleApi';
+import { engDue, quals, rcAbs, rcDays } from './peopleConst';
+import { DateF, PeopleDocList, TextF } from './PeopleParts';
+import { FName, Grid, RecNew, RecShell, Saved, SubHead, Two } from './RecParts';
 import { moreMenu, useRecTab, type RecTab } from './recUtil';
-import { HistoryTab, KitTab, LeaveTab, QualsTab } from './StaffTabs';
+import { HistoryTab, KitTab, LeaveTab, PermTab, QualsTab } from './StaffTabs';
 import { VanStockTab } from './VanStock';
 
-type Row = { id: string; name: string; e: Engineer };
+type Row = { id: number; name: string; e: EngineerRow };
 
 const COLS: RecordCol<Row>[] = [
   {
@@ -31,32 +33,32 @@ const COLS: RecordCol<Row>[] = [
     width: '22%',
     cell: (r) => (
       <>
-        <span className="rcav" style={{ background: r.e.c }}>
-          {r.e.k}
+        <span className="rcav" style={{ background: r.e.avatarColor }}>
+          {r.e.code}
         </span>
         <b>{r.e.name}</b>
       </>
     ),
     sort: (r) => r.e.name.toLowerCase(),
   },
-  { head: 'Position', width: '18%', cell: (r) => r.e.x.pos },
-  { head: 'Phone', width: '13%', cell: (r) => <span className="num">{r.e.x.phone}</span> },
-  { head: 'Van', width: '10%', cell: (r) => <span className="num">{r.e.x.reg}</span> },
+  { head: 'Position', width: '18%', cell: (r) => r.e.position ?? '' },
+  { head: 'Phone', width: '13%', cell: (r) => <span className="num">{r.e.phone}</span> },
+  { head: 'Van', width: '10%', cell: (r) => <span className="num">{r.e.vanReg}</span> },
   {
     head: 'Leave taken',
     width: '10%',
     cell: (r) => (
       <span className="num">
-        {rcAbs(r.e.k, 'leave')} <span className="muted">of {r.e.x.allow}</span>
+        {rcAbs(r.e, 'LEAVE')} <span className="muted">of {r.e.annualLeaveAllowance}</span>
       </span>
     ),
-    sort: (r) => rcAbs(r.e.k, 'leave'),
+    sort: (r) => rcAbs(r.e, 'LEAVE'),
   },
   {
     head: 'Sick',
     width: '7%',
-    cell: (r) => <span className="num">{rcAbs(r.e.k, 'sick') || <span className="muted">0</span>}</span>,
-    sort: (r) => rcAbs(r.e.k, 'sick'),
+    cell: (r) => <span className="num">{rcAbs(r.e, 'SICK') || <span className="muted">0</span>}</span>,
+    sort: (r) => rcAbs(r.e, 'SICK'),
   },
   {
     head: 'Needs attention',
@@ -76,11 +78,12 @@ const COLS: RecordCol<Row>[] = [
   },
 ];
 
-/** Staff (the prototype's rcList for eng). */
+/** Staff (the prototype's rcList for eng). Archived staff are left out. */
 export function StaffPage() {
-  usePoStore();
   const [adding, setAdding] = useState(false);
-  const rows: Row[] = ENGS.map((e) => ({ id: e.k, name: e.name, e }));
+  const q = useEngineerList(false);
+  const add = useAddEngineer();
+  const rows: Row[] | undefined = q.data?.filter((e) => e.isActive).map((e) => ({ id: e.id, name: e.name, e }));
   return (
     <PoUiProvider>
       <RecordList
@@ -89,8 +92,8 @@ export function StaffPage() {
         one="engineer"
         path="/engineers"
         cols={COLS}
-        query={{ data: rows, isPending: false, isError: false, error: null }}
-        hay={(r) => `${r.e.name} ${r.e.x.pos} ${r.e.x.reg}`.toLowerCase()}
+        query={{ data: rows, isPending: q.isPending, isError: q.isError, error: q.error }}
+        hay={(r) => `${r.e.name} ${r.e.position ?? ''} ${r.e.vanReg ?? ''}`.toLowerCase()}
         emptyHint="Add the engineers who work for you."
         onAdd={() => setAdding(true)}
       />
@@ -100,14 +103,40 @@ export function StaffPage() {
           nameLabel="Full name"
           extra={[{ l: 'Position', ph: 'Electrician' }]}
           onClose={() => setAdding(false)}
-          onAdd={(n, [pos]) => {
-            let k = '';
-            mutate(() => (k = addEngineer(n, pos)));
-            return { go: '/engineers/' + k };
+          onAdd={async (name, [pos]) => {
+            try {
+              const e = await add.mutateAsync({
+                name,
+                isSubcontractor: false,
+                position: pos || 'Engineer',
+                permissionsJson: { po: true, poNoLimit: true, values: false, role: 'Engineer' },
+              });
+              return { go: '/engineers/' + e.id };
+            } catch (err) {
+              return { err: `Couldn't add the engineer: ${(err as Error).message}` };
+            }
           }}
         />
       )}
     </PoUiProvider>
+  );
+}
+
+/** "This engineer isn't here any more", or Loading while it is fetched. */
+export function Gone({ back, label, what, loading }: { back: string; label: string; what: string; loading?: boolean }) {
+  return (
+    <>
+      <div className="aph2 rcbk">
+        <Link className="lnk apback" to={back}>
+          ‹ {label}
+        </Link>
+      </div>
+      <section className="card rcl">
+        <div className="empty">
+          <b>{loading ? 'Loading…' : `This ${what} isn’t here any more`}</b>
+        </div>
+      </section>
+    </>
   );
 }
 
@@ -121,74 +150,100 @@ export function EngineerPage() {
 }
 
 function EngRec() {
-  usePoStore();
-  const id = useParams().engId ?? '';
-  const ui = usePoUi();
-  const navigate = useNavigate();
-  const e = engOf(id);
+  const { id, waiting } = useRecordId(useParams().engId, false);
+  const q = useEngineer(id);
+  const e = q.data && !q.data.isSubcontractor ? q.data : undefined;
+  const docs = usePeopleDocs('engineer', e ? id : 0).data ?? [];
   const tabs: RecTab[] = [
     { key: 'details', label: 'Details', icon: 'user' },
     { key: 'leave', label: 'Leave and sickness', icon: 'cal' },
     { key: 'rates', label: 'Rates', icon: 'inv' },
     { key: 'vehicle', label: 'Vehicle', icon: 'van' },
-    { key: 'quals', label: 'Licences', icon: 'shield', count: e?.x.quals.length ?? 0 },
+    { key: 'quals', label: 'Licences', icon: 'shield', count: e ? quals(e).length : 0 },
     { key: 'kit', label: 'Van equipment', icon: 'stock' },
-    ...(e && VANSTOCK[id] ? [{ key: 'stock', label: 'Van stock', icon: 'doc' } as RecTab] : []),
+    { key: 'stock', label: 'Van stock', icon: 'doc' },
     { key: 'perm', label: 'Permissions', icon: 'lock' },
     { key: 'history', label: 'History', icon: 'clock' },
-    { key: 'docs', label: 'Documents', icon: 'doc', count: e?.x.docs.length ?? 0 },
+    { key: 'docs', label: 'Documents', icon: 'doc', count: docs.filter((d) => d.category === 'doc').length },
   ];
   const [tab, setTab] = useRecTab(tabs);
-  if (!e) {
-    return (
-      <>
-        <div className="aph2 rcbk">
-          <Link className="lnk apback" to="/engineers">
-            ‹ All staff
-          </Link>
-        </div>
-        <section className="card rcl">
-          <div className="empty">
-            <b>This engineer isn&rsquo;t here any more</b>
-          </div>
-        </section>
-      </>
-    );
-  }
-  const X = e.x;
+  if (!e)
+    return <Gone back="/engineers" label="All staff" what="engineer" loading={waiting || (id > 0 && q.isPending)} />;
+  return <EngBody e={e} tab={tab} setTab={setTab} tabs={tabs} />;
+}
+
+function EngBody({
+  e,
+  tab,
+  setTab,
+  tabs,
+}: {
+  e: EngineerDetail;
+  tab: string;
+  setTab: (k: string) => void;
+  tabs: RecTab[];
+}) {
+  const ui = usePoUi();
+  const navigate = useNavigate();
+  const office = useIsOffice();
+  const upd = useUpdateEngineer(e.id);
+  const del = useDeleteEngineer();
+  const set = (patch: Partial<EngineerFields>, msg = 'Saved') =>
+    upd.mutate(patch, {
+      onSuccess: () => ui.toast(msg),
+      onError: (err) => ui.toast(`Couldn't save: ${err.message}`, true),
+    });
+  const txt = (k: keyof EngineerFields) => (v: string) => set({ [k]: v } as Partial<EngineerFields>);
+  const numF = (k: keyof EngineerFields) => (v: string) => set({ [k]: +v || 0 } as Partial<EngineerFields>);
   const due = engDue(e);
+  const used = e._count.visits + e._count.assignments > 0;
   const more = moreMenu(
     ui,
     'engineer',
     e.name,
-    X,
-    e.hist.length > 0,
-    () => archive(X),
-    () => {
-      deleteEng(id);
-      navigate('/engineers');
+    {
+      Name: e.name,
+      Code: e.code,
+      Position: e.position ?? '',
+      Email: e.email ?? '',
+      Phone: e.phone ?? '',
+      Van: e.vanReg ?? '',
+      'Date started': e.startDate ?? '',
     },
+    used,
+    () =>
+      upd.mutate(
+        { isActive: false },
+        { onSuccess: () => navigate('/engineers'), onError: (err) => ui.toast(err.message, true) },
+      ),
+    () =>
+      del.mutate(e.id, {
+        onSuccess: () => navigate('/engineers'),
+        onError: (err) => ui.toast(`Couldn't delete: ${err.message}`, true),
+      }),
   );
+  // The van stock tab still keeps its lines by engineer code.
+  ensureVan(e.code);
   return (
     <RecShell
       back="/engineers"
       backLabel="All staff"
-      av={{ k: e.k, c: e.c }}
+      av={{ k: e.code, c: e.avatarColor }}
       kind="engineer"
       title={e.name}
-      sub={X.pos}
+      sub={e.position ?? ''}
       cells={[
-        ['Position', X.pos],
+        ['Position', e.position ?? ''],
         [
           'Van',
           <span key="v" className="num">
-            {X.reg}
+            {e.vanReg}
           </span>,
         ],
         [
           'Leave left',
           <span key="l" className="num">
-            {X.allow - rcAbs(id, 'leave')} days
+            {e.annualLeaveAllowance - rcAbs(e, 'LEAVE')} days
           </span>,
         ],
         [
@@ -209,90 +264,109 @@ function EngRec() {
           a={
             <RecordCard title="Personal">
               <Grid>
-                <FName
-                  key={e.name}
-                  l="Full name"
-                  value={e.name}
-                  onSave={(v) => {
-                    mutate(() => {
-                      e.name = v;
-                      const g = ENG.find((q) => q.k === id);
-                      if (g) g.name = v;
-                    });
-                    ui.toast('Name saved');
-                  }}
-                />
-                <F o={X} k="pos" l="Position" />
-                <FDate o={X} k="start" l="Date started" />
-                <F o={X} k="email" l="Email" full />
-                <F o={X} k="phone" l="Phone" num />
-                <FDate o={X} k="dob" l="Date of birth" />
-                <F o={X} k="addr" l="Home address" area full rows={2} />
+                <FName key={e.name} l="Full name" value={e.name} onSave={(v) => set({ name: v }, 'Name saved')} />
+                <TextF l="Position" value={e.position} onSave={txt('position')} />
+                <DateF l="Date started" value={e.startDate} onSave={txt('startDate')} />
+                <TextF l="Email" value={e.email} onSave={txt('email')} full />
+                <TextF l="Phone" value={e.phone} onSave={txt('phone')} num />
+                {office && <DateF l="Date of birth" value={e.dateOfBirth} onSave={txt('dateOfBirth')} />}
+                {office && <TextF l="Home address" value={e.address} onSave={txt('address')} area full rows={2} />}
               </Grid>
-              <SubHead b="Emergency contact" />
-              <Grid>
-                <F o={X} k="ecName" l="Name" />
-                <F o={X} k="ecRel" l="Relationship" />
-                <F o={X} k="ecPhone" l="Phone" num full />
-              </Grid>
+              {office && (
+                <>
+                  <SubHead b="Emergency contact" />
+                  <Grid>
+                    <TextF l="Name" value={e.emergencyName} onSave={txt('emergencyName')} />
+                    <TextF l="Relationship" value={e.emergencyRelation} onSave={txt('emergencyRelation')} />
+                    <TextF l="Phone" value={e.emergencyPhone} onSave={txt('emergencyPhone')} num full />
+                  </Grid>
+                </>
+              )}
             </RecordCard>
           }
           b={
-            <RecordCard title="Payroll" hint="Directors and office managers only.">
-              <Grid>
-                <F o={X} k="ni" l="NI number" num />
-                <F o={X} k="payno" l="Payroll no." num ph="Optional" />
-              </Grid>
-              <SubHead b="Bank details" s="For wages and expenses." />
-              <Grid>
-                <F o={X} k="bank" l="Account name" full />
-                <F o={X} k="sort" l="Sort code" num />
-                <F o={X} k="accno" l="Account no." num />
-                <F o={X} k="notes" l="Notes" area full ph="Anything the office should know" />
-              </Grid>
-            </RecordCard>
+            office ? (
+              <RecordCard title="Payroll" hint="Directors and office managers only.">
+                <Grid>
+                  <TextF l="NI number" value={e.niNumber} onSave={txt('niNumber')} num />
+                  <TextF l="Payroll no." value={e.payrollNo} onSave={txt('payrollNo')} num ph="Optional" />
+                </Grid>
+                <SubHead b="Bank details" s="For wages and expenses." />
+                <Grid>
+                  <TextF l="Account name" value={e.bankAccountName} onSave={txt('bankAccountName')} full />
+                  <TextF l="Sort code" value={e.bankSortCode} onSave={txt('bankSortCode')} num />
+                  <TextF l="Account no." value={e.bankAccountNo} onSave={txt('bankAccountNo')} num />
+                  <TextF
+                    l="Notes"
+                    value={e.notes}
+                    onSave={txt('notes')}
+                    area
+                    full
+                    ph="Anything the office should know"
+                  />
+                </Grid>
+              </RecordCard>
+            ) : null
           }
-          after={<Saved />}
+          after={<Saved text="Changes save when you leave a box." />}
         />
       )}
       {tab === 'leave' && <LeaveTab e={e} />}
-      {tab === 'rates' && (
-        <RecordCard title="Pay" hint="What this engineer costs the business. Used for job costs and margin.">
-          <Grid cls="r3">
-            <F o={X} k="cost" l="Cost per hour" pre="£" num />
-            <F o={X} k="hours" l="Contracted hours a week" num />
-            <F o={X} k="ot" l="Overtime multiplier" num hint="1.5 is time and a half" />
-          </Grid>
-          <Saved text="Changes save as you type and apply to new time on jobs." />
-        </RecordCard>
-      )}
+      {tab === 'rates' &&
+        (office ? (
+          <RecordCard title="Pay" hint="What this engineer costs the business. Used for job costs and margin.">
+            <Grid cls="r3">
+              <TextF l="Cost per hour" value={e.costRate} onSave={numF('costRate')} pre="£" num numeric />
+              <TextF
+                l="Contracted hours a week"
+                value={e.contractedHours}
+                onSave={numF('contractedHours')}
+                num
+                numeric
+              />
+              <TextF
+                l="Overtime multiplier"
+                value={e.overtimeMultiplier}
+                onSave={numF('overtimeMultiplier')}
+                num
+                numeric
+                hint="1.5 is time and a half"
+              />
+            </Grid>
+            <Saved text="Changes save when you leave a box and apply to new time on jobs." />
+          </RecordCard>
+        ) : (
+          <RecordCard title="Pay" hint="Directors and office managers only.">
+            <div className="docsempty">Only directors and office managers can see rates.</div>
+          </RecordCard>
+        ))}
       {tab === 'vehicle' && (
         <Two
           a={
             <RecordCard title="Vehicle">
               <Grid>
-                <F o={X} k="reg" l="Registration" num />
-                <F o={X} k="veh" l="Make and model" />
-                <FDate o={X} k="mot" l="MOT due" />
-                <FDate o={X} k="svc" l="Service due" />
-                <FDate o={X} k="tax" l="Road tax due" />
-                <FDate o={X} k="ins" l="Insurance until" />
-                <F o={X} k="tracker" l="Tracker ID" num hint="RAM Tracking" />
-                <F o={X} k="fuel" l="Fuel card" num />
+                <TextF l="Registration" value={e.vanReg} onSave={(v) => txt('vanReg')(v.toUpperCase())} num />
+                <TextF l="Make and model" value={e.vehicleModel} onSave={txt('vehicleModel')} />
+                <DateF l="MOT due" value={e.motDue} onSave={txt('motDue')} />
+                <DateF l="Service due" value={e.serviceDue} onSave={txt('serviceDue')} />
+                <DateF l="Road tax due" value={e.taxDue} onSave={txt('taxDue')} />
+                <DateF l="Insurance until" value={e.insuranceDue} onSave={txt('insuranceDue')} />
+                <TextF l="Tracker ID" value={e.trackerRef} onSave={txt('trackerRef')} num hint="RAM Tracking" />
+                <TextF l="Fuel card" value={e.fuelCard} onSave={txt('fuelCard')} num />
               </Grid>
               <div className="rcfnw">
                 {(
                   [
-                    ['MOT', X.mot],
-                    ['Service', X.svc],
-                    ['Road tax', X.tax],
+                    ['MOT', e.motDue],
+                    ['Service', e.serviceDue],
+                    ['Road tax', e.taxDue],
                   ] as const
                 ).map(([l, d]) => {
                   const n = rcDays(d);
                   return (
-                    <span key={l} className={n <= 30 ? 'warn' : ''}>
+                    <span key={l} className={d && n <= 30 ? 'warn' : ''}>
                       <b>{l}</b>
-                      {n < 0 ? 'Overdue' : n <= 30 ? `Due in ${n} days` : 'In date'}
+                      {!d ? 'No date set' : n < 0 ? 'Overdue' : n <= 30 ? `Due in ${n} days` : 'In date'}
                     </span>
                   );
                 })}
@@ -300,125 +374,29 @@ function EngRec() {
             </RecordCard>
           }
           b={
-            <DocList
-              list={X.vdocs}
+            <PeopleDocList
+              type="engineer"
+              id={e.id}
+              category="vehicle"
               title="Vehicle documents"
               hint="V5C, MOT, insurance, lease agreement, damage photos."
-              sheet={{ one: 'Engineer', name: e.name }}
-              kept="Vehicle documents"
             />
           }
         />
       )}
       {tab === 'quals' && <QualsTab e={e} />}
       {tab === 'kit' && <KitTab e={e} />}
-      {tab === 'stock' && <VanStockTab e={e} />}
+      {tab === 'stock' && <VanStockTab e={{ k: e.code, name: e.name, c: e.avatarColor }} />}
       {tab === 'perm' && <PermTab e={e} />}
       {tab === 'history' && <HistoryTab e={e} />}
       {tab === 'docs' && (
-        <DocList
-          list={X.docs}
+        <PeopleDocList
+          type="engineer"
+          id={e.id}
           hint="Contract, licence checks, signed policies. Only ticked documents show in the engineer's app."
           toggle="Engineer can see it"
-          sheet={{ one: 'Engineer', name: e.name }}
         />
       )}
     </RecShell>
-  );
-}
-
-function PermTab({ e }: { e: Engineer }) {
-  const ui = usePoUi();
-  const X = e.x;
-  const P = X.perm;
-  const setP = (k: string, v: boolean) => {
-    mutate(() => (P[k] = v));
-    ui.toast('Permission saved');
-  };
-  const row = (k: string, l: string, s: string, extra?: React.ReactNode) => (
-    <div className="rcpr">
-      <div className="grow">
-        <b>{l}</b>
-        <small>{s}</small>
-      </div>
-      {extra}
-      <label className="rctg">
-        <input type="checkbox" checked={!!P[k]} aria-label={l} onChange={(ev) => setP(k, ev.target.checked)} />
-        <i />
-      </label>
-    </div>
-  );
-  return (
-    <Two
-      a={
-        <RecordCard title="App access">
-          <Grid>
-            <FChoice o={X} k="role" l="Role" opts={['Engineer', 'Lead engineer', 'Office', 'Director']} />
-            <F o={X} k="email" l="Login email" />
-            <div className="rcta full">
-              <label className="rctg">
-                <input
-                  type="checkbox"
-                  checked={X.login}
-                  onChange={(ev) => mutate(() => (X.login = ev.target.checked))}
-                />
-                <i />
-                <span>Can sign in to the engineer app</span>
-              </label>
-              <button
-                type="button"
-                className="btn sm"
-                onClick={() => ui.toast('Logged as sent. Sending is switched off in this prototype')}
-              >
-                <Icon name="mail" />
-                Send password reset
-              </button>
-            </div>
-          </Grid>
-        </RecordCard>
-      }
-      b={
-        <RecordCard title="What they can do in the app">
-          {row(
-            'po',
-            'Raise purchase orders',
-            P.poNoLimit !== false
-              ? 'Order parts from the app. No approval needed.'
-              : 'Order parts from the app. Anything over the limit waits for the office to approve.',
-            P.po ? (
-              <span className="rcpol">
-                <label className="ack rcnl">
-                  <input
-                    type="checkbox"
-                    checked={P.poNoLimit !== false}
-                    onChange={(ev) => setP('poNoLimit', ev.target.checked)}
-                  />
-                  <span className="bx">
-                    <Icon name="check" />
-                  </span>
-                  <span>No approval limit</span>
-                </label>
-                {P.poNoLimit === false && (
-                  <span className="rcin">
-                    <small>Approval limit, net</small>
-                    <span className="rcpre">
-                      <i>£</i>
-                      <input
-                        className="in num"
-                        value={P.poLimit}
-                        inputMode="numeric"
-                        aria-label="PO limit"
-                        onChange={(ev) => mutate(() => (P.poLimit = +ev.target.value || 0))}
-                      />
-                    </span>
-                  </span>
-                )}
-              </span>
-            ) : null,
-          )}
-          {row('values', 'See job values', 'Show prices and totals on jobs. Off hides all money.')}
-        </RecordCard>
-      }
-    />
   );
 }
