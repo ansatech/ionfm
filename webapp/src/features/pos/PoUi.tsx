@@ -42,6 +42,7 @@ export function PoUiProvider({ children }: { children: ReactNode }) {
       },
       confirm: (c) => {
         setModal(null);
+        setMenu(null);
         setConfirm(c);
       },
       mail: (m) => {

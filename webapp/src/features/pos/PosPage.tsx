@@ -702,7 +702,12 @@ function PoRow({ p, sel, onSel }: { p: Po; sel: boolean; onSel: (on: boolean) =>
         )}
       </td>
       <td className="cl">
-        <button type="button" className="lnk posup" title={`Open ${p.sup}`} onClick={() => navigate('/suppliers')}>
+        <button
+          type="button"
+          className="lnk posup"
+          title={`Open ${p.sup}`}
+          onClick={() => navigate(`/suppliers/${encodeURIComponent(p.sup)}`)}
+        >
           {p.sup}
         </button>
       </td>

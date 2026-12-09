@@ -15,6 +15,9 @@ import { AssetPage } from '../features/assets/AssetPage';
 import { AssetsPage } from '../features/assets/AssetsPage';
 import { PoPage } from '../features/pos/PoPage';
 import { PosPage } from '../features/pos/PosPage';
+import { SupplierPage, SuppliersPage } from '../features/people/Suppliers';
+import { SubPage, SubsPage } from '../features/people/Subs';
+import { EngineerPage, StaffPage } from '../features/people/Staff';
 import { InvoicesPage } from '../features/invoices/InvoicesPage';
 import { QuotesPage } from '../features/quotes/QuotesPage';
 import { SchedulePage } from '../features/schedule/SchedulePage';
@@ -34,6 +37,10 @@ const PORTED: Partial<Record<PageKey, ReactNode>> = {
   tracker: <TrackerPage />,
   assets: <AssetsPage />,
   pos: <PosPage />,
+  suppliers: <SuppliersPage />,
+  subs: <SubsPage />,
+  engineers: <StaffPage />,
+  stock: <Navigate to="/engineers" replace />,
 };
 
 const pageRoutes = (Object.keys(PAGES) as PageKey[]).map((key) => ({
@@ -49,6 +56,9 @@ const innerRoutes = [
   { path: '/sites/:siteId', element: <SitePage /> },
   { path: '/assets/:assetId', element: <AssetPage /> },
   { path: '/purchase-orders/:no', element: <PoPage /> },
+  { path: '/suppliers/:supId', element: <SupplierPage /> },
+  { path: '/subcontractors/:subId', element: <SubPage /> },
+  { path: '/engineers/:engId', element: <EngineerPage /> },
 ];
 
 export const router = createBrowserRouter([

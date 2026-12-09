@@ -639,7 +639,12 @@ function PoBody({ p, tab, mode }: { p: Po; tab: 'order' | 'inv'; mode: PoMode })
                   Account <b className="num">{sp.acc}</b>
                 </span>
               )}
-              <button type="button" className="jsitel" title="Open the supplier" onClick={() => navigate('/suppliers')}>
+              <button
+                type="button"
+                className="jsitel"
+                title="Open the supplier"
+                onClick={() => navigate(`/suppliers/${encodeURIComponent(p.sup)}`)}
+              >
                 <Icon name="pin" />
                 {sp?.branch || 'Open supplier'}
               </button>
@@ -1137,7 +1142,11 @@ function PoBody({ p, tab, mode }: { p: Po; tab: 'order' | 'inv'; mode: PoMode })
           {staffE && (
             <span>
               {p.status === 'Received' ? '' : 'Each item is added to their equipment list as it is received. '}
-              <button type="button" className="lnk" onClick={() => navigate('/staff')}>
+              <button
+                type="button"
+                className="lnk"
+                onClick={() => navigate(`/engineers/${encodeURIComponent(staffE.k)}?tab=kit`)}
+              >
                 Open {first(staffE.name)}'s equipment
               </button>
             </span>

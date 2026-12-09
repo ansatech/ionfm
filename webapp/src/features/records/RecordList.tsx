@@ -1,7 +1,9 @@
-import type { ReactNode } from 'react';
+import { isValidElement, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { Topbar } from '../../components/layout/Topbar';
 import { Icon } from '../../components/ui/Icon';
+import { downloadCsv } from '../../lib/csv';
+import { SearchField } from '../assets/AssetsPage';
 import { WorkspaceTabs } from '../jobs/job/WorkspaceTabs';
 
 const PAGE = 25;
@@ -15,11 +17,26 @@ export type RecordCol<T> = {
   sort?: (row: T) => string | number;
 };
 
+/** A cell's text for the spreadsheet, as the prototype's innerText: lines inside a cell joined with "; ". */
+function nodeText(n: ReactNode): string {
+  if (n === null || n === undefined || typeof n === 'boolean') return '';
+  if (typeof n === 'string' || typeof n === 'number') return String(n);
+  if (Array.isArray(n)) return n.map(nodeText).join('');
+  if (isValidElement<{ children?: ReactNode }>(n)) {
+    const t = nodeText(n.props.children);
+    return n.type === 'small' && t ? '; ' + t : t;
+  }
+  return '';
+}
+
+/** Ticked rows, per list, kept while the tab is open (the prototype's LSEL). */
+const TICKED = new Map<string, Set<string>>();
+
 /**
  * A list page for one kind of record: letter filter, search, sortable columns and paging, all kept in
  * the address bar (the prototype's rcList). Rows open `${path}/${id}`.
  */
-export function RecordList<T extends { id: number; name: string }>({
+export function RecordList<T extends { id: number | string; name: string }>({
   title,
   one,
   path,
@@ -28,7 +45,10 @@ export function RecordList<T extends { id: number; name: string }>({
   hay,
   emptyHint,
   onAdd,
+  csvName,
 }: {
+  /** The spreadsheet's name when it differs from the title. */
+  csvName?: string;
   title: string;
   /** Singular, lower case: "client". */
   one: string;
@@ -43,6 +63,13 @@ export function RecordList<T extends { id: number; name: string }>({
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const all = q.data ?? [];
+  const [, redraw] = useState(0);
+  const ticked = TICKED.get(path) ?? new Set<string>();
+  if (!TICKED.has(path)) TICKED.set(path, ticked);
+  const tick = (ids: string[], on: boolean) => {
+    ids.forEach((k) => (on ? ticked.add(k) : ticked.delete(k)));
+    redraw((n) => n + 1);
+  };
 
   const query = params.get('q') ?? '';
   const az = params.get('az') ?? '';
@@ -67,7 +94,14 @@ export function RecordList<T extends { id: number; name: string }>({
   const pages = Math.max(1, Math.ceil(list.length / PAGE));
   const pg = page < pages ? page : 0;
   const view = list.slice(pg * PAGE, pg * PAGE + PAGE);
-  const open = (id: number) => navigate(`${path}/${id}`);
+  const open = (id: number | string) => navigate(`${path}/${encodeURIComponent(id)}`);
+  const picked = list.filter((r) => ticked.has(String(r.id)));
+  const exportCsv = () =>
+    downloadCsv(
+      `${csvName ?? title}${picked.length ? ' selected' : ''}.csv`,
+      cols.map((c) => c.head),
+      (picked.length ? picked : list).map((r) => cols.map((c) => nodeText(c.cell(r)).trim())),
+    );
 
   return (
     <>
@@ -92,18 +126,28 @@ export function RecordList<T extends { id: number; name: string }>({
             ))}
           </div>
           <span className="rcsp" />
-          <label className="fsearch rcs">
-            <Icon name="search" />
-            <input
-              value={query}
-              onChange={(e) => set({ q: e.target.value, page: null })}
-              placeholder={`Search ${title.toLowerCase()}`}
-              aria-label={`Search ${title.toLowerCase()}`}
-            />
-          </label>
+          <SearchField
+            className="rcs"
+            value={query}
+            onChange={(v) => set({ q: v, page: null })}
+            placeholder={`Search ${title.toLowerCase()}`}
+          />
           <span className="muted sm num rcn">
             {list.length} of {all.length}
           </span>
+          {all.length > 0 && (
+            <button
+              type="button"
+              className="btn sm lcsv"
+              title={
+                picked.length ? 'Download the ticked rows as a spreadsheet' : 'Download this list as a spreadsheet'
+              }
+              onClick={exportCsv}
+            >
+              <Icon name="down" />
+              Export{picked.length ? ` (${picked.length})` : ''}
+            </button>
+          )}
           <button type="button" className="btn go" onClick={onAdd}>
             <Icon name="plus" />
             <span>Add {one}</span>
@@ -128,15 +172,30 @@ export function RecordList<T extends { id: number; name: string }>({
             <div className="tw">
               <table className="rct">
                 <colgroup>
-                  {cols.map((c) => (
-                    <col key={c.head} style={{ width: c.width }} />
+                  {cols.map((c, i) => (
+                    <col key={c.head} style={{ width: i ? c.width : `calc(${c.width} + 34px)` }} />
                   ))}
                   <col style={{ width: 44 }} />
                 </colgroup>
                 <thead>
                   <tr>
                     {cols.map((c, i) => (
-                      <th key={c.head} className={c.cls}>
+                      <th key={c.head} className={i ? c.cls : [c.cls, 'lk1'].filter(Boolean).join(' ')}>
+                        {!i && (
+                          <span className="c-lk">
+                            <input
+                              type="checkbox"
+                              aria-label="Select all"
+                              checked={view.every((r) => ticked.has(String(r.id)))}
+                              onChange={(e) =>
+                                tick(
+                                  view.map((r) => String(r.id)),
+                                  e.target.checked,
+                                )
+                              }
+                            />
+                          </span>
+                        )}
                         {c.sort ? (
                           <button
                             type="button"
@@ -166,13 +225,26 @@ export function RecordList<T extends { id: number; name: string }>({
                       key={r.id}
                       tabIndex={0}
                       data-row={r.id}
-                      onClick={() => open(r.id)}
+                      className={ticked.has(String(r.id)) ? 'sel' : undefined}
+                      onClick={(e) => {
+                        if (!(e.target as HTMLElement).closest('.c-lk')) open(r.id);
+                      }}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') open(r.id);
+                        if (e.key === 'Enter' && e.target === e.currentTarget) open(r.id);
                       }}
                     >
-                      {cols.map((col) => (
-                        <td key={col.head} className={col.cls}>
+                      {cols.map((col, i) => (
+                        <td key={col.head} className={i ? col.cls : [col.cls, 'lk1'].filter(Boolean).join(' ')}>
+                          {!i && (
+                            <span className="c-lk">
+                              <input
+                                type="checkbox"
+                                aria-label="Select row"
+                                checked={ticked.has(String(r.id))}
+                                onChange={(e) => tick([String(r.id)], e.target.checked)}
+                              />
+                            </span>
+                          )}
                           {col.cell(r)}
                         </td>
                       ))}
