@@ -94,7 +94,7 @@ export function Topbar({ title, date, children }: TopbarProps) {
             <button
               type="button"
               className="linkb"
-              onClick={() => logout.mutate()}
+              onClick={() => logout.mutate(undefined, { onSettled: () => navigate('/login', { replace: true }) })}
               disabled={logout.isPending}
               aria-label="Sign out"
             >

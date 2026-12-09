@@ -48,11 +48,14 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => api.post<void>('/auth/logout'),
     onSettled: () => {
-      // Drop every cached record so nothing from this session survives sign-out.
-      qc.clear();
+      // Mark the user signed out first, so the sign-in guard (watching this query) sends them to /login.
+      // qc.clear() would also remove the query the guard watches, and it would never see the change.
+      setMe(null);
+      qc.setQueryData(authKeys.me, null);
+      // Drop every other cached record so nothing from this session survives sign-out.
+      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== authKeys.me[0] });
       openJobsStore.clear();
       newJobStore.close();
-      qc.setQueryData(authKeys.me, null);
     },
   });
 }
