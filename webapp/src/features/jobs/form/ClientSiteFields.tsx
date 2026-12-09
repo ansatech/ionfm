@@ -34,7 +34,6 @@ export function ClientSiteFields({ clientId, siteId, onChange, missingClient, mi
     line1: string;
     town: string;
     pc: string;
-    hours: string;
   } | null>(null);
 
   const pickClient = async (id: number) => {
@@ -86,7 +85,6 @@ export function ClientSiteFields({ clientId, siteId, onChange, missingClient, mi
         name,
         address: [newSite.line1.trim(), newSite.town.trim()].filter(Boolean).join(', ') || undefined,
         postcode: newSite.pc.trim().toUpperCase() || undefined,
-        openingHours: newSite.hours.trim() || undefined,
       },
       {
         onSuccess: (s) => {
@@ -178,7 +176,7 @@ export function ClientSiteFields({ clientId, siteId, onChange, missingClient, mi
         act={
           newSite || clientId === null
             ? undefined
-            : newButton(() => setNewSite({ name: '', line1: '', town: '', pc: '', hours: '' }), 'New')
+            : newButton(() => setNewSite({ name: '', line1: '', town: '', pc: '' }), 'New')
         }
       >
         {newSite ? (
@@ -209,11 +207,6 @@ export function ClientSiteFields({ clientId, siteId, onChange, missingClient, mi
                 onChange={(pc) => setNewSite({ ...newSite, pc })}
               />
             </div>
-            <LabelledInput
-              label="Site hours"
-              value={newSite.hours}
-              onChange={(hours) => setNewSite({ ...newSite, hours })}
-            />
             <button type="button" className="btn sm go savebtn" onClick={saveSite} disabled={createSite.isPending}>
               <Icon name="check" />
               Add site
