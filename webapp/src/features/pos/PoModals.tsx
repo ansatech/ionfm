@@ -150,7 +150,7 @@ export function EmailModal({ no, onClose }: { no: string; onClose: () => void })
       footer={
         <>
           <span className="hint grow">
-            Sends from {sender || 'lorren@ionfm.co.uk'} with the PDF attached, and saves a copy to the job.
+            Sends from {sender || 'your connected mailbox'} with the PDF attached, and saves a copy to the job.
           </span>
           <button type="button" className="btn" onClick={onClose}>
             Cancel
