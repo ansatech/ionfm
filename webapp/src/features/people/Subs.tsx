@@ -15,6 +15,8 @@ import {
   useEngineer,
   useEngineerList,
   useIsOffice,
+  usePeopleContacts,
+  usePeopleDocs,
   useRecordId,
   useSubInvoiceMutations,
   useUpdateEngineer,
@@ -176,12 +178,14 @@ function SubRec() {
   const { id, waiting } = useRecordId(useParams().subId, true);
   const q = useEngineer(id);
   const X = q.data && q.data.isSubcontractor ? q.data : undefined;
+  const contacts = usePeopleContacts('subcontractor', X ? id : 0).data ?? [];
+  const docs = usePeopleDocs('subcontractor', X ? id : 0).data ?? [];
   const tabs: RecTab[] = [
     { key: 'details', label: 'Details', icon: 'build' },
-    { key: 'contacts', label: 'Contacts', icon: 'users' },
+    { key: 'contacts', label: 'Contacts', icon: 'users', count: contacts.length },
     { key: 'jobs', label: 'Jobs', icon: 'jobs', count: X?.visits.length ?? 0 },
     { key: 'invs', label: 'Invoices', icon: 'inv', count: X?.subInvoices.length ?? 0 },
-    { key: 'docs', label: 'Documents', icon: 'doc' },
+    { key: 'docs', label: 'Documents', icon: 'doc', count: docs.length },
   ];
   const [tab, setTab] = useRecTab(tabs);
   if (!X)

@@ -11,6 +11,7 @@ import {
   useEngineer,
   useEngineerList,
   useIsOffice,
+  usePeopleDocs,
   useRecordId,
   useUpdateEngineer,
   type EngineerDetail,
@@ -152,6 +153,7 @@ function EngRec() {
   const { id, waiting } = useRecordId(useParams().engId, false);
   const q = useEngineer(id);
   const e = q.data && !q.data.isSubcontractor ? q.data : undefined;
+  const docs = usePeopleDocs('engineer', e ? id : 0).data ?? [];
   const tabs: RecTab[] = [
     { key: 'details', label: 'Details', icon: 'user' },
     { key: 'leave', label: 'Leave and sickness', icon: 'cal' },
@@ -162,7 +164,7 @@ function EngRec() {
     { key: 'stock', label: 'Van stock', icon: 'doc' },
     { key: 'perm', label: 'Permissions', icon: 'lock' },
     { key: 'history', label: 'History', icon: 'clock' },
-    { key: 'docs', label: 'Documents', icon: 'doc' },
+    { key: 'docs', label: 'Documents', icon: 'doc', count: docs.filter((d) => d.category === 'doc').length },
   ];
   const [tab, setTab] = useRecTab(tabs);
   if (!e)

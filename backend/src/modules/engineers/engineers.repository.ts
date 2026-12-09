@@ -124,6 +124,12 @@ export class EngineersRepository {
     return this.prisma.subcontractorInvoice.findFirst({ where: { id, engineerId } });
   }
 
+  findSubInvoiceByNumber(engineerId: number, invoiceNumber: string) {
+    return this.prisma.subcontractorInvoice.findFirst({
+      where: { engineerId, invoiceNumber: { equals: invoiceNumber, mode: 'insensitive' } },
+    });
+  }
+
   updateSubInvoice(id: number, data: Prisma.SubcontractorInvoiceUpdateInput) {
     return this.prisma.subcontractorInvoice.update({ where: { id }, data });
   }

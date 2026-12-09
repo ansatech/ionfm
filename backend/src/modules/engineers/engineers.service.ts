@@ -171,6 +171,7 @@ export class EngineersService {
     const no = dto.invoiceNumber.trim();
     if (!no) throw new BadRequestException('An invoice number is needed');
     if (dto.issuedAt && !ymd.test(dto.issuedAt)) throw new BadRequestException('issuedAt must be YYYY-MM-DD');
+    if (await this.repo.findSubInvoiceByNumber(id, no)) throw new ConflictException(`${no} is already logged`);
     let jobId: number | null = null;
     if (dto.jobNumber) {
       const j = await this.repo.jobByNumber(dto.jobNumber);
