@@ -1,12 +1,12 @@
 {
   "expo": {
-    "name": "mobileapp",
+    "name": "ION Jobs",
     "slug": "mobileapp",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "mobileapp",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "ios": {
       "icon": "./assets/expo.icon"
     },
@@ -20,7 +20,7 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "output": "static",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
@@ -28,9 +28,23 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#EDEFEC",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "ION Jobs records where you are when you clock on, travel, arrive and finish a job, for the office tracker."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "ION Jobs adds photos of your work to the job.",
+          "cameraPermission": "ION Jobs takes photos of your work for the job."
         }
       ]
     ],
