@@ -41,7 +41,7 @@ export class StockRepository {
     return this.prisma.stockItem.update({ where: { id }, data });
   }
 
-  async adjust(id: number, nextQty: number, delta: number, reason: string, actorName: string) {
+  async adjust(id: number, nextQty: number, delta: number, reason: string, actorName: string, engineerId: number | null = null) {
     const [item] = await this.prisma.$transaction([
       this.prisma.stockItem.update({
         where: { id },
@@ -49,7 +49,7 @@ export class StockRepository {
         include: { movements: { orderBy: { createdAt: 'desc' }, take: 5 } },
       }),
       this.prisma.stockMovement.create({
-        data: { stockItemId: id, delta, reason, actorName },
+        data: { stockItemId: id, delta, reason, actorName, engineerId },
       }),
     ]);
     return item;

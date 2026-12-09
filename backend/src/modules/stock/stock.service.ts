@@ -40,6 +40,6 @@ export class StockService {
     if (!item) throw new NotFoundException('Stock item not found');
     const nextQty = item.qty + dto.delta;
     if (nextQty < 0) throw new BadRequestException('Stock quantity cannot be negative');
-    return this.repo.adjust(id, nextQty, dto.delta, dto.reason.trim(), actorName);
+    return this.repo.adjust(id, nextQty, dto.delta, dto.reason.trim(), actorName, item.engineerId);
   }
 }
