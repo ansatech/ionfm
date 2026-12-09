@@ -397,6 +397,8 @@ model PurchaseOrder {
   notes        String?
   queryReason  String?
   fromApp      Boolean  @default(false)
+  /// The purchase order page's extra detail: approval, hold, query, receipt, activity, what it is for.
+  dataJson     Json?
   createdAt    DateTime @default(now())
 
   job              Job                 @relation(fields: [jobId], references: [id], onDelete: Cascade)
@@ -432,14 +434,41 @@ model SupplierInvoice {
   status        String    @default("To check")
   queryNote     String?
   fileDataUrl   String?
+  /// The invoice page's extra detail: lines, files, credit notes, payments, log.
+  dataJson      Json?
+  /// Set instead of poId when the invoice is for an order not for a job.
+  generalPoId   Int?
   issuedAt      DateTime  @default(now())
   paidAt        DateTime?
 
   po  PurchaseOrder? @relation(fields: [poId], references: [id], onDelete: SetNull)
   job Job?           @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  generalPo GeneralPurchaseOrder? @relation(fields: [generalPoId], references: [id], onDelete: SetNull)
 
   @@index([poId])
   @@index([jobId])
+  @@index([generalPoId])
+}
+
+/// A purchase order not for a job: van stock, tools and equipment, PPE, overheads. Numbered in the same
+/// PO- sequence as job orders. Its items and the purchase order page's detail are in dataJson.
+model GeneralPurchaseOrder {
+  id           Int      @id @default(autoincrement())
+  poNumber     String   @unique
+  supplier     String
+  /// What it is for: Van stock, Tools and equipment, PPE and workwear, ...
+  purpose      String   @default("Other")
+  status       String   @default("RAISED")
+  deliveryType String   @default("Delivery")
+  raisedBy     String
+  notes        String?
+  total        Float    @default(0)
+  fromApp      Boolean  @default(false)
+  dataJson     Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  supplierInvoices SupplierInvoice[]
 }
 
 model JobAssignment {
@@ -651,6 +680,12 @@ model Supplier {
   creditLimit   Float    @default(5000)
   catalogueJson Json?
   notes         String?
+  address       String?
+  minOrder      String?
+  bankName      String?
+  sortCode      String?
+  bankAccountNo String?
+  archived      Boolean  @default(false)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 }
@@ -680,6 +715,10 @@ model StockMovement {
   delta       Int
   reason      String
   actorName   String
+  /// The purchase order the stock arrived on, if any.
+  poNumber    String?
+  /// The van (engineer) the line was on when it changed, so the history stays with the van.
+  engineerId  Int?
   createdAt   DateTime @default(now())
 
   stockItem StockItem @relation(fields: [stockItemId], references: [id], onDelete: Cascade)
