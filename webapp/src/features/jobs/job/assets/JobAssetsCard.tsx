@@ -8,11 +8,11 @@ import { PreviewLayer } from '../../../../components/ui/PreviewLayer';
 import { useToast } from '../../../../components/ui/toastContext';
 import { useSite, siteKeys } from '../../../sites/sitesApi';
 import { sheetOf } from '../../../jobreports/jobCard';
-import { downloadPdf } from '../../../../lib/textPdf';
+import { printElement } from '../../../../lib/print';
 import { dmy } from '../../jobList';
 import { jobKeys } from '../../jobsApi';
 import type { JobAssetDetail, JobDetail } from '../jobApi';
-import { JobCertificate, certData, certPdf } from './jobCertificate';
+import { JobCertificate, certFileName } from './jobCertificate';
 
 const CONDC: Record<string, [string, string, string]> = {
   Good: ['#2E9A5B', '#E3F4EA', '#1C6B3D'],
@@ -301,12 +301,12 @@ export function JobAssetsCard({ job }: { job: JobDetail }) {
               type="button"
               className="btn sm"
               onClick={() => {
-                const c = certData(job, cert);
-                downloadPdf(c.fileName, certPdf(c));
+                const el = document.querySelector<HTMLElement>('#pvLayer .worev .wodoc');
+                if (el) printElement(el, certFileName(job, cert).replace(/\.pdf$/, ''));
               }}
             >
               <Icon name="down" />
-              Download
+              Print or save as PDF
             </button>
           </div>
           <div className="worev one">

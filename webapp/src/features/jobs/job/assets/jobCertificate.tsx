@@ -1,77 +1,61 @@
 import { textPdf, wrap } from '../../../../lib/textPdf';
-import { FormCertificate } from '../../../forms/FormCertificate';
+import { buildCert, readFormData } from '../../../forms/buildCert';
 import type { FormCert } from '../../../forms/certModel';
-import { dmy } from '../../jobList';
+import { FormCertificate } from '../../../forms/FormCertificate';
 import type { JobAssetDetail, JobDetail } from '../jobApi';
-import { sheetOf } from '../../../jobreports/jobCard';
 
-/** A filled-in service sheet as a certificate: what the engineer recorded in the app. */
-export type CertData = {
-  title: string;
-  fileName: string;
-  date: string;
-  jobNumber: number;
-  engineer: string;
-  client: string;
-  site: string;
-  asset: { name: string; tag: string; loc: string; make: string };
-  fail: boolean;
-  condition: string | null;
-  checks: { label: string; result: string }[];
-  notes: string;
-};
+type CertJob = Pick<JobDetail, 'jobNumber' | 'client' | 'site' | 'orderRef' | 'poNumber' | 'visits'>;
 
-/** The sheet's answers, with their questions when the app sent them. */
-function checksOf(form: unknown): { label: string; result: string }[] {
-  if (!form || typeof form !== 'object') return [];
-  const f = form as { answers?: unknown; questions?: unknown; labels?: unknown; items?: unknown };
-  if (Array.isArray(f.items)) {
-    return (f.items as { q?: unknown; label?: unknown; a?: unknown; result?: unknown }[])
-      .map((x, i) => ({ label: String(x.q ?? x.label ?? `Check ${i + 1}`), result: String(x.a ?? x.result ?? '') }))
-      .filter((x) => x.result);
-  }
-  if (!Array.isArray(f.answers)) return [];
-  const qs = (Array.isArray(f.questions) ? f.questions : Array.isArray(f.labels) ? f.labels : []) as unknown[];
-  return (f.answers as unknown[])
-    .map((a, i) => ({ label: typeof qs[i] === 'string' ? (qs[i] as string) : `Check ${i + 1}`, result: a == null ? '' : String(a) }))
-    .filter((x) => x.result);
-}
+const p2 = (n: number) => String(n).padStart(2, '0');
+const dmy = (d: Date) => `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)}`;
 
-/** A full forms-engine certificate saved on the sheet, if there is one. */
-const formCertOf = (form: unknown): FormCert | null =>
-  form && typeof form === 'object' && typeof (form as FormCert).title === 'string' && Array.isArray((form as FormCert).body)
-    ? (form as FormCert)
-    : null;
-
-export function certData(job: Pick<JobDetail, 'jobNumber' | 'client' | 'site'>, ja: JobAssetDetail): CertData {
+/**
+ * The certificate for an asset's finished service sheet, built by the forms engine from its answers
+ * (as the asset page's CertificateModal does, from the job already loaded).
+ */
+export function certOf(job: CertJob, ja: JobAssetDetail): FormCert {
   const a = ja.asset;
-  const { fail } = sheetOf(ja.formStatus);
-  return {
-    title: `${a.category} certificate`,
-    fileName: `Certificate ${a.assetTag} job ${job.jobNumber}.pdf`,
-    date: ja.completedAt ? dmy(ja.completedAt) : '',
-    jobNumber: job.jobNumber,
-    engineer: ja.completedBy ?? '',
-    client: job.client.name,
-    site: job.site.name,
+  const fd = readFormData(ja.formDataJson);
+  // The visit the sheet was finished on: the last one the engineer arrived at.
+  const v = [...job.visits].reverse().find((x) => x.arrivedAt) ?? null;
+  const vd = v ? dmy(new Date(`${v.date}T12:00:00`)) : '';
+  if (v?.customerPosition && fd.data.f.cpos === undefined) fd.data.f.cpos = v.customerPosition;
+  const site = job.site as { name: string; address?: string | null; postcode?: string | null };
+  return buildCert({
     asset: {
       name: a.name,
-      tag: a.assetTag,
+      type: a.category,
+      no: a.assetTag,
       loc: a.location ?? '',
-      make: [a.manufacturer, a.model, a.serialNumber ? `serial ${a.serialNumber}` : ''].filter(Boolean).join(', '),
+      next: a.nextServiceDue ? new Date(a.nextServiceDue) : null,
     },
-    fail,
-    condition: ja.condition,
-    checks: checksOf(ja.formDataJson),
-    notes: ja.remedialNotes ?? '',
-  };
+    job: {
+      no: job.jobNumber,
+      ref: job.poNumber || job.orderRef,
+      client: job.client.name,
+      site: site.name,
+      addr: site.address ?? '',
+      pc: site.postcode ?? '',
+    },
+    form: {
+      res: fd.res.length ? fd.res : [/fail|remedial/i.test(ja.formStatus) ? 'Fail' : 'Pass'],
+      data: fd.data,
+      cond: ja.condition,
+      note: ja.remedialNotes,
+      by: ja.completedBy,
+      at: ja.completedAt ? new Date(ja.completedAt) : new Date(),
+      cname: fd.cname ?? v?.customerName ?? null,
+      ...(v ? { start: `${vd}, ${v.arrivedAt}`, end: v.leftAt ? `${vd}, ${v.leftAt}` : '' } : {}),
+    },
+  });
 }
 
-/** The certificate as the client sees it. */
-export function JobCertificate({ job, ja }: { job: Pick<JobDetail, 'jobNumber' | 'client' | 'site'>; ja: JobAssetDetail }) {
-  const full = formCertOf(ja.formDataJson);
-  if (full) return <FormCertificate c={full} asset={{ name: ja.asset.name, no: ja.asset.assetTag, loc: ja.asset.location ?? '' }} />;
-  if (ja.certificateHtml) {
+export const certFileName = (job: Pick<JobDetail, 'jobNumber'>, ja: JobAssetDetail) =>
+  `Certificate ${ja.asset.assetTag} job ${job.jobNumber}.pdf`;
+
+/** The certificate as the client sees it; one saved as a finished document is shown as issued. */
+export function JobCertificate({ job, ja }: { job: CertJob; ja: JobAssetDetail }) {
+  if (ja.certificateHtml && !ja.formDataJson) {
     return (
       <iframe
         title={`${ja.asset.name} certificate`}
@@ -81,120 +65,69 @@ export function JobCertificate({ job, ja }: { job: Pick<JobDetail, 'jobNumber' |
       />
     );
   }
-  const c = certData(job, ja);
   return (
-    <div className="wodoc">
-      <div className="wdh">
-        <img src="/sig/logo.png" alt="ION Group" />
-        <div>
-          <b>{c.title}</b>
-          <span>
-            Job {c.jobNumber}
-            {c.date ? `, ${c.date}` : ''}
-          </span>
-        </div>
-      </div>
-      <div className="wdg">
-        <div>
-          <small>Client</small>
-          <b>{c.client}</b>
-          <span>{c.site}</span>
-        </div>
-        <div>
-          <small>Asset</small>
-          <b>{c.asset.name}</b>
-          <span>{[c.asset.tag, c.asset.loc].filter(Boolean).join(', ')}</span>
-          {c.asset.make && <span>{c.asset.make}</span>}
-        </div>
-        <div>
-          <small>Engineer</small>
-          <b>{c.engineer || '–'}</b>
-          <span>{c.date ? `Inspected ${c.date}` : ''}</span>
-        </div>
-      </div>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          margin: '12px 0 4px',
-          padding: '10px 14px',
-          borderRadius: 10,
-          background: c.fail ? '#FDECEC' : '#E3F4EA',
-          color: c.fail ? '#A92F2F' : '#1C6B3D',
-        }}
-      >
-        <b style={{ fontSize: 15 }}>{c.fail ? 'FAIL' : 'PASS'}</b>
-        <span style={{ fontSize: 12, fontWeight: 600 }}>
-          {c.fail ? 'Remedial work required, see notes' : 'All checks passed'}
-          {c.condition ? `. Condition: ${c.condition}` : ''}
-        </span>
-      </div>
-      {c.checks.length > 0 && (
-        <table className="ct">
-          <tbody>
-            {c.checks.map((x, i) => (
-              <tr key={i}>
-                <td>{x.label}</td>
-                <td className="r">
-                  <b style={{ color: x.result === 'Fail' ? '#A92F2F' : '#1C6B3D' }}>{x.result}</b>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {c.notes && (
-        <div className="wds">
-          <small>Remedials and notes</small>
-          <p>{c.notes}</p>
-        </div>
-      )}
-    </div>
+    <FormCertificate
+      c={certOf(job, ja)}
+      asset={{ name: ja.asset.name, no: ja.asset.assetTag, loc: ja.asset.location ?? '' }}
+    />
   );
 }
 
-/** The certificate as a one-page PDF, to send with a job report. */
-export function certPdf(c: CertData) {
+/**
+ * The certificate as a PDF to attach to a job report email: the same certificate, as text (the
+ * result, details, checks and notes); the full layout is in the preview and its print.
+ */
+export function certPdf(c: FormCert) {
+  const lines: { t: string; size?: number; bold?: boolean; right?: string }[] = [];
+  const add = (t: string, size = 9, bold = false, right?: string) => lines.push({ t, size, bold, right });
+  if (c.res) add(c.res.fail ? 'FAIL: remedial work required' : 'PASS', 13, true, c.res.cond ? `Condition: ${c.res.cond}` : undefined);
+  for (const s of c.body) {
+    if (s.k === 'f') {
+      add(s.h.toUpperCase(), 8, true);
+      s.fields.forEach((f) => f.v && add(`${f.l}: ${f.v}`));
+    } else if (s.k === 'c') {
+      add(s.h.toUpperCase(), 8, true);
+      s.rows.forEach((r) => add(`${r.t}${r.cm ? ` (${r.cm})` : ''}`, 9, false, r.r));
+    } else if (s.k === 'x' && s.v) {
+      add(s.l.toUpperCase(), 8, true);
+      wrap(s.v, 100).forEach((l) => add(l));
+    } else if (s.k === 't') {
+      add(`${s.l.toUpperCase()}`, 8, true);
+      s.rows.forEach((r) => add(r.map((x) => (x && typeof x === 'object' ? x.r : (x ?? ''))).join(' | ')));
+    }
+  }
+  if (c.note) {
+    add('REMEDIALS AND NOTES', 8, true);
+    wrap(c.note, 100).forEach((l) => add(l));
+  }
   return textPdf((T, R, ops) => {
     let y = 800;
     T(40, y, 'ION Group', 16, true);
-    R(555, y, c.title, 13, true);
-    y -= 16;
-    R(555, y, `Job ${c.jobNumber}${c.date ? `, ${c.date}` : ''}`, 9);
-    y -= 14;
+    R(555, y, c.title, 12, true);
+    y -= 15;
+    R(555, y, c.when, 9);
+    y -= 12;
     ops.push(`0.88 G 0.6 w 40 ${y} m 555 ${y} l S`);
+    y -= 18;
+    T(40, y, c.cust, 10, true);
+    T(300, y, c.asset, 10, true);
+    y -= 12;
+    T(40, y, [c.site, c.pc].filter(Boolean).join(', '), 9);
+    T(300, y, c.loc, 9);
+    y -= 12;
+    if (c.by) T(40, y, `Engineer: ${c.by}${c.cname ? `. Signed on site by ${c.cname}` : ''}`, 9);
     y -= 20;
-    T(40, y, 'CLIENT', 8, true);
-    T(220, y, 'ASSET', 8, true);
-    T(400, y, 'ENGINEER', 8, true);
-    y -= 13;
-    T(40, y, c.client, 10, true);
-    T(220, y, c.asset.name, 10, true);
-    T(400, y, c.engineer || '-', 10, true);
-    y -= 12;
-    T(40, y, c.site, 9);
-    T(220, y, [c.asset.tag, c.asset.loc].filter(Boolean).join(', '), 9);
-    y -= 12;
-    if (c.asset.make) T(220, y, c.asset.make, 9);
-    y -= 24;
-    T(40, y, c.fail ? 'FAIL: remedial work required, see notes' : 'PASS: all checks passed', 13, true);
-    if (c.condition) R(555, y, `Condition: ${c.condition}`, 10);
-    y -= 22;
-    for (const x of c.checks) {
-      if (y < 120) break;
-      T(40, y, x.label, 10);
-      R(555, y, x.result, 10, true);
-      y -= 15;
-    }
-    if (c.notes) {
-      y -= 8;
-      T(40, y, 'REMEDIALS AND NOTES', 8, true);
-      y -= 14;
-      for (const l of wrap(c.notes, 95)) {
-        if (y < 60) break;
-        T(40, y, l, 10);
-        y -= 13;
+    for (const l of lines) {
+      if (y < 50) {
+        T(40, y, 'Continued in the full certificate.', 8);
+        break;
+      }
+      if (l.bold && l.size === 8) y -= 6;
+      for (const w of wrap(l.t, l.right ? 80 : 100)) {
+        T(40, y, w, l.size, l.bold);
+        if (l.right) R(555, y, l.right, l.size, true);
+        y -= (l.size ?? 9) + 4;
+        if (y < 50) break;
       }
     }
   });

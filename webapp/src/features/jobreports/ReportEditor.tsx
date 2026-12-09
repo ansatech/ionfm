@@ -11,7 +11,7 @@ import { STATUSES, STATUS_BY_KEY, SUB_STATUS } from '../jobs/jobMeta';
 import { JOB_TYPES } from '../jobs/jobMeta';
 import { useUpdateJob, type JobAssetDetail, type JobAttachment, type JobDetail, type JobVisitDetail } from '../jobs/job/jobApi';
 import { JobDocPreview } from '../jobs/job/invoice/InvoiceParts';
-import { JobCertificate, certData, certPdf } from '../jobs/job/assets/jobCertificate';
+import { JobCertificate, certFileName, certOf, certPdf } from '../jobs/job/assets/jobCertificate';
 import { MailCompose } from '../mail/MailCompose';
 import { fileToDataUrl, type EmailPayload, type MailAtt } from '../mail/mailTypes';
 import { fnMails, roleWho } from '../mail/roles';
@@ -162,10 +162,11 @@ export function ReportEditor({
   const certAtts = (): MailAtt[] =>
     assets
       .filter((a) => R.as.has(a.id))
-      .map((a) => {
-        const c = certData(job, a);
-        return { name: c.fileName, dataUrl: pdfDataUrl(certPdf(c)), preview: () => <JobCertificate job={job} ja={a} /> };
-      });
+      .map((a) => ({
+        name: certFileName(job, a),
+        dataUrl: pdfDataUrl(certPdf(certOf(job, a))),
+        preview: () => <JobCertificate job={job} ja={a} />,
+      }));
 
   const run = async (f: () => Promise<void>) => {
     if (busy) return;
