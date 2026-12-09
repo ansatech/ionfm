@@ -198,6 +198,8 @@ export function shortName(desc?: string): string | undefined {
     .replace(/^(call out|callout)\s*-\s*ion\s*-\s*/i, '')
     .replace(/^ion\s*-\s*/i, '')
     .replace(/^(please (can i|could you|can you|attend( site)?( to)?)\s*)/i, '');
+  // The first sentence only.
+  d = d.split(/(?<=[a-z0-9)])[.;]\s+/i)[0];
   d = d
     .replace(/^(carry out|order|please)\s+/i, '')
     .replace(/\b(reported as|to prevent|in order to|which|that is)\b.*$/i, '')
@@ -472,22 +474,34 @@ export function readWorksOrder({ from = '', subject = '', text = '', pdfText = '
     ]);
     if (d) set('description', cap(d.replace(/\n/g, ' ')), 'Description');
     else {
-      // The first sentence-like line of the email that isn't a greeting or a disclaimer.
-      const body = text
+      // A line of the email (or PDF) that describes the work, else the first that isn't a greeting,
+      // a disclaimer or an address.
+      const cands = (text || pdfText)
         .split('\n')
         .map(tidy)
         .filter(
           (l) =>
-            l.length > 25 &&
-            !/warning|originated|click links|confidential|intended recipient|^(hi|hello|dear|good (morning|afternoon))\b|^(from|sent|to|subject|date):/i.test(
+            l.length > 20 &&
+            !/warning|originated|click links|confidential|intended recipient|^(hi|hello|dear|good (morning|afternoon))\b|^(from|sent|to|subject|date|cc):|kind regards|many thanks/i.test(
               l,
             ),
-        )[0];
+        );
+      const hasPc = (l: string) => /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/.test(l);
+      const body =
+        cands.find(
+          (l) =>
+            !hasPc(l) &&
+            /fault|not working|broken|repair|replace|install|service|inspect|check|leak|fail|faulty|supply|\bfit\b|damaged|stuck|alarm|door|light|shutter|gate/i.test(l),
+        ) ??
+        cands.find((l) => !hasPc(l)) ??
+        cands[0];
       set('description', body, 'Description');
     }
   }
   if (!F.clientPriority) {
-    const p = labelValue(all, ['priority(?: of work)?', 'urgency', 'response(?: time)?', 'sla'], 40);
+    const p =
+      labelValue(all, ['priority(?: of work)?', 'urgency', 'response(?: time)?', 'sla'], 40) ??
+      (/\bpriority\s*[:\-–]\s*([^\n.;,]{1,30})/i.exec(all) || [])[1]?.trim();
     if (p) {
       set('clientPriority', p, 'Client priority');
       hint.pri = ionPriority(p);
@@ -530,7 +544,9 @@ export function readWorksOrder({ from = '', subject = '', text = '', pdfText = '
   }
 
   const catSrc = [hint.cat, hint.trade, F.description, subject].filter(Boolean).join(' ');
-  set('category', category(catSrc), 'Category');
+  // The trade from the work itself, else from anything in the document.
+  const cat = category(catSrc);
+  set('category', cat === 'Electrical' ? category(all) : cat, 'Category');
   const type = hint.type ?? jobType(catSrc + ' ' + (F.description || ''));
   set('type', type, 'Job type');
   const pri = hint.pri ?? ionPriority([F.clientPriority, subject].filter(Boolean).join(' '));

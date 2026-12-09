@@ -80,7 +80,7 @@ export function parseEml(raw: Buffer): ParsedEml {
       if (m) H[m[1].toLowerCase()] = m[2];
     });
     if (top) {
-      res.from = decodeWords(H.from);
+      res.from = decodeWords(H.from).replace(/^"([^"]*)"/, '$1');
       res.subject = decodeWords(H.subject);
       res.date = H.date || '';
     }
