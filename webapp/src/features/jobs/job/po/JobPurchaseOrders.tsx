@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useLocation } from 'react-router';
 import { Dropdown } from '../../../../components/ui/Dropdown';
 import { Icon } from '../../../../components/ui/Icon';
 import { useToast } from '../../../../components/ui/toastContext';
@@ -502,7 +503,15 @@ function RaisePoForm({ job, onDone }: { job: JobDetail; onDone: () => void }) {
 
 /** The job page's Purchase orders tab (the prototype's jpPOs and poForm). */
 export function JobPurchaseOrders({ job }: { job: JobDetail }) {
-  const [raising, setRaising] = useState(false);
+  // Opened from the Purchase orders page's Raise PO, For a job: start on the form.
+  const location = useLocation();
+  const askedRaise = (location.state as { raisePo?: unknown } | null)?.raisePo === true;
+  const [raising, setRaising] = useState(askedRaise);
+  const [seenKey, setSeenKey] = useState(location.key);
+  if (seenKey !== location.key) {
+    setSeenKey(location.key);
+    if (askedRaise) setRaising(true);
+  }
   if (raising) return <RaisePoForm job={job} onDone={() => setRaising(false)} />;
 
   const list = [...(job.purchaseOrders ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt));

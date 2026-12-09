@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { Icon } from './Icon';
@@ -19,6 +19,10 @@ type ModalProps = {
   sub?: ReactNode;
   /** Buttons in the header, before the close button. */
   actions?: ReactNode;
+  /** Extra class on the footer, e.g. `mfst` for stacked buttons. */
+  footerClass?: string;
+  /** Inline style on `.mbox`, e.g. the prototype's max-width for narrow dialogs. */
+  style?: CSSProperties;
 };
 
 /**
@@ -35,6 +39,8 @@ export function Modal({
   bodyClass = 'mb',
   sub,
   actions,
+  footerClass,
+  style,
 }: ModalProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   useEscapeKey(open, onClose);
@@ -51,7 +57,7 @@ export function Modal({
     <>
       <Scrim open={open} onClick={onClose} />
       <div className={open ? 'modal show' : 'modal'} aria-hidden={!open}>
-        <div ref={boxRef} className={className ? `mbox ${className}` : 'mbox'} role="dialog" aria-modal="true">
+        <div ref={boxRef} className={className ? `mbox ${className}` : 'mbox'} style={style} role="dialog" aria-modal="true">
           <div className="mh">
             {sub ? (
               <div className="grow">
@@ -67,7 +73,7 @@ export function Modal({
             </button>
           </div>
           {open && <div className={bodyClass}>{children}</div>}
-          {open && footer && <div className="mf">{footer}</div>}
+          {open && footer && <div className={footerClass ? `mf ${footerClass}` : 'mf'}>{footer}</div>}
         </div>
       </div>
     </>,

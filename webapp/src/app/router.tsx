@@ -13,6 +13,8 @@ import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { TrackerPage } from '../features/tracker/TrackerPage';
 import { AssetPage } from '../features/assets/AssetPage';
 import { AssetsPage } from '../features/assets/AssetsPage';
+import { PoPage } from '../features/pos/PoPage';
+import { PosPage } from '../features/pos/PosPage';
 import { InvoicesPage } from '../features/invoices/InvoicesPage';
 import { QuotesPage } from '../features/quotes/QuotesPage';
 import { SchedulePage } from '../features/schedule/SchedulePage';
@@ -31,6 +33,7 @@ const PORTED: Partial<Record<PageKey, ReactNode>> = {
   invoices: <InvoicesPage />,
   tracker: <TrackerPage />,
   assets: <AssetsPage />,
+  pos: <PosPage />,
 };
 
 const pageRoutes = (Object.keys(PAGES) as PageKey[]).map((key) => ({
@@ -45,6 +48,7 @@ const innerRoutes = [
   { path: '/clients/:clientId', element: <ClientPage /> },
   { path: '/sites/:siteId', element: <SitePage /> },
   { path: '/assets/:assetId', element: <AssetPage /> },
+  { path: '/purchase-orders/:no', element: <PoPage /> },
 ];
 
 export const router = createBrowserRouter([
