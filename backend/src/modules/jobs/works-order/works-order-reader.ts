@@ -197,6 +197,7 @@ export function shortName(desc?: string): string | undefined {
   let d = desc
     .replace(/^(call out|callout)\s*-\s*ion\s*-\s*/i, '')
     .replace(/^ion\s*-\s*/i, '')
+    .replace(/^((can|could) you (please )?|please )?(quote|price|provide a (quote|price)) (for|to)\s+/i, '')
     .replace(/^(please (can i|could you|can you|attend( site)?( to)?)\s*)/i, '');
   // The first sentence only.
   d = d.split(/(?<=[a-z0-9)])[.;]\s+/i)[0];
