@@ -262,6 +262,14 @@ export class JobsRepository {
     return this.prisma.jobAttachment.create({ data });
   }
 
+  findAttachment(id: number) {
+    return this.prisma.jobAttachment.findUnique({ where: { id }, select: { id: true, jobId: true, filename: true } });
+  }
+
+  updateAttachment(id: number, data: Prisma.JobAttachmentUpdateInput) {
+    return this.prisma.jobAttachment.update({ where: { id }, data });
+  }
+
   deleteAttachment(id: number) {
     return this.prisma.jobAttachment.delete({ where: { id } });
   }

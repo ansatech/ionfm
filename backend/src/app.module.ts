@@ -10,6 +10,7 @@ import { FormsModule } from './modules/forms/forms.module';
 import { GmailModule } from './modules/gmail/gmail.module';
 import { HealthModule } from './modules/health/health.module';
 import { InvoicesModule } from './modules/invoices/invoices.module';
+import { JobReportsModule } from './modules/job-reports/job-reports.module';
 import { JobsModule } from './modules/jobs/jobs.module';
 import { MobileModule } from './modules/mobile/mobile.module';
 import { PurchaseOrdersModule } from './modules/purchase-orders/purchase-orders.module';
@@ -48,6 +49,7 @@ import { PrismaModule } from './prisma/prisma.module';
     ReportsModule,
     TrackerModule,
     MobileModule,
+    JobReportsModule,
   ],
 })
 export class AppModule {}

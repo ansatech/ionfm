@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { JobStatus, JobType, Prisma } from '@prisma/client';
-import { AddAttachmentDto } from './dto/add-attachment.dto';
+import { AddAttachmentDto, UpdateAttachmentDto } from './dto/add-attachment.dto';
 import { AddMaterialDto } from './dto/add-material.dto';
 import { BulkStatusDto } from './dto/bulk-status.dto';
 import { CreateCostLineDto, UpdateCostLineDto } from './dto/cost-line.dto';
@@ -660,9 +660,26 @@ export class JobsService {
     return att;
   }
 
-  async deleteAttachment(idOrNo: number, attachmentId: number) {
-    await this.get(idOrNo);
-    await this.repo.deleteAttachment(attachmentId);
+  /** A document on this job, or a 404. */
+  private async jobAttachment(idOrNo: number, attachmentId: number) {
+    const job = await this.get(idOrNo);
+    const att = await this.repo.findAttachment(attachmentId);
+    if (!att || att.jobId !== job.id) throw new NotFoundException('Document not found');
+    return { job, att };
+  }
+
+  async updateAttachment(idOrNo: number, attachmentId: number, dto: UpdateAttachmentDto) {
+    const { att } = await this.jobAttachment(idOrNo, attachmentId);
+    return this.repo.updateAttachment(att.id, {
+      ...(dto.filename !== undefined ? { filename: dto.filename.trim() } : {}),
+      ...(dto.visibleToEngineer !== undefined ? { visibleToEngineer: dto.visibleToEngineer } : {}),
+    });
+  }
+
+  async deleteAttachment(idOrNo: number, attachmentId: number, actorName: string) {
+    const { job, att } = await this.jobAttachment(idOrNo, attachmentId);
+    await this.repo.deleteAttachment(att.id);
+    await this.repo.createActivity(job.id, actorName, 'edit', `Deleted ${att.filename}`);
     return { ok: true };
   }
 

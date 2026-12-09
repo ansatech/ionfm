@@ -3,7 +3,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { AddActivityDto } from './dto/add-activity.dto';
-import { AddAttachmentDto } from './dto/add-attachment.dto';
+import { AddAttachmentDto, UpdateAttachmentDto } from './dto/add-attachment.dto';
 import { AddMaterialDto } from './dto/add-material.dto';
 import { BulkStatusDto } from './dto/bulk-status.dto';
 import { CreateCostLineDto, ReorderCostLinesDto, UpdateCostLineDto } from './dto/cost-line.dto';
@@ -138,12 +138,22 @@ export class JobsController {
     return this.jobs.addAttachment(id, dto, user.name);
   }
 
+  @Patch(':id/attachments/:attachmentId')
+  updateAttachment(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('attachmentId', ParseIntPipe) attachmentId: number,
+    @Body() dto: UpdateAttachmentDto,
+  ) {
+    return this.jobs.updateAttachment(id, attachmentId, dto);
+  }
+
   @Delete(':id/attachments/:attachmentId')
   deleteAttachment(
     @Param('id', ParseIntPipe) id: number,
     @Param('attachmentId', ParseIntPipe) attachmentId: number,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.jobs.deleteAttachment(id, attachmentId);
+    return this.jobs.deleteAttachment(id, attachmentId, user.name);
   }
 
   @Post(':id/visits')
