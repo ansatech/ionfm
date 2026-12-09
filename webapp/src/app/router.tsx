@@ -11,7 +11,7 @@ import { ClientsPage } from '../features/clients/ClientsPage';
 import { ComingSoonPage } from '../features/placeholder/ComingSoonPage';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { TrackerPage } from '../features/tracker/TrackerPage';
-import { AssetPage } from '../features/assets/AssetPage';
+import { AssetByTag, AssetPage } from '../features/assets/AssetPage';
 import { AssetsPage } from '../features/assets/AssetsPage';
 import { PoPage } from '../features/pos/PoPage';
 import { PosPage } from '../features/pos/PosPage';
@@ -55,6 +55,7 @@ const innerRoutes = [
   { path: '/clients/:clientId', element: <ClientPage /> },
   { path: '/sites/:siteId', element: <SitePage /> },
   { path: '/assets/:assetId', element: <AssetPage /> },
+  { path: '/a/:assetNo', element: <AssetByTag /> },
   { path: '/purchase-orders/:no', element: <PoPage /> },
   { path: '/suppliers/:supId', element: <SupplierPage /> },
   { path: '/subcontractors/:subId', element: <SubPage /> },

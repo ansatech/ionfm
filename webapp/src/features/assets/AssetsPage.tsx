@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { Topbar } from '../../components/layout/Topbar';
 import { Dropdown } from '../../components/ui/Dropdown';
@@ -7,43 +7,26 @@ import { Modal } from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/toastContext';
 import { downloadCsv } from '../../lib/csv';
 import { AjTag, CondChip, WarrTag } from './AssetBits';
-import { startJobFromAssets } from './assetActions';
+import { startJobFromAssets, startQuoteFromAssets } from './assetActions';
+import { ATYPES, CONDS, DAY, dmy, inWarr, isOverdue, lastFailed, toAsset, type Asset } from './assetModel';
+import { useAssets, useJobsFromAssets } from './assetsApi';
 import { ajText } from './assetText';
 import { AssetFormModal } from './AssetFormModal';
-import {
-  ASSETS,
-  ASSET_CLIENTS,
-  ATYPES,
-  CONDS,
-  D,
-  DAY,
-  SAMPLE_NOW,
-  assetPhoto,
-  dmy,
-  lastFailed,
-  type Asset,
-} from './assetSample';
 
 type Due = '' | 'over' | 'soon' | 'fail' | 'repl';
 type SortKey = 'name' | 'type' | 'client' | 'cond' | 'last' | 'next' | 'repl' | 'make';
 
-const IN30 = new Date(+SAMPLE_NOW + 30 * DAY);
-const IN12 = new Date(+SAMPLE_NOW + 365 * DAY);
-const DUE: Record<Exclude<Due, ''>, (a: Asset) => boolean> = {
-  fail: lastFailed,
-  over: (a) => D(a.next) < SAMPLE_NOW,
-  soon: (a) => D(a.next) >= SAMPLE_NOW && D(a.next) <= IN30,
-  repl: (a) => D(a.repl) <= IN12 || a.cond === 'Replace',
-};
 const DUES = new Set(['over', 'soon', 'fail', 'repl']);
+/** A date for sorting; no date sorts after every date. */
+const t = (d: Date | null) => (d ? +d : Number.MAX_SAFE_INTEGER);
 const SORT_KEY: Record<SortKey, (a: Asset) => string | number> = {
   name: (a) => a.name.toLowerCase(),
   type: (a) => a.type,
-  client: (a) => a.client + a.site,
+  client: (a) => a.client.name + a.site.name,
   cond: (a) => CONDS.indexOf(a.cond),
-  last: (a) => +D(a.last),
-  next: (a) => +D(a.next),
-  repl: (a) => +D(a.repl),
+  last: (a) => t(a.last),
+  next: (a) => t(a.next),
+  repl: (a) => t(a.repl),
   make: (a) => (a.make + a.model).toLowerCase(),
 };
 const SORTS = new Set(Object.keys(SORT_KEY));
@@ -60,12 +43,12 @@ const PG = 50;
 const fLab = (v: string[], all: string, many: string, nm?: (k: string) => string) =>
   !v.length ? all : v.length === 1 ? (nm ? nm(v[0]) : v[0]) : `${v.length} ${many}`;
 
-const siteName = (s: string) => ASSETS.find((a) => a.site === s)?.siteLabel ?? s;
-
-/** Assets list (the prototype's renderAssets), showing its sample assets. */
+/** Assets list (the prototype's renderAssets). */
 export function AssetsPage() {
   const navigate = useNavigate();
   const toast = useToast();
+  const q0 = useAssets();
+  const ASSETS = useMemo(() => (q0.data ?? []).map(toAsset), [q0.data]);
   const [params, setParams] = useSearchParams();
   const cl = params.getAll('cl');
   const si = params.getAll('si');
@@ -75,7 +58,7 @@ export function AssetsPage() {
   const q = params.get('q') ?? '';
   const sort = (SORTS.has(params.get('sort') ?? '') ? params.get('sort') : 'next') as SortKey;
   const dir = params.get('dir') === 'desc' ? -1 : 1;
-  const [sel, setSel] = useState<string[]>([]);
+  const [sel, setSel] = useState<number[]>([]);
   const [abOpen, setAbOpen] = useState(false);
   const [multi, setMulti] = useState<Asset[] | null>(null);
   const [adding, setAdding] = useState(false);
@@ -105,26 +88,44 @@ export function AssetsPage() {
     return () => document.removeEventListener('mousedown', close);
   }, [abOpen]);
 
+  const now = new Date();
+  const IN30 = new Date(+now + 30 * DAY);
+  const IN12 = new Date(+now + 365 * DAY);
+  const DUE: Record<Exclude<Due, ''>, (a: Asset) => boolean> = {
+    fail: lastFailed,
+    over: isOverdue,
+    soon: (a) => !!a.next && a.next >= now && a.next <= IN30,
+    repl: (a) => (!!a.repl && a.repl <= IN12) || a.cond === 'Replace',
+  };
+  const clients = [...new Map(ASSETS.map((a) => [String(a.client.id), a.client.name])).entries()].sort((x, y) =>
+    x[1].localeCompare(y[1]),
+  );
+  const siteNames = new Map(ASSETS.map((a) => [String(a.site.id), a.site.name]));
+  const siteName = (s: string) => siteNames.get(s) ?? s;
+  const clientName = (c: string) => clients.find(([k]) => k === c)?.[1] ?? c;
+  const types = [...new Set([...ATYPES, ...ASSETS.map((a) => a.type)])];
+
   const inF = (v: string[], x: string) => !v.length || v.includes(x);
   const ql = q.trim().toLowerCase();
   const list = ASSETS.filter(
     (a) =>
-      inF(cl, a.client) &&
-      inF(si, a.site) &&
+      inF(cl, String(a.client.id)) &&
+      inF(si, String(a.site.id)) &&
       inF(ty, a.type) &&
       inF(co, a.cond) &&
       (!due || DUE[due](a)) &&
       (!ql ||
-        [a.name, a.no, a.type, a.loc, a.make, a.model, a.client, a.site, a.desc].join(' ').toLowerCase().includes(ql)),
+        [a.name, a.no, a.type, a.loc, a.make, a.model, a.client.name, a.site.name, a.desc]
+          .join(' ')
+          .toLowerCase()
+          .includes(ql)),
   ).sort((x, y) => {
     const p = SORT_KEY[sort](x);
     const r = SORT_KEY[sort](y);
     return (p < r ? -1 : p > r ? 1 : 0) * dir;
   });
   const cnt = (k: Exclude<Due, ''>) => ASSETS.filter(DUE[k]).length;
-  const noJobSoon = ASSETS.filter(
-    (a) => D(a.next) >= SAMPLE_NOW && +D(a.next) - +SAMPLE_NOW <= 30 * DAY && !a.openJob,
-  ).length;
+  const noJobSoon = ASSETS.filter(DUE.soon).filter((a) => !a.openJob).length;
   const any = q || cl.length || si.length || ty.length || co.length || due;
   const pages = Math.max(1, Math.ceil(list.length / PG));
   const pg = Math.min(Number(params.get('pg')) || 0, pages - 1);
@@ -155,17 +156,13 @@ export function AssetsPage() {
 
   const exportCsv = () => {
     const rows = (picked.length ? picked : list).map((a) => [
-      [
-        a.name,
-        a.no + (lastFailed(a) ? ' Failed' : ''),
-        ...(a.warr && D(a.warr) >= SAMPLE_NOW ? ['In warranty'] : []),
-      ].join('; '),
+      [a.name, a.no + (lastFailed(a) ? ' Failed' : ''), ...(inWarr(a) ? ['In warranty'] : [])].join('; '),
       a.type,
-      `${a.siteLabel}; ${a.client}, ${a.loc}`,
+      `${a.site.name}; ${a.client.name}${a.loc ? ', ' + a.loc : ''}`,
       `${a.make}; ${a.model}`,
       a.cond,
       dmy(a.last),
-      [dmy(a.next), D(a.next) < SAMPLE_NOW ? 'Overdue' : a.freq, ...ajText(a)].join('; '),
+      [dmy(a.next), isOverdue(a) ? 'Overdue' : a.freq, ...ajText(a)].filter(Boolean).join('; '),
       dmy(a.repl),
     ]);
     downloadCsv(
@@ -187,22 +184,26 @@ export function AssetsPage() {
   const bulk = (what: 'job' | 'quote') => {
     setAbOpen(false);
     const as = sel.map((id) => ASSETS.find((a) => a.id === id)).filter((a): a is Asset => !!a);
-    const sites = [...new Set(as.map((a) => a.site))];
+    if (!as.length) return;
+    const sites = new Set(as.map((a) => a.site.id));
     if (what === 'quote') {
-      toast(
-        sites.length > 1
-          ? `Quotes isn't built yet. These are across ${sites.length} sites, so it will make one quote per site, each with its site, contacts and certificates.`
-          : `Quotes isn't built yet. This will open one quote for the ${as.length} selected asset${as.length > 1 ? 's' : ''} with the site, contacts and certificates filled in.`,
-      );
-      return;
+      if (sites.size > 1) return toast('A quote is for one site. Select assets from a single site', { warn: true });
+      const r = startQuoteFromAssets(as, false);
+      if (!r) {
+        toast('Finish or cancel the new job first', { warn: true });
+        return navigate('/jobs/new');
+      }
+      setSel([]);
+      toast(r.msg, { warn: r.warn });
+      return navigate('/jobs/new');
     }
-    if (sites.length > 1) return setMulti(as);
+    if (sites.size > 1) return setMulti(as);
     setSel([]);
     toast(startJobFromAssets(as));
     navigate('/jobs/new');
   };
 
-  const sitesInClients = [...new Set(ASSETS.filter((a) => inF(cl, a.client)).map((a) => a.site))];
+  const sitesInClients = [...new Set(ASSETS.filter((a) => inF(cl, String(a.client.id))).map((a) => String(a.site.id)))];
   const allOnPage = page.length > 0 && page.every((a) => sel.includes(a.id));
 
   return (
@@ -291,9 +292,9 @@ export function AssetsPage() {
               search
               ariaLabel="Clients"
               value={cl}
-              label={fLab(cl, 'All clients', 'clients')}
+              label={fLab(cl, 'All clients', 'clients', clientName)}
               onChange={(v) => set({ cl: v })}
-              options={[{ value: '', label: 'All clients' }, ...ASSET_CLIENTS.map((c) => ({ value: c, label: c }))]}
+              options={[{ value: '', label: 'All clients' }, ...clients.map(([v, l]) => ({ value: v, label: l }))]}
             />
             <Dropdown
               multi
@@ -314,7 +315,7 @@ export function AssetsPage() {
               value={ty}
               label={fLab(ty, 'All types', 'types')}
               onChange={(v) => set({ ty: v })}
-              options={[{ value: '', label: 'All types' }, ...ATYPES.map((t) => ({ value: t, label: t }))]}
+              options={[{ value: '', label: 'All types' }, ...types.map((x) => ({ value: x, label: x }))]}
             />
             <Dropdown
               multi
@@ -331,6 +332,7 @@ export function AssetsPage() {
               title={
                 picked.length ? 'Download the ticked rows as a spreadsheet' : 'Download this list as a spreadsheet'
               }
+              disabled={!list.length}
               onClick={exportCsv}
             >
               <Icon name="down" />
@@ -338,7 +340,19 @@ export function AssetsPage() {
             </button>
           </div>
         </div>
-        {page.length ? (
+        {q0.isLoading ? (
+          <div className="empty2">
+            <b>Loading assets…</b>
+          </div>
+        ) : q0.isError ? (
+          <div className="empty2">
+            <b>Assets could not be loaded</b>
+            <p>{(q0.error as Error).message}</p>
+            <button type="button" className="btn sm" onClick={() => void q0.refetch()}>
+              Try again
+            </button>
+          </div>
+        ) : page.length ? (
           <>
             <div className="tw">
               <table className="jobs assets">
@@ -382,9 +396,8 @@ export function AssetsPage() {
                 </thead>
                 <tbody>
                   {page.map((a) => {
-                    const over = D(a.next) < SAMPLE_NOW;
+                    const over = isOverdue(a);
                     const on = sel.includes(a.id);
-                    const photo = assetPhoto(a);
                     return (
                       <tr
                         key={a.id}
@@ -400,8 +413,8 @@ export function AssetsPage() {
                           />
                         </td>
                         <td>
-                          {photo ? (
-                            <img className="athumb" src={photo} alt="" />
+                          {a.photo ? (
+                            <img className="athumb" src={a.photo} alt="" loading="lazy" />
                           ) : (
                             <span className="athumb athph">
                               <Icon name="asset" />
@@ -418,20 +431,15 @@ export function AssetsPage() {
                                 <span className="afail">Failed</span>
                               </>
                             )}
-                            {a.added === 'app' && (
-                              <>
-                                {' '}
-                                <span className="aapp">Added in the app</span>
-                              </>
-                            )}
                           </small>
                           <WarrTag a={a} />
                         </td>
                         <td>{a.type}</td>
                         <td>
-                          <b className="an2">{a.siteLabel}</b>
+                          <b className="an2">{a.site.name}</b>
                           <small className="muted">
-                            {a.client}, {a.loc}
+                            {a.client.name}
+                            {a.loc ? `, ${a.loc}` : ''}
                           </small>
                         </td>
                         <td>
@@ -443,7 +451,7 @@ export function AssetsPage() {
                         </td>
                         <td className="num">{dmy(a.last)}</td>
                         <td className={over ? 'num red b' : 'num'}>
-                          {dmy(a.next)}
+                          {a.next ? dmy(a.next) : <span className="muted">Not set</span>}
                           <small className={over ? '' : 'muted'}>{over ? 'Overdue' : a.freq}</small>
                           <AjTag a={a} />
                         </td>
@@ -482,10 +490,15 @@ export function AssetsPage() {
               </div>
             )}
           </>
-        ) : (
+        ) : ASSETS.length ? (
           <div className="empty2">
             <b>No assets match</b>
             <p>Try a different search or clear the filters.</p>
+          </div>
+        ) : (
+          <div className="empty2">
+            <b>No assets yet</b>
+            <p>Add an asset to a site to track its services, certificates and documents.</p>
           </div>
         )}
       </section>
@@ -556,13 +569,13 @@ export function SearchField({
   );
 }
 
-/** "Create N jobs?" for assets across several sites (multiSiteJobs). */
+/** "Create N jobs?" for assets across several sites (multiSiteJobs): one New job per site. */
 function MultiSiteJobs({ as, onClose, onDone }: { as: Asset[]; onClose: () => void; onDone: (msg: string) => void }) {
-  const by = new Map<string, Asset[]>();
-  as.forEach((a) => by.set(a.site, [...(by.get(a.site) ?? []), a]));
+  const toast = useToast();
+  const make = useJobsFromAssets();
+  const by = new Map<number, Asset[]>();
+  as.forEach((a) => by.set(a.site.id, [...(by.get(a.site.id) ?? []), a]));
   const G = [...by.entries()];
-  // Sample job numbers, following on from the prototype's last job.
-  const made = G.map((_, i) => 1211 + i);
   return (
     <Modal
       open
@@ -578,10 +591,20 @@ function MultiSiteJobs({ as, onClose, onDone }: { as: Asset[]; onClose: () => vo
           <button
             type="button"
             className="btn go"
-            onClick={() => onDone(`${made.length} jobs created: ${made.join(', ')}`)}
+            disabled={make.isPending}
+            onClick={() =>
+              make.mutate(
+                as.map((a) => a.id),
+                {
+                  onSuccess: (made) =>
+                    onDone(`${made.length} jobs created: ${made.map((m) => m.jobNumber).join(', ')}`),
+                  onError: (e) => toast(`Couldn't create the jobs: ${(e as Error).message}`, { warn: true }),
+                },
+              )
+            }
           >
             <Icon name="plus" />
-            Create {G.length} jobs
+            {make.isPending ? 'Creating…' : `Create ${G.length} jobs`}
           </button>
         </>
       }
@@ -592,9 +615,10 @@ function MultiSiteJobs({ as, onClose, onDone }: { as: Asset[]; onClose: () => vo
       </p>
       {G.map(([s, L]) => (
         <div key={s} className="msj">
-          <b>{L[0].siteLabel}</b>
+          <b>{L[0].site.name}</b>
           <small>
-            {L[0].client} · {L.length} asset{L.length > 1 ? 's' : ''}: {L.map((a) => a.name + ' ' + a.no).join(', ')}
+            {L[0].client.name} · {L.length} asset{L.length > 1 ? 's' : ''}:{' '}
+            {L.map((a) => a.name + ' ' + a.no).join(', ')}
           </small>
         </div>
       ))}
