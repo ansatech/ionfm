@@ -1,60 +1,73 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
+import { useCurrentUser } from '../../api/auth';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
 import { Dpk } from '../pos/PoForm';
 import { ToneChip } from '../pos/PoBits';
-import { DAY, NOW, dmy, mutate, ymd } from '../pos/poData';
+import { DAY, NOW, dmy, ymd } from '../pos/poData';
 import { poPath } from '../pos/poActions';
 import { usePoUi } from '../pos/poUiContext';
 import { RecordCard } from '../records/RecordParts';
 import {
-  ABSL,
+  useAbsenceMutations,
+  useUpdateEngineer,
+  useUserMutations,
+  type EngineerDetail,
+  type EngineerVisit,
+  type Kit,
+  type NewAbsence,
+  type Perm,
+  type Qual,
+} from './peopleApi';
+import {
   ABT,
+  LEAVE_CHOICES,
+  ROLE_CHOICES,
+  YEAR,
   absDays,
   absFull,
   absLab,
-  dmyD,
   inDays,
+  kit as kitOf,
   lvClash,
   lvClashNote,
+  perm as permOf,
+  quals as qualsOf,
   rcAbs,
   rcDays,
-  type Abs,
-  type Engineer,
-  type Kit,
-  type Qual,
-  type Visit,
-} from './peopleData';
-import { F, FChoice, FDate, Grid, RcPager, SampleSheet, type Sheet } from './RecParts';
+  rowId,
+} from './peopleConst';
+import { ChoiceF, DateF, FileCell, TextF } from './PeopleParts';
+import { Grid, RcPager } from './RecParts';
 
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const YEAR = String(NOW.getFullYear());
+const day = (d: string) => new Date(d + 'T12:00');
 
 /* ---------- leave ---------- */
 
 /** Visits that clash with time off, as buttons into the job (lvClashRows). */
-function ClashRows({ L }: { L: Visit[] }) {
+function ClashRows({ L }: { L: EngineerVisit[] }) {
   const navigate = useNavigate();
   return (
     <div className="lvcl">
-      {L.map((v, i) => {
-        const d = new Date(v.d);
+      {L.map((v) => {
+        const d = day(v.date);
         return (
-          <button key={i} type="button" className="lvcr" onClick={() => navigate(`/jobs/${v.no}`)}>
+          <button key={v.id} type="button" className="lvcr" onClick={() => navigate(`/jobs/${v.job.jobNumber}`)}>
             <span className="num">
               {WD[d.getDay()]} {dmy(d)}
             </span>
             <span className="num muted">
-              {v.start}
-              {v.end ? ' to ' + v.end : ''}
+              {v.startTime}
+              {v.endTime ? ' to ' + v.endTime : ''}
             </span>
             <span className="jk2">
               <b>
-                <span className="num">{v.no}</span> {v.name}
+                <span className="num">{v.job.jobNumber}</span> {v.job.name}
               </b>
               <small>
-                {v.cl}, {v.site}
+                {v.job.client.name}, {v.job.site.name}
               </small>
             </span>
             <span className="lnk">Open job</span>
@@ -67,22 +80,20 @@ function ClashRows({ L }: { L: Visit[] }) {
 
 type NewLeave = { type: string; from: string; to: string; note: string };
 
-export function LeaveTab({ e }: { e: Engineer }) {
+export function LeaveTab({ e }: { e: EngineerDetail }) {
   const ui = usePoUi();
-  const X = e.x;
+  const { add, remove } = useAbsenceMutations(e.id);
   const [N, setN] = useState<NewLeave | null>(null);
   const [pg, setPg] = useState(0);
-  const [ask, setAsk] = useState<Visit[] | null>(null);
-  const A = ABSL.map((a, i) => ({ a, i }))
-    .filter((o) => o.a.eng === e.k && o.a.date.startsWith(YEAR))
-    .sort((p, q) => q.a.date.localeCompare(p.a.date));
-  const lv = rcAbs(e.k, 'leave');
-  const sk = rcAbs(e.k, 'sick');
-  const tr = rcAbs(e.k, 'training');
-  const ahead = A.filter((o) => o.a.date >= ymd(NOW)).length;
+  const [ask, setAsk] = useState<EngineerVisit[] | null>(null);
+  const A = e.absences.filter((a) => a.date.startsWith(YEAR)).sort((p, q) => q.date.localeCompare(p.date));
+  const lv = rcAbs(e, 'LEAVE');
+  const sk = rcAbs(e, 'SICK');
+  const tr = rcAbs(e, 'TRAINING');
+  const ahead = A.filter((a) => a.date >= ymd(NOW)).length;
   const PG = 12;
   const cp = pg < (Math.ceil(A.length / PG) || 1) ? pg : 0;
-  const clash = lvClashNote(e);
+  const clash = lvClashNote(e, e.visits);
 
   const tile = (n: number, l: string, s: string, c = '') => (
     <div className={`alrt ${c} ${n ? '' : 'zero'}`}>
@@ -96,49 +107,52 @@ export function LeaveTab({ e }: { e: Engineer }) {
 
   const save = (ok: boolean) => {
     if (!N) return;
-    const a = new Date(N.from + 'T12:00');
-    const z = new Date(N.to + 'T12:00');
-    if (!(a <= z)) {
+    const a = day(N.from);
+    const z = day(N.to);
+    if (!N.from || !N.to || !(a <= z)) {
       ui.toast('The last day must be on or after the first', true);
       return;
     }
     if (!ok) {
-      const cl = lvClash(e, N.from, N.to);
+      const cl = lvClash(e.visits, N.from, N.to);
       if (cl.length) {
         setAsk(cl);
         return;
       }
     }
-    const ty = (
-      { 'Annual leave': 'leave', Sick: 'sick', Training: 'training', Other: 'custom' } as Record<string, string>
-    )[N.type];
-    let n = 0;
-    mutate(() => {
-      for (let d = new Date(a); d <= z; d = new Date(+d + DAY)) {
-        if (d.getDay() === 0 || d.getDay() === 6) continue;
-        const k = ymd(d);
-        if (ABSL.some((q) => q.eng === e.k && q.date === k)) continue;
-        const o: Abs = { eng: e.k, date: k, type: ty, start: '00:00', end: '24:00', note: N.note };
-        if (ty === 'custom') o.label = N.note || 'Other';
-        ABSL.push(o);
-        n++;
-      }
-    });
-    setN(null);
+    const ty = LEAVE_CHOICES.find(([l]) => l === N.type)?.[1] ?? 'LEAVE';
+    const list: NewAbsence[] = [];
+    for (let d = new Date(a); d <= z; d = new Date(+d + DAY)) {
+      if (d.getDay() === 0 || d.getDay() === 6) continue;
+      const k = ymd(d);
+      if (e.absences.some((q) => q.date === k)) continue;
+      list.push({
+        date: k,
+        type: ty,
+        ...(N.note.trim() || ty === 'CUSTOM' ? { note: N.note.trim() || 'Other' } : {}),
+      });
+    }
+    const what = N.type.toLowerCase();
     setAsk(null);
-    ui.toast(
-      n
-        ? `${n} day${n > 1 ? 's' : ''} of ${N.type.toLowerCase()} added. The schedule is blocked out`
-        : 'Those days were already booked',
-      !n,
-    );
+    if (!list.length) {
+      setN(null);
+      ui.toast('Those days were already booked', true);
+      return;
+    }
+    add.mutate(list, {
+      onSuccess: () => {
+        setN(null);
+        ui.toast(`${list.length} day${list.length > 1 ? 's' : ''} of ${what} added. The schedule is blocked out`);
+      },
+      onError: (err) => ui.toast(`Couldn't add it: ${err.message}`, true),
+    });
   };
 
   return (
     <>
       <section className="attn rcattn">
         <div className="alerts">
-          {tile(X.allow - lv, 'Leave left', `${lv} taken of ${X.allow} days`, 'rams')}
+          {tile(e.annualLeaveAllowance - lv, 'Leave left', `${lv} taken of ${e.annualLeaveAllowance} days`, 'rams')}
           {tile(sk, 'Sick days', 'This year', 'late')}
           {tile(tr, 'Training days', 'This year')}
           {tile(ahead, 'Booked ahead', 'Days still to come')}
@@ -182,16 +196,29 @@ export function LeaveTab({ e }: { e: Engineer }) {
         {N && (
           <div className="rcnew">
             <Grid>
-              <FChoice o={N} k="type" l="Type" opts={['Annual leave', 'Sick', 'Training', 'Other']} />
-              <FDate o={N} k="from" l="First day" />
-              <FDate o={N} k="to" l="Last day" />
-              <F o={N} k="note" l="Notes" ph="Optional" />
+              <ChoiceF
+                l="Type"
+                value={N.type}
+                opts={LEAVE_CHOICES.map(([l]) => l)}
+                onSave={(v) => setN({ ...N, type: v })}
+              />
+              <DateF l="First day" value={N.from} onSave={(v) => setN({ ...N, from: v })} />
+              <DateF l="Last day" value={N.to} onSave={(v) => setN({ ...N, to: v })} />
+              <label className="rcf ">
+                <span>Notes</span>
+                <input
+                  className="in "
+                  value={N.note}
+                  placeholder="Optional"
+                  onChange={(ev) => setN({ ...N, note: ev.target.value })}
+                />
+              </label>
             </Grid>
             <div className="rcnb">
               <button type="button" className="btn sm" onClick={() => setN(null)}>
                 Cancel
               </button>
-              <button type="button" className="btn sm go" onClick={() => save(false)}>
+              <button type="button" className="btn sm go" disabled={add.isPending} onClick={() => save(false)}>
                 <Icon name="check" />
                 Save
               </button>
@@ -213,11 +240,11 @@ export function LeaveTab({ e }: { e: Engineer }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {A.slice(cp * PG, cp * PG + PG).map(({ a }) => {
+                  {A.slice(cp * PG, cp * PG + PG).map((a) => {
                     const t = ABT[a.type];
-                    const d = new Date(a.date + 'T12:00');
+                    const d = day(a.date);
                     return (
-                      <tr key={a.date + a.type + a.start}>
+                      <tr key={a.id}>
                         <td className="num">
                           {WD[d.getDay()]} {dmy(d)}
                         </td>
@@ -229,18 +256,20 @@ export function LeaveTab({ e }: { e: Engineer }) {
                             {absLab(a)}
                           </span>
                         </td>
-                        <td className="num">{absFull(a) ? 'All day' : a.start + ' to ' + a.end}</td>
+                        <td className="num">{absFull(a) ? 'All day' : a.startTime + ' to ' + a.endTime}</td>
                         <td className="num">{absDays(a)}</td>
-                        <td>{a.note}</td>
+                        <td>{a.type === 'CUSTOM' ? '' : a.note}</td>
                         <td className="r">
                           <button
                             type="button"
                             className="circ sm"
                             aria-label="Remove"
-                            onClick={() => {
-                              mutate(() => ABSL.splice(ABSL.indexOf(a), 1));
-                              ui.toast('Removed. The day is free on the schedule again');
-                            }}
+                            onClick={() =>
+                              remove.mutate(a.id, {
+                                onSuccess: () => ui.toast('Removed. The day is free on the schedule again'),
+                                onError: (err) => ui.toast(`Couldn't remove it: ${err.message}`, true),
+                              })
+                            }
                           >
                             <Icon name="x" />
                           </button>
@@ -285,126 +314,38 @@ export function LeaveTab({ e }: { e: Engineer }) {
   );
 }
 
-/** Annual leave allowance in days: keeps what is typed. */
-function AllowIn({ e }: { e: Engineer }) {
-  const [t, setT] = useState(String(e.x.allow));
+/** Annual leave allowance in days: saved when you leave the box. */
+function AllowIn({ e }: { e: EngineerDetail }) {
+  const ui = usePoUi();
+  const upd = useUpdateEngineer(e.id);
+  const [t, setT] = useState(String(e.annualLeaveAllowance));
   return (
     <input
       className="in num"
       value={t}
       inputMode="numeric"
       aria-label="Annual leave allowance in days"
-      onChange={(ev) => {
-        setT(ev.target.value);
-        mutate(() => (e.x.allow = +ev.target.value || 0));
+      onChange={(ev) => setT(ev.target.value)}
+      onBlur={() => {
+        const n = Math.max(0, Math.round(+t || 0));
+        setT(String(n));
+        if (n !== e.annualLeaveAllowance)
+          upd.mutate(
+            { annualLeaveAllowance: n },
+            {
+              onSuccess: () => ui.toast('Allowance saved'),
+              onError: (err) => ui.toast(`Couldn't save: ${err.message}`, true),
+            },
+          );
+      }}
+      onKeyDown={(ev) => {
+        if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur();
       }}
     />
   );
 }
 
 /* ---------- licences and van equipment ---------- */
-
-const cut = (s: string) => (s.length > 25 ? s.slice(0, 24) + '…' : s);
-
-/** The Documents cell on a licence or piece of kit (rcDocCell). */
-function DocCell({ q, open, what }: { q: Qual | Kit; open: (n: number) => void; what: string }) {
-  const ui = usePoUi();
-  const L = q.files;
-  const del = (n: number) =>
-    ui.confirm({
-      title: 'Delete this file?',
-      head: L[n].name,
-      body: "Are you sure you want to delete it? This can't be undone.",
-      btn: 'Delete',
-      fn: () => {
-        const d = L[n];
-        mutate(() => L.splice(n, 1));
-        ui.toast(`${d.name} removed`);
-      },
-    });
-  const up = (
-    <label className={L.length ? 'circ sm' : 'btn sm'} title="Upload a document">
-      <Icon name="plus" />
-      {L.length ? '' : 'Upload'}
-      <input
-        type="file"
-        hidden
-        multiple
-        aria-label={`Upload a document for ${what}`}
-        onChange={(ev) => {
-          const fs = [...(ev.target.files ?? [])];
-          ev.target.value = '';
-          if (!fs.length) return;
-          mutate(() => fs.forEach((f) => L.push({ name: f.name })));
-          ui.toast(fs.length > 1 ? `${fs.length} files added` : `${fs[0].name} added`);
-        }}
-      />
-    </label>
-  );
-  if (L.length === 1)
-    return (
-      <div className="rcdc">
-        <span className="rcd1">
-          <button type="button" className="rcd1n" title={`Open ${L[0].name}`} onClick={() => open(0)}>
-            <Icon name="doc" />
-            {cut(L[0].name)}
-          </button>
-          <button
-            type="button"
-            className="rcd1x"
-            title="Delete this file"
-            aria-label={`Remove ${L[0].name}`}
-            onClick={() => del(0)}
-          >
-            <Icon name="x" />
-          </button>
-        </span>
-        {up}
-      </div>
-    );
-  return (
-    <div className="rcdc">
-      {L.length > 0 && (
-        <button
-          type="button"
-          className="btn sm rcdb"
-          title={L.map((d) => d.name).join(', ')}
-          onClick={(ev) =>
-            ui.menu(
-              ev.currentTarget,
-              L.map((d, n) => ({
-                h: (
-                  <span className="vfmi rcdmi" style={{ minWidth: 226 }}>
-                    <Icon name="doc" />
-                    <span className="grow">{d.name}</span>
-                    <span
-                      className="rcdmx"
-                      role="button"
-                      title="Delete this file"
-                      aria-label={`Delete ${d.name}`}
-                      onClick={(x) => {
-                        x.stopPropagation();
-                        del(n);
-                      }}
-                    >
-                      <Icon name="x" />
-                    </span>
-                  </span>
-                ),
-                f: () => open(n),
-              })),
-            )
-          }
-        >
-          <Icon name="doc" />
-          {L.length} files
-          <Icon name="chev" />
-        </button>
-      )}
-      {up}
-    </div>
-  );
-}
 
 /** Expiry or due date chip: red, amber inside 30 days, green. */
 const DueChip = ({ d, over }: { d: string; over: string }) => {
@@ -418,20 +359,11 @@ const DueChip = ({ d, over }: { d: string; over: string }) => {
   );
 };
 
-function ShowTick({ o, name }: { o: { show: boolean }; name: string }) {
-  const ui = usePoUi();
+/** A tick box in a table row. */
+function Tick({ on, label, onSet }: { on: boolean; label: string; onSet: (v: boolean) => void }) {
   return (
     <label className="ack">
-      <input
-        type="checkbox"
-        checked={o.show}
-        aria-label={`Show ${name} in the app`}
-        onChange={(ev) => {
-          const on = ev.target.checked;
-          mutate(() => (o.show = on));
-          ui.toast(on ? 'Shows in the app' : 'Hidden in the app');
-        }}
-      />
+      <input type="checkbox" checked={on} aria-label={label} onChange={(ev) => onSet(ev.target.checked)} />
       <span className="bx">
         <Icon name="check" />
       </span>
@@ -439,15 +371,58 @@ function ShowTick({ o, name }: { o: { show: boolean }; name: string }) {
   );
 }
 
+/** A text box in a table row, saved when you leave it. */
+function CellIn({
+  value,
+  label,
+  num,
+  onSave,
+}: {
+  value: string;
+  label: string;
+  num?: boolean;
+  onSave: (v: string) => void;
+}) {
+  const [t, setT] = useState(value);
+  return (
+    <input
+      className={num ? 'in num' : 'in'}
+      value={t}
+      aria-label={label}
+      onChange={(ev) => setT(ev.target.value)}
+      onBlur={() => t !== value && onSave(t)}
+      onKeyDown={(ev) => {
+        if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur();
+      }}
+    />
+  );
+}
+
 const focusLast = (label: string) =>
   setTimeout(() => {
     const a = document.querySelectorAll<HTMLInputElement>(`.rcct input[aria-label="${label}"]`);
     a[a.length - 1]?.focus();
-  }, 30);
+  }, 120);
 
-export function QualsTab({ e }: { e: Engineer }) {
-  const X = e.x;
-  const [sheet, setSheet] = useState<Sheet | null>(null);
+/** Save the whole list of licences or kit; the row edit shows at once. */
+function useListSave<T>(e: EngineerDetail, field: 'qualsJson' | 'kitJson') {
+  const ui = usePoUi();
+  const upd = useUpdateEngineer(e.id);
+  return (next: T[], msg?: string) =>
+    upd.mutate({ [field]: next } as never, {
+      onSuccess: () => msg && ui.toast(msg),
+      onError: (err) => ui.toast(`Couldn't save: ${err.message}`, true),
+    });
+}
+
+export function QualsTab({ e }: { e: EngineerDetail }) {
+  const L = qualsOf(e);
+  const save = useListSave<Qual>(e, 'qualsJson');
+  const set = (i: number, patch: Partial<Qual>, msg?: string) =>
+    save(
+      L.map((q, j) => (j === i ? { ...q, ...patch } : q)),
+      msg,
+    );
   return (
     <RecordCard
       title="Licences and qualifications"
@@ -457,7 +432,7 @@ export function QualsTab({ e }: { e: Engineer }) {
           type="button"
           className="btn sm go"
           onClick={() => {
-            mutate(() => X.quals.push({ name: '', no: '', exp: inDays(365), files: [], show: true }));
+            save([...L, { id: rowId(), name: '', no: '', exp: inDays(365), show: true }]);
             focusLast('Qualification');
           }}
         >
@@ -466,91 +441,76 @@ export function QualsTab({ e }: { e: Engineer }) {
         </button>
       }
     >
-      <div className="tw">
-        <table className="rct rcct">
-          <thead>
-            <tr>
-              <th>Qualification</th>
-              <th style={{ width: '13%' }}>Number</th>
-              <th style={{ width: '15%' }}>Expires</th>
-              <th style={{ width: '11%' }} />
-              <th style={{ width: '17%' }}>Documents</th>
-              <th className="c" style={{ width: '10%' }}>
-                Show in app
-              </th>
-              <th style={{ width: 58 }} />
-            </tr>
-          </thead>
-          <tbody>
-            {X.quals.map((q, i) => (
-              <tr key={i}>
-                <td>
-                  <input
-                    className="in"
-                    value={q.name}
-                    aria-label="Qualification"
-                    onChange={(ev) => mutate(() => (q.name = ev.target.value))}
-                  />
-                </td>
-                <td>
-                  <input
-                    className="in num"
-                    value={q.no}
-                    aria-label="Number"
-                    onChange={(ev) => mutate(() => (q.no = ev.target.value))}
-                  />
-                </td>
-                <td>
-                  <Dpk value={q.exp} onChange={(v) => mutate(() => (q.exp = v))} />
-                </td>
-                <td>
-                  <DueChip d={q.exp} over="Expired" />
-                </td>
-                <td>
-                  <DocCell
-                    q={q}
-                    what={q.name}
-                    open={(n) =>
-                      setSheet({
-                        name: q.files[n].name,
-                        title: 'Certificate',
-                        rows: [
-                          ['Holder', e.name],
-                          ['Qualification', q.name],
-                          ['Number', q.no],
-                          ['Expires', q.exp ? dmyD(q.exp) : ''],
-                        ],
-                      })
-                    }
-                  />
-                </td>
-                <td className="c">
-                  <ShowTick o={q} name={q.name} />
-                </td>
-                <td className="r">
-                  <button
-                    type="button"
-                    className="circ sm"
-                    aria-label={`Remove ${q.name}`}
-                    onClick={() => mutate(() => X.quals.splice(i, 1))}
-                  >
-                    <Icon name="x" />
-                  </button>
-                </td>
+      {L.length ? (
+        <div className="tw">
+          <table className="rct rcct">
+            <thead>
+              <tr>
+                <th>Qualification</th>
+                <th style={{ width: '13%' }}>Number</th>
+                <th style={{ width: '15%' }}>Expires</th>
+                <th style={{ width: '11%' }} />
+                <th style={{ width: '17%' }}>Documents</th>
+                <th className="c" style={{ width: '10%' }}>
+                  Show in app
+                </th>
+                <th style={{ width: 58 }} />
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {sheet && <SampleSheet s={sheet} onClose={() => setSheet(null)} />}
+            </thead>
+            <tbody>
+              {L.map((q, i) => (
+                <tr key={q.id}>
+                  <td>
+                    <CellIn value={q.name} label="Qualification" onSave={(v) => set(i, { name: v }, 'Saved')} />
+                  </td>
+                  <td>
+                    <CellIn value={q.no} label="Number" num onSave={(v) => set(i, { no: v }, 'Saved')} />
+                  </td>
+                  <td>
+                    <Dpk value={q.exp} onChange={(v) => set(i, { exp: v }, 'Saved')} />
+                  </td>
+                  <td>{q.exp ? <DueChip d={q.exp} over="Expired" /> : <span className="muted">No expiry</span>}</td>
+                  <td>
+                    <FileCell id={e.id} cat={`qual:${q.id}`} what={q.name} />
+                  </td>
+                  <td className="c">
+                    <Tick
+                      on={q.show}
+                      label={`Show ${q.name} in the app`}
+                      onSet={(on) => set(i, { show: on }, on ? 'Shows in the app' : 'Hidden in the app')}
+                    />
+                  </td>
+                  <td className="r">
+                    <button
+                      type="button"
+                      className="circ sm"
+                      aria-label={`Remove ${q.name}`}
+                      onClick={() => save(L.filter((_, j) => j !== i), `${q.name || 'Qualification'} removed`)}
+                    >
+                      <Icon name="x" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="docsempty">No licences or qualifications yet.</div>
+      )}
     </RecordCard>
   );
 }
 
-export function KitTab({ e }: { e: Engineer }) {
-  const X = e.x;
+export function KitTab({ e }: { e: EngineerDetail }) {
+  const L = kitOf(e);
   const navigate = useNavigate();
-  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const save = useListSave<Kit>(e, 'kitJson');
+  const set = (i: number, patch: Partial<Kit>, msg?: string) =>
+    save(
+      L.map((q, j) => (j === i ? { ...q, ...patch } : q)),
+      msg,
+    );
   return (
     <RecordCard
       title="Van equipment"
@@ -560,7 +520,7 @@ export function KitTab({ e }: { e: Engineer }) {
           type="button"
           className="btn sm go"
           onClick={() => {
-            mutate(() => X.kit.push({ name: '', due: '', on: true, show: true, po: '', serial: '', files: [] }));
+            save([...L, { id: rowId(), name: '', due: '', on: true, show: true, po: '', serial: '' }]);
             focusLast('Equipment');
           }}
         >
@@ -569,115 +529,92 @@ export function KitTab({ e }: { e: Engineer }) {
         </button>
       }
     >
-      <div className="tw">
-        <table className="rct rcct">
-          <thead>
-            <tr>
-              <th className="c" style={{ width: '9%' }}>
-                Carries
-              </th>
-              <th>Equipment</th>
-              <th style={{ width: '18%' }}>Calibration or check due</th>
-              <th style={{ width: '13%' }} />
-              <th style={{ width: '17%' }}>Documents</th>
-              <th className="c" style={{ width: '10%' }}>
-                Show in app
-              </th>
-              <th style={{ width: 58 }} />
-            </tr>
-          </thead>
-          <tbody>
-            {X.kit.map((q, i) => (
-              <tr key={i} className={q.on ? '' : 'off'}>
-                <td className="c">
-                  <label className="ack">
-                    <input
-                      type="checkbox"
-                      checked={q.on}
-                      aria-label={`Carries ${q.name}`}
-                      onChange={(ev) => mutate(() => (q.on = ev.target.checked))}
-                    />
-                    <span className="bx">
-                      <Icon name="check" />
-                    </span>
-                  </label>
-                </td>
-                <td>
-                  <input
-                    className="in"
-                    value={q.name}
-                    aria-label="Equipment"
-                    onChange={(ev) => mutate(() => (q.name = ev.target.value))}
-                  />
-                  {q.po && (
-                    <small className="kitpo">
-                      Bought on{' '}
-                      <button type="button" className="lnk num" onClick={() => navigate(poPath(q.po))}>
-                        {q.po}
-                      </button>
-                    </small>
-                  )}
-                </td>
-                <td>
-                  <Dpk value={q.due} onChange={(v) => mutate(() => (q.due = v))} />
-                </td>
-                <td>
-                  {!q.on ? null : !q.due ? (
-                    <span className="muted">No date needed</span>
-                  ) : (
-                    <DueChip d={q.due} over="Overdue" />
-                  )}
-                </td>
-                <td>
-                  <DocCell
-                    q={q}
-                    what={q.name}
-                    open={(n) =>
-                      setSheet({
-                        name: q.files[n].name,
-                        title: 'Equipment record',
-                        rows: [
-                          ['Held by', e.name],
-                          ['Equipment', q.name],
-                          ['Serial', q.serial],
-                          ['Calibration or check due', q.due ? dmyD(q.due) : 'No date needed'],
-                        ],
-                      })
-                    }
-                  />
-                </td>
-                <td className="c">
-                  <ShowTick o={q} name={q.name} />
-                </td>
-                <td className="r">
-                  <button
-                    type="button"
-                    className="circ sm"
-                    aria-label={`Remove ${q.name}`}
-                    onClick={() => mutate(() => X.kit.splice(i, 1))}
-                  >
-                    <Icon name="x" />
-                  </button>
-                </td>
+      {L.length ? (
+        <div className="tw">
+          <table className="rct rcct">
+            <thead>
+              <tr>
+                <th className="c" style={{ width: '9%' }}>
+                  Carries
+                </th>
+                <th>Equipment</th>
+                <th style={{ width: '18%' }}>Calibration or check due</th>
+                <th style={{ width: '13%' }} />
+                <th style={{ width: '17%' }}>Documents</th>
+                <th className="c" style={{ width: '10%' }}>
+                  Show in app
+                </th>
+                <th style={{ width: 58 }} />
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {sheet && <SampleSheet s={sheet} onClose={() => setSheet(null)} />}
+            </thead>
+            <tbody>
+              {L.map((q, i) => (
+                <tr key={q.id} className={q.on ? '' : 'off'}>
+                  <td className="c">
+                    <Tick on={q.on} label={`Carries ${q.name}`} onSet={(on) => set(i, { on }, 'Saved')} />
+                  </td>
+                  <td>
+                    <CellIn value={q.name} label="Equipment" onSave={(v) => set(i, { name: v }, 'Saved')} />
+                    {q.po && (
+                      <small className="kitpo">
+                        Bought on{' '}
+                        <button type="button" className="lnk num" onClick={() => navigate(poPath(q.po))}>
+                          {q.po}
+                        </button>
+                      </small>
+                    )}
+                  </td>
+                  <td>
+                    <Dpk value={q.due} onChange={(v) => set(i, { due: v }, 'Saved')} />
+                  </td>
+                  <td>
+                    {!q.on ? null : !q.due ? (
+                      <span className="muted">No date needed</span>
+                    ) : (
+                      <DueChip d={q.due} over="Overdue" />
+                    )}
+                  </td>
+                  <td>
+                    <FileCell id={e.id} cat={`kit:${q.id}`} what={q.name} />
+                  </td>
+                  <td className="c">
+                    <Tick
+                      on={q.show}
+                      label={`Show ${q.name} in the app`}
+                      onSet={(on) => set(i, { show: on }, on ? 'Shows in the app' : 'Hidden in the app')}
+                    />
+                  </td>
+                  <td className="r">
+                    <button
+                      type="button"
+                      className="circ sm"
+                      aria-label={`Remove ${q.name}`}
+                      onClick={() => save(L.filter((_, j) => j !== i), `${q.name || 'Equipment'} removed`)}
+                    >
+                      <Icon name="x" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="docsempty">No equipment yet.</div>
+      )}
     </RecordCard>
   );
 }
 
 /* ---------- history ---------- */
 
-export function HistoryTab({ e }: { e: Engineer }) {
+export function HistoryTab({ e }: { e: EngineerDetail }) {
   const navigate = useNavigate();
   const [pg, setPg] = useState(0);
-  const L = e.hist;
+  const L = e.visits;
   const PG = 15;
   return (
-    <RecordCard title="History" hint={`${L.length} visits. Click one to open the job.`}>
+    <RecordCard title="History" hint={`${L.length} visit${L.length === 1 ? '' : 's'}. Click one to open the job.`}>
       {L.length ? (
         <>
           <div className="tw">
@@ -692,29 +629,29 @@ export function HistoryTab({ e }: { e: Engineer }) {
                 </tr>
               </thead>
               <tbody>
-                {L.slice(pg * PG, pg * PG + PG).map((v, i) => (
+                {L.slice(pg * PG, pg * PG + PG).map((v) => (
                   <tr
-                    key={i}
+                    key={v.id}
                     tabIndex={0}
-                    onClick={() => navigate(`/jobs/${v.no}`)}
+                    onClick={() => navigate(`/jobs/${v.job.jobNumber}`)}
                     onKeyDown={(ev) => {
-                      if (ev.key === 'Enter') navigate(`/jobs/${v.no}`);
+                      if (ev.key === 'Enter') navigate(`/jobs/${v.job.jobNumber}`);
                     }}
                   >
-                    <td className="num">{dmy(v.d)}</td>
+                    <td className="num">{dmy(day(v.date))}</td>
                     <td>
-                      <b className="num">{v.no}</b> {v.name}
+                      <b className="num">{v.job.jobNumber}</b> {v.job.name}
                     </td>
                     <td>
-                      {v.cl}
-                      <small className="muted">{v.site}</small>
+                      {v.job.client.name}
+                      <small className="muted">{v.job.site.name}</small>
                     </td>
                     <td className="num">
-                      {v.arr ? (
-                        v.arr + (v.left ? ' to ' + v.left : '')
+                      {v.arrivedAt ? (
+                        v.arrivedAt + (v.leftAt ? ' to ' + v.leftAt : '')
                       ) : (
                         <span className="muted">
-                          {v.start} to {v.end} booked
+                          {v.startTime} to {v.endTime} booked
                         </span>
                       )}
                     </td>
@@ -743,5 +680,290 @@ export function HistoryTab({ e }: { e: Engineer }) {
         <div className="docsempty">No visits yet.</div>
       )}
     </RecordCard>
+  );
+}
+
+/* ---------- permissions and app access ---------- */
+
+type LoginForm = { mode: 'new' | 'password'; email: string; password: string };
+
+export function PermTab({ e }: { e: EngineerDetail }) {
+  const ui = usePoUi();
+  const me = useCurrentUser().data;
+  const upd = useUpdateEngineer(e.id);
+  const users = useUserMutations();
+  const [form, setForm] = useState<LoginForm | null>(null);
+  const P = permOf(e);
+  const U = e.user;
+  const roleLabel = P.role || ROLE_CHOICES.find((r) => r.role === U?.role)?.label || 'Engineer';
+  const fail = (err: Error) => ui.toast(`Couldn't save: ${err.message}`, true);
+
+  const setP = (patch: Partial<Perm>, msg = 'Permission saved') =>
+    upd.mutate({ permissionsJson: { ...P, ...patch } }, { onSuccess: () => ui.toast(msg), onError: fail });
+
+  const setRole = (label: string) => {
+    const r = ROLE_CHOICES.find((x) => x.label === label);
+    if (!r) return;
+    if (U && U.role !== r.role) {
+      users.update.mutate(
+        { userId: U.id, patch: { role: r.role } },
+        { onSuccess: () => setP({ role: label }, 'Role saved'), onError: fail },
+      );
+    } else setP({ role: label }, 'Role saved');
+  };
+
+  const submit = () => {
+    if (!form) return;
+    if (form.password.length < 6) {
+      ui.toast('The password needs at least 6 characters', true);
+      return;
+    }
+    if (form.mode === 'password' && U) {
+      users.update.mutate(
+        { userId: U.id, patch: { password: form.password } },
+        {
+          onSuccess: () => {
+            setForm(null);
+            ui.toast(`New password set. Give it to ${e.name.split(' ')[0]} to sign in`);
+          },
+          onError: fail,
+        },
+      );
+      return;
+    }
+    const email = form.email.trim();
+    if (!/^\S+@\S+\.\S+$/.test(email)) {
+      ui.toast('Enter the email they will sign in with', true);
+      return;
+    }
+    users.create.mutate(
+      {
+        email,
+        name: e.name,
+        password: form.password,
+        role: ROLE_CHOICES.find((r) => r.label === roleLabel)?.role ?? 'ENGINEER',
+        engineerId: e.id,
+      },
+      {
+        onSuccess: () => {
+          setForm(null);
+          ui.toast(`${e.name.split(' ')[0]} can now sign in to the engineer app`);
+        },
+        onError: fail,
+      },
+    );
+  };
+
+  const row = (k: 'po' | 'values', l: string, s: string, extra?: React.ReactNode) => (
+    <div className="rcpr">
+      <div className="grow">
+        <b>{l}</b>
+        <small>{s}</small>
+      </div>
+      {extra}
+      <label className="rctg">
+        <input type="checkbox" checked={!!P[k]} aria-label={l} onChange={(ev) => setP({ [k]: ev.target.checked })} />
+        <i />
+      </label>
+    </div>
+  );
+  const noLimit = P.poNoLimit !== false;
+  const office = me?.role === 'DIRECTOR' || me?.role === 'OFFICE';
+  return (
+    <>
+      <div className="rcg2">
+        <div>
+          <RecordCard title="App access">
+            <Grid>
+              <ChoiceF
+                l="Role"
+                value={roleLabel}
+                opts={ROLE_CHOICES.filter((r) => r.role !== 'DIRECTOR' || me?.role === 'DIRECTOR' || roleLabel === r.label).map(
+                  (r) => r.label,
+                )}
+                onSave={setRole}
+              />
+              {U ? (
+                <TextF
+                  l="Login email"
+                  value={U.email}
+                  onSave={(v) =>
+                    users.update.mutate(
+                      { userId: U.id, patch: { email: v } },
+                      { onSuccess: () => ui.toast('Login email saved'), onError: fail },
+                    )
+                  }
+                />
+              ) : (
+                <div className="rcf ">
+                  <span>Login email</span>
+                  <span className="muted" style={{ padding: '9px 0' }}>
+                    No login yet
+                  </span>
+                </div>
+              )}
+              <div className="rcta full">
+                <label className="rctg">
+                  <input
+                    type="checkbox"
+                    checked={!!U?.isActive}
+                    disabled={!office}
+                    onChange={(ev) => {
+                      const on = ev.target.checked;
+                      if (!U) {
+                        if (on) setForm({ mode: 'new', email: e.email ?? '', password: '' });
+                        return;
+                      }
+                      users.update.mutate(
+                        { userId: U.id, patch: { isActive: on } },
+                        {
+                          onSuccess: () =>
+                            ui.toast(on ? 'Can sign in to the engineer app' : 'Can no longer sign in'),
+                          onError: fail,
+                        },
+                      );
+                    }}
+                  />
+                  <i />
+                  <span>Can sign in to the engineer app</span>
+                </label>
+                {U && (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    onClick={() => setForm({ mode: 'password', email: U.email, password: '' })}
+                  >
+                    <Icon name="lock" />
+                    Set a new password
+                  </button>
+                )}
+              </div>
+            </Grid>
+          </RecordCard>
+        </div>
+        <div>
+          <RecordCard title="What they can do in the app">
+            {row(
+              'po',
+              'Raise purchase orders',
+              noLimit
+                ? 'Order parts from the app. No approval needed.'
+                : 'Order parts from the app. Anything over the limit waits for the office to approve.',
+              P.po ? (
+                <span className="rcpol">
+                  <label className="ack rcnl">
+                    <input
+                      type="checkbox"
+                      checked={noLimit}
+                      onChange={(ev) => setP({ poNoLimit: ev.target.checked })}
+                    />
+                    <span className="bx">
+                      <Icon name="check" />
+                    </span>
+                    <span>No approval limit</span>
+                  </label>
+                  {!noLimit && (
+                    <span className="rcin">
+                      <small>Approval limit, net</small>
+                      <span className="rcpre">
+                        <i>£</i>
+                        <PoLimitIn e={e} />
+                      </span>
+                    </span>
+                  )}
+                </span>
+              ) : null,
+            )}
+            {row('values', 'See job values', 'Show prices and totals on jobs. Off hides all money.')}
+          </RecordCard>
+        </div>
+      </div>
+      {form && (
+        <Modal
+          open
+          title={form.mode === 'new' ? `Give ${e.name} a login` : `New password for ${e.name}`}
+          sub={
+            form.mode === 'new'
+              ? 'They sign in to the engineer app with this email and password. Give them the password yourself.'
+              : 'Their old password stops working straight away.'
+          }
+          onClose={() => setForm(null)}
+          bodyClass="ahb"
+          style={{ maxWidth: 480 }}
+          footer={
+            <>
+              <span className="grow" />
+              <button type="button" className="btn" onClick={() => setForm(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn go"
+                disabled={users.create.isPending || users.update.isPending}
+                onClick={submit}
+              >
+                <Icon name="check" />
+                {form.mode === 'new' ? 'Create login' : 'Set password'}
+              </button>
+            </>
+          }
+        >
+          <div className="rcfg">
+            {form.mode === 'new' && (
+              <label className="rcf full">
+                <span>Login email</span>
+                <input
+                  className="in"
+                  type="email"
+                  value={form.email}
+                  onChange={(ev) => setForm({ ...form, email: ev.target.value })}
+                  autoFocus
+                />
+              </label>
+            )}
+            <label className="rcf full">
+              <span>
+                Password<small>At least 6 characters</small>
+              </span>
+              <input
+                className="in"
+                type="text"
+                autoComplete="new-password"
+                value={form.password}
+                onChange={(ev) => setForm({ ...form, password: ev.target.value })}
+                autoFocus={form.mode === 'password'}
+              />
+            </label>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+/** The PO approval limit, saved to the engineer when you leave the box. */
+function PoLimitIn({ e }: { e: EngineerDetail }) {
+  const ui = usePoUi();
+  const upd = useUpdateEngineer(e.id);
+  const [t, setT] = useState(String(e.poLimit));
+  return (
+    <input
+      className="in num"
+      value={t}
+      inputMode="numeric"
+      aria-label="PO limit"
+      onChange={(ev) => setT(ev.target.value)}
+      onBlur={() => {
+        const n = Math.max(0, +t || 0);
+        if (n !== e.poLimit)
+          upd.mutate(
+            { poLimit: n, permissionsJson: { ...permOf(e), poLimit: n } },
+            { onSuccess: () => ui.toast('Permission saved'), onError: (err) => ui.toast(err.message, true) },
+          );
+      }}
+      onKeyDown={(ev) => {
+        if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur();
+      }}
+    />
   );
 }

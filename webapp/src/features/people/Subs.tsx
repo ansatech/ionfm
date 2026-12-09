@@ -1,44 +1,38 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { api } from '../../api/client';
+import { Icon } from '../../components/ui/Icon';
+import { Modal } from '../../components/ui/Modal';
 import { PoUiProvider } from '../pos/PoUi';
 import { ToneChip } from '../pos/PoBits';
-import { dmy, gbp, mutate, usePoStore } from '../pos/poData';
+import { dmy, gbp, ymd, NOW } from '../pos/poData';
 import { usePoUi } from '../pos/poUiContext';
 import { RecordCard } from '../records/RecordParts';
 import { RecordList, type RecordCol } from '../records/RecordList';
 import {
-  SUBS,
-  addSub,
-  archive,
-  deleteSub,
-  dmyD,
-  rcDays,
-  subOf,
-  subOpenJobs,
-  subToApprove,
-  type Sub,
-} from './peopleData';
-import {
-  ContactCards,
-  DocList,
-  F,
-  FChoice,
-  FDate,
-  FName,
-  Grid,
-  RecNew,
-  RecShell,
-  Saved,
-  SubHead,
-  Two,
-} from './RecParts';
+  useAddEngineer,
+  useDeleteEngineer,
+  useEngineer,
+  useEngineerList,
+  useIsOffice,
+  useRecordId,
+  useSubInvoiceMutations,
+  useUpdateEngineer,
+  type EngineerDetail,
+  type EngineerFields,
+  type EngineerRow,
+} from './peopleApi';
+import { dmyD, rcDays } from './peopleConst';
+import { ChoiceF, DateF, PeopleContactCards, PeopleDocList, TextF } from './PeopleParts';
+import { FName, Grid, RecNew, RecShell, Saved, SubHead, Two } from './RecParts';
 import { moreMenu, useRecTab, type RecTab } from './recUtil';
+import { Gone } from './Staff';
 
 const FNS = ['Works orders', 'Accounts', 'Out of hours'];
-type Row = { id: string; name: string; s: Sub };
+type Row = { id: number; name: string; s: EngineerRow };
 
 /** Insurance date, red when expired, amber inside 30 days (rcExp). */
-function Exp({ d }: { d: string }) {
+function Exp({ d }: { d: string | null }) {
   if (!d) return <span className="muted">Not set</span>;
   const n = rcDays(d);
   return (
@@ -61,51 +55,59 @@ const COLS: RecordCol<Row>[] = [
     width: '24%',
     cell: (r) => (
       <>
-        <span className="rcav" style={{ background: r.s.c }}>
-          {r.s.k}
+        <span className="rcav" style={{ background: r.s.avatarColor }}>
+          {r.s.code}
         </span>
         <b>{r.s.name}</b>
       </>
     ),
     sort: (r) => r.s.name.toLowerCase(),
   },
-  { head: 'Trade', width: '20%', cell: (r) => r.s.trade },
+  { head: 'Trade', width: '20%', cell: (r) => r.s.trade ?? '' },
   {
     head: 'Contact',
     width: '16%',
     cell: (r) => (
       <>
-        {r.s.contact}
+        {r.s.contactName}
         <small className="muted num">{r.s.phone}</small>
       </>
     ),
   },
-  { head: 'Insurance until', width: '14%', cell: (r) => <Exp d={r.s.ins} />, sort: (r) => r.s.ins },
-  { head: 'Rate', width: '9%', cell: (r) => r.s.rate },
+  {
+    head: 'Insurance until',
+    width: '14%',
+    cell: (r) => <Exp d={r.s.insuranceDue} />,
+    sort: (r) => r.s.insuranceDue ?? '9999',
+  },
+  { head: 'Rate', width: '9%', cell: (r) => r.s.rateNote ?? '' },
   {
     head: 'Open jobs',
     width: '8%',
     cls: 'num',
-    cell: (r) => subOpenJobs(r.s) || <span className="muted">0</span>,
-    sort: (r) => subOpenJobs(r.s),
+    cell: (r) => r.s.openJobs || <span className="muted">0</span>,
+    sort: (r) => r.s.openJobs,
   },
   {
     head: 'Invoices to approve',
     width: '9%',
     cls: 'num',
-    cell: (r) => {
-      const n = subToApprove(r.s);
-      return n ? <b className="num amberT">{n}</b> : <span className="muted">0</span>;
-    },
-    sort: (r) => subToApprove(r.s),
+    cell: (r) =>
+      r.s.invoicesToApprove ? (
+        <b className="num amberT">{r.s.invoicesToApprove}</b>
+      ) : (
+        <span className="muted">0</span>
+      ),
+    sort: (r) => r.s.invoicesToApprove,
   },
 ];
 
-/** Subcontractors (the prototype's rcList for sub). */
+/** Subcontractors (the prototype's rcList for sub). Archived ones are left out. */
 export function SubsPage() {
-  usePoStore();
   const [adding, setAdding] = useState(false);
-  const rows: Row[] = SUBS.map((s) => ({ id: s.k, name: s.name, s }));
+  const q = useEngineerList(true);
+  const add = useAddEngineer();
+  const rows: Row[] | undefined = q.data?.filter((s) => s.isActive).map((s) => ({ id: s.id, name: s.name, s }));
   return (
     <PoUiProvider>
       <RecordList
@@ -113,25 +115,51 @@ export function SubsPage() {
         one="subcontractor"
         path="/subcontractors"
         cols={COLS}
-        query={{ data: rows, isPending: false, isError: false, error: null }}
-        hay={(r) => `${r.s.name} ${r.s.trade} ${r.s.contact} ${r.s.email}`.toLowerCase()}
+        query={{ data: rows, isPending: q.isPending, isError: q.isError, error: q.error }}
+        hay={(r) => `${r.s.name} ${r.s.trade ?? ''} ${r.s.contactName ?? ''} ${r.s.email ?? ''}`.toLowerCase()}
         emptyHint="Add the subcontractors you send work to."
         onAdd={() => setAdding(true)}
       />
-      {adding && (
-        <RecNew
-          one="subcontractor"
-          nameLabel="Company name"
-          extra={[{ l: 'Trade', ph: 'Roller shutters' }, { l: 'Email for works orders' }]}
-          onClose={() => setAdding(false)}
-          onAdd={(n, [trade, email]) => {
-            let k = '';
-            mutate(() => (k = addSub(n, trade, email)));
-            return { go: '/subcontractors/' + k };
-          }}
-        />
-      )}
+      {adding && <AddSub onClose={() => setAdding(false)} add={add} />}
     </PoUiProvider>
+  );
+}
+
+function AddSub({ onClose, add }: { onClose: () => void; add: ReturnType<typeof useAddEngineer> }) {
+  return (
+    <RecNew
+      one="subcontractor"
+      nameLabel="Company name"
+      extra={[{ l: 'Trade', ph: 'Roller shutters' }, { l: 'Email for works orders' }]}
+      onClose={onClose}
+      onAdd={async (name, [trade, email]) => {
+        if (email && !/^\S+@\S+\.\S+$/.test(email)) return { err: 'That email doesn’t look right' };
+        try {
+          const s = await add.mutateAsync({
+            name,
+            isSubcontractor: true,
+            trade: trade || null,
+            email: email || null,
+            paymentTerms: '30 days',
+          });
+          // A new subcontractor starts with a main contact and an accounts contact (rcNewGo for sub).
+          await api.post(`/records/subcontractor/${s.id}/contacts`, {
+            name: '',
+            role: 'Main contact',
+            ...(email ? { email } : {}),
+            functionsJson: ['Works orders', 'Out of hours'],
+          });
+          await api.post(`/records/subcontractor/${s.id}/contacts`, {
+            name: 'Accounts',
+            role: 'Accounts',
+            functionsJson: ['Accounts'],
+          });
+          return { go: '/subcontractors/' + s.id };
+        } catch (err) {
+          return { err: `Couldn't add the subcontractor: ${(err as Error).message}` };
+        }
+      }}
+    />
   );
 }
 
@@ -145,60 +173,101 @@ export function SubPage() {
 }
 
 function SubRec() {
-  usePoStore();
-  const id = useParams().subId ?? '';
-  const ui = usePoUi();
-  const navigate = useNavigate();
-  const X = subOf(id);
+  const { id, waiting } = useRecordId(useParams().subId, true);
+  const q = useEngineer(id);
+  const X = q.data && q.data.isSubcontractor ? q.data : undefined;
   const tabs: RecTab[] = [
     { key: 'details', label: 'Details', icon: 'build' },
-    { key: 'contacts', label: 'Contacts', icon: 'users', count: X?.contacts.length ?? 0 },
-    { key: 'jobs', label: 'Jobs', icon: 'jobs', count: X?.jobs.length ?? 0 },
-    { key: 'invs', label: 'Invoices', icon: 'inv', count: X?.invs.length ?? 0 },
-    { key: 'docs', label: 'Documents', icon: 'doc', count: X?.docs.length ?? 0 },
+    { key: 'contacts', label: 'Contacts', icon: 'users' },
+    { key: 'jobs', label: 'Jobs', icon: 'jobs', count: X?.visits.length ?? 0 },
+    { key: 'invs', label: 'Invoices', icon: 'inv', count: X?.subInvoices.length ?? 0 },
+    { key: 'docs', label: 'Documents', icon: 'doc' },
   ];
   const [tab, setTab] = useRecTab(tabs);
-  if (!X) {
+  if (!X)
     return (
-      <>
-        <div className="aph2 rcbk">
-          <Link className="lnk apback" to="/subcontractors">
-            ‹ All subcontractors
-          </Link>
-        </div>
-        <section className="card rcl">
-          <div className="empty">
-            <b>This subcontractor isn&rsquo;t here any more</b>
-          </div>
-        </section>
-      </>
+      <Gone
+        back="/subcontractors"
+        label="All subcontractors"
+        what="subcontractor"
+        loading={waiting || (id > 0 && q.isPending)}
+      />
     );
-  }
+  return <SubBody X={X} tab={tab} setTab={setTab} tabs={tabs} />;
+}
+
+function SubBody({
+  X,
+  tab,
+  setTab,
+  tabs,
+}: {
+  X: EngineerDetail;
+  tab: string;
+  setTab: (k: string) => void;
+  tabs: RecTab[];
+}) {
+  const ui = usePoUi();
+  const navigate = useNavigate();
+  const office = useIsOffice();
+  const upd = useUpdateEngineer(X.id);
+  const del = useDeleteEngineer();
+  const set = (patch: Partial<EngineerFields>, msg = 'Saved') =>
+    upd.mutate(patch, {
+      onSuccess: () => ui.toast(msg),
+      onError: (err) => ui.toast(`Couldn't save: ${err.message}`, true),
+    });
+  const txt = (k: keyof EngineerFields) => (v: string) => set({ [k]: v } as Partial<EngineerFields>);
+  const used = X._count.visits + X._count.assignments + X._count.subInvoices > 0;
   const more = moreMenu(
     ui,
     'subcontractor',
     X.name,
-    X,
-    X.jobs.length > 0,
-    () => archive(X),
-    () => {
-      deleteSub(id);
-      navigate('/subcontractors');
+    {
+      Company: X.name,
+      Trade: X.trade ?? '',
+      Contact: X.contactName ?? '',
+      Phone: X.phone ?? '',
+      Email: X.email ?? '',
+      'VAT reg no.': X.vatNumber ?? '',
+      'Company no.': X.companyNumber ?? '',
+      'Insurance until': X.insuranceDue ?? '',
+      Rate: X.rateNote ?? '',
     },
+    used,
+    () =>
+      upd.mutate(
+        { isActive: false },
+        { onSuccess: () => navigate('/subcontractors'), onError: (err) => ui.toast(err.message, true) },
+      ),
+    () =>
+      del.mutate(X.id, {
+        onSuccess: () => navigate('/subcontractors'),
+        onError: (err) => ui.toast(`Couldn't delete: ${err.message}`, true),
+      }),
   );
   return (
     <RecShell
       back="/subcontractors"
       backLabel="All subcontractors"
-      av={{ k: X.k, c: X.c }}
+      av={{ k: X.code, c: X.avatarColor }}
       kind="subcontractor"
       title={X.name}
-      sub={X.trade}
+      sub={X.trade ?? ''}
       cells={[
-        ['Trade', X.trade],
-        ['Insurance', rcDays(X.ins) < 0 ? <span className="red">Expired</span> : dmyD(X.ins)],
-        ['Rate', X.rate],
-        ['Open jobs', subOpenJobs(X)],
+        ['Trade', X.trade ?? ''],
+        [
+          'Insurance',
+          !X.insuranceDue ? (
+            <span className="muted">Not set</span>
+          ) : rcDays(X.insuranceDue) < 0 ? (
+            <span className="red">Expired</span>
+          ) : (
+            dmyD(X.insuranceDue)
+          ),
+        ],
+        ['Rate', X.rateNote ?? ''],
+        ['Open jobs', X.openJobs],
       ]}
       tabs={tabs}
       tab={tab}
@@ -210,74 +279,93 @@ function SubRec() {
           a={
             <RecordCard title="Company">
               <Grid>
-                <FName
-                  key={X.name}
-                  l="Company name"
-                  value={X.name}
-                  onSave={(v) => {
-                    mutate(() => (X.name = v));
-                    ui.toast('Name saved');
-                  }}
+                <FName key={X.name} l="Company name" value={X.name} onSave={(v) => set({ name: v }, 'Name saved')} />
+                <TextF l="Trade" value={X.trade} onSave={txt('trade')} full />
+                <TextF l="VAT reg no." value={X.vatNumber} onSave={txt('vatNumber')} />
+                <TextF l="Company no." value={X.companyNumber} onSave={txt('companyNumber')} />
+                <TextF l="Website" value={X.website} onSave={txt('website')} />
+                <TextF l="Phone" value={X.phone} onSave={txt('phone')} num />
+                <TextF
+                  l="Email"
+                  value={X.email}
+                  onSave={txt('email')}
+                  full
+                  hint="Works orders go here unless a contact is ticked"
                 />
-                <F o={X} k="trade" l="Trade" full />
-                <F o={X} k="vat" l="VAT reg no." />
-                <F o={X} k="co" l="Company no." />
-                <F o={X} k="web" l="Website" />
-                <F o={X} k="phone" l="Phone" num />
-                <F o={X} k="email" l="Email" full hint="Works orders go here unless a contact is ticked" />
-                <F o={X} k="addr" l="Address" area full rows={2} />
+                <TextF l="Address" value={X.address} onSave={txt('address')} area full rows={2} />
               </Grid>
             </RecordCard>
           }
           b={
             <RecordCard title="Rates and compliance">
               <Grid>
-                <F o={X} k="rate" l="Rate" ph="£45/hour" />
-                <FChoice
-                  o={X}
-                  k="terms"
+                <TextF l="Rate" value={X.rateNote} onSave={txt('rateNote')} ph="£45/hour" />
+                <ChoiceF
                   l="Payment terms"
+                  value={X.paymentTerms}
                   opts={['7 days', '14 days', '30 days', '30 days end of month']}
+                  onSave={txt('paymentTerms')}
                 />
-                <FDate o={X} k="ins" l="Insurance until" />
-                <F o={X} k="cover" l="Cover" />
-                <F o={X} k="utr" l="UTR" num />
-                <FChoice
-                  o={X}
-                  k="cis"
+                <DateF l="Insurance until" value={X.insuranceDue} onSave={txt('insuranceDue')} />
+                <TextF l="Cover" value={X.insuranceCover} onSave={txt('insuranceCover')} ph="£5m public liability" />
+                <TextF l="UTR" value={X.utr} onSave={txt('utr')} num />
+                <ChoiceF
                   l="CIS status"
+                  value={X.cisStatus}
                   opts={['Gross', 'Net, 20% deducted', 'Unverified, 30% deducted', 'Not in CIS']}
+                  onSave={txt('cisStatus')}
                 />
               </Grid>
-              <SubHead b="Bank details" s="For paying approved invoices." />
-              <Grid>
-                <F o={X} k="bank" l="Account name" full />
-                <F o={X} k="sort" l="Sort code" num ph="00-00-00" />
-                <F o={X} k="accno" l="Account no." num ph="8 digits" />
-                <F o={X} k="notes" l="Notes" area full ph="Notice needed, out of hours cover, areas covered" />
-              </Grid>
+              {office && (
+                <>
+                  <SubHead b="Bank details" s="For paying approved invoices." />
+                  <Grid>
+                    <TextF l="Account name" value={X.bankAccountName} onSave={txt('bankAccountName')} full />
+                    <TextF l="Sort code" value={X.bankSortCode} onSave={txt('bankSortCode')} num ph="00-00-00" />
+                    <TextF l="Account no." value={X.bankAccountNo} onSave={txt('bankAccountNo')} num ph="8 digits" />
+                    <TextF
+                      l="Notes"
+                      value={X.notes}
+                      onSave={txt('notes')}
+                      area
+                      full
+                      ph="Notice needed, out of hours cover, areas covered"
+                    />
+                  </Grid>
+                </>
+              )}
             </RecordCard>
           }
-          after={<Saved />}
+          after={<Saved text="Changes save when you leave a box." />}
         />
       )}
-      {tab === 'contacts' && <ContactCards list={X.contacts} fns={FNS} onName={(v) => (X.contact = v)} />}
+      {tab === 'contacts' && (
+        <PeopleContactCards
+          type="subcontractor"
+          id={X.id}
+          fns={FNS}
+          onFirstName={(v) => v !== (X.contactName ?? '') && upd.mutate({ contactName: v })}
+        />
+      )}
       {tab === 'jobs' && <JobsTab X={X} />}
       {tab === 'invs' && <InvsTab X={X} />}
       {tab === 'docs' && (
-        <DocList
-          list={X.docs}
+        <PeopleDocList
+          type="subcontractor"
+          id={X.id}
           hint="Insurance, accreditations and RAMS. Add the expiry date so it flags before it runs out."
-          sheet={{ one: 'Subcontractor', name: X.name }}
+          expiry
         />
       )}
     </RecShell>
   );
 }
 
-function JobsTab({ X }: { X: Sub }) {
+/** Every visit booked for the subcontractor, with the works order from their invoice when there is one. */
+function JobsTab({ X }: { X: EngineerDetail }) {
   const navigate = useNavigate();
-  const L = X.jobs;
+  const L = X.visits;
+  const wo = new Map(X.subInvoices.filter((i) => i.job && i.worksOrderNo).map((i) => [i.job!.id, i.worksOrderNo!]));
   return (
     <RecordCard title="Jobs" hint={`Every visit booked for ${X.name}.`}>
       {L.length ? (
@@ -293,28 +381,29 @@ function JobsTab({ X }: { X: Sub }) {
               </tr>
             </thead>
             <tbody>
-              {L.slice(0, 40).map((r, i) => (
+              {L.slice(0, 40).map((r) => (
                 <tr
-                  key={i}
+                  key={r.id}
                   tabIndex={0}
-                  onClick={() => navigate(`/jobs/${r.no}`)}
+                  onClick={() => navigate(`/jobs/${r.job.jobNumber}`)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') navigate(`/jobs/${r.no}`);
+                    if (e.key === 'Enter') navigate(`/jobs/${r.job.jobNumber}`);
                   }}
                 >
-                  <td className="num">{dmy(r.d)}</td>
+                  <td className="num">{dmy(new Date(r.date + 'T12:00'))}</td>
                   <td>
-                    <b className="num">{r.no}</b> {r.name}
+                    <b className="num">{r.job.jobNumber}</b> {r.job.name}
                   </td>
                   <td>
-                    {r.cl}
-                    <small className="muted">{r.site}</small>
+                    {r.job.client.name}
+                    <small className="muted">{r.job.site.name}</small>
                   </td>
                   <td>
-                    <ToneChip
-                      l={r.wo || 'Not sent'}
-                      tone={r.wo === 'Accepted' ? 'green' : r.wo === 'Sent' ? 'blue' : 'grey'}
-                    />
+                    {wo.get(r.job.id) ? (
+                      <span className="num">{wo.get(r.job.id)}</span>
+                    ) : (
+                      <span className="muted">None logged</span>
+                    )}
                   </td>
                   <td>
                     <ToneChip
@@ -334,17 +423,74 @@ function JobsTab({ X }: { X: Sub }) {
   );
 }
 
-function InvsTab({ X }: { X: Sub }) {
+type InvForm = { no: string; job: string; wo: string; woVal: string; amt: string; d: string };
+
+function InvsTab({ X }: { X: EngineerDetail }) {
   const ui = usePoUi();
-  const L = X.invs;
-  const set = (no: string, st: string) => {
-    mutate(() => L.forEach((i) => i.no === no && (i.status = st)));
-    ui.toast(st === 'Paid' ? `${no} marked as paid` : `${no} approved`);
+  const office = useIsOffice();
+  const { add, setStatus } = useSubInvoiceMutations(X.id);
+  const [form, setForm] = useState<InvForm | null>(null);
+  const L = X.subInvoices;
+  const set = (invId: number, no: string, st: 'Approved' | 'Paid') =>
+    setStatus.mutate(
+      { invId, status: st },
+      {
+        onSuccess: () => ui.toast(st === 'Paid' ? `${no} marked as paid` : `${no} approved`),
+        onError: (err) => ui.toast(`Couldn't save: ${err.message}`, true),
+      },
+    );
+  const submit = () => {
+    if (!form) return;
+    const amount = Number(form.amt);
+    if (!form.no.trim()) return ui.toast('Enter their invoice number', true);
+    if (!Number.isFinite(amount) || amount <= 0) return ui.toast('Enter the amount invoiced', true);
+    if (form.job && !/^\d+$/.test(form.job.trim())) return ui.toast('The job is its number, such as 1193', true);
+    add.mutate(
+      {
+        invoiceNumber: form.no.trim(),
+        amount,
+        ...(form.job.trim() ? { jobNumber: Number(form.job.trim()) } : {}),
+        ...(form.wo.trim() ? { worksOrderNo: form.wo.trim() } : {}),
+        ...(form.woVal ? { worksOrderValue: Number(form.woVal) || 0 } : {}),
+        ...(form.d ? { issuedAt: form.d } : {}),
+      },
+      {
+        onSuccess: () => {
+          setForm(null);
+          ui.toast(`${form.no.trim()} logged`);
+        },
+        onError: (err) => ui.toast(`Couldn't log it: ${err.message}`, true),
+      },
+    );
   };
+  const field = (k: keyof InvForm, l: string, ph?: string, num?: boolean) => (
+    <label className="rcf ">
+      <span>{l}</span>
+      <input
+        className={num ? 'in num' : 'in '}
+        value={form![k]}
+        placeholder={ph}
+        inputMode={num ? 'decimal' : undefined}
+        onChange={(e) => setForm({ ...form!, [k]: e.target.value })}
+      />
+    </label>
+  );
   return (
     <RecordCard
       title="Invoices"
       hint="Their invoices against each works order. Approve it here and it goes on the job's costs."
+      action={
+        office ? (
+          <button
+            type="button"
+            className="btn sm go"
+            onClick={() => setForm({ no: '', job: '', wo: '', woVal: '', amt: '', d: ymd(NOW) })}
+          >
+            <Icon name="plus" />
+            Log invoice
+          </button>
+        ) : undefined
+      }
     >
       {L.length ? (
         <div className="tw">
@@ -363,23 +509,29 @@ function InvsTab({ X }: { X: Sub }) {
             </thead>
             <tbody>
               {L.map((i) => {
-                const diff = +(i.amt - i.val).toFixed(2);
+                const diff = i.worksOrderValue ? +(i.amount - i.worksOrderValue).toFixed(2) : 0;
                 return (
-                  <tr key={i.no}>
+                  <tr key={i.id}>
                     <td>
-                      <b className="num">{i.no}</b>
+                      <b className="num">{i.invoiceNumber}</b>
                     </td>
-                    <td className="num">{i.woNo}</td>
+                    <td className="num">{i.worksOrderNo}</td>
                     <td>
-                      <Link className="lnk num" to={`/jobs/${i.job}`}>
-                        {i.job}
-                      </Link>{' '}
-                      {i.jobName}
+                      {i.job ? (
+                        <>
+                          <Link className="lnk num" to={`/jobs/${i.job.jobNumber}`}>
+                            {i.job.jobNumber}
+                          </Link>{' '}
+                          {i.job.name}
+                        </>
+                      ) : (
+                        <span className="muted">None</span>
+                      )}
                     </td>
-                    <td className="num">{dmy(i.d)}</td>
-                    <td className="num r">{gbp(i.val)}</td>
+                    <td className="num">{dmy(i.issuedAt)}</td>
+                    <td className="num r">{i.worksOrderValue ? gbp(i.worksOrderValue) : ''}</td>
                     <td className={diff > 0 ? 'num r red b' : 'num r '}>
-                      {gbp(i.amt)}
+                      {gbp(i.amount)}
                       {diff > 0 && <small className="red">+{gbp(diff)}</small>}
                     </td>
                     <td>
@@ -389,12 +541,12 @@ function InvsTab({ X }: { X: Sub }) {
                       />
                     </td>
                     <td className="r">
-                      {i.status === 'Logged' ? (
-                        <button type="button" className="btn sm" onClick={() => set(i.no, 'Approved')}>
+                      {!office ? null : i.status === 'Logged' ? (
+                        <button type="button" className="btn sm" onClick={() => set(i.id, i.invoiceNumber, 'Approved')}>
                           Approve
                         </button>
                       ) : i.status === 'Approved' ? (
-                        <button type="button" className="btn sm" onClick={() => set(i.no, 'Paid')}>
+                        <button type="button" className="btn sm" onClick={() => set(i.id, i.invoiceNumber, 'Paid')}>
                           Mark paid
                         </button>
                       ) : null}
@@ -407,6 +559,36 @@ function InvsTab({ X }: { X: Sub }) {
         </div>
       ) : (
         <div className="docsempty">No invoices from this subcontractor yet.</div>
+      )}
+      {form && (
+        <Modal
+          open
+          title={`Log an invoice from ${X.name}`}
+          onClose={() => setForm(null)}
+          bodyClass="ahb"
+          style={{ maxWidth: 560 }}
+          footer={
+            <>
+              <span className="grow" />
+              <button type="button" className="btn" onClick={() => setForm(null)}>
+                Cancel
+              </button>
+              <button type="button" className="btn go" disabled={add.isPending} onClick={submit}>
+                <Icon name="check" />
+                Log invoice
+              </button>
+            </>
+          }
+        >
+          <div className="rcfg">
+            {field('no', 'Their invoice number')}
+            <DateF l="Dated" value={form.d} onSave={(v) => setForm({ ...form, d: v })} />
+            {field('job', 'Job number', 'Optional', true)}
+            {field('wo', 'Works order', 'WO1193-1')}
+            {field('woVal', 'Works order value, net', '£', true)}
+            {field('amt', 'Amount invoiced, net', '£', true)}
+          </div>
+        </Modal>
       )}
     </RecordCard>
   );

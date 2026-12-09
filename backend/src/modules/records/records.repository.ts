@@ -38,7 +38,8 @@ export class RecordsRepository {
 
   listEngineerDocuments() {
     return this.prisma.recordDocument.findMany({
-      where: { visibleToEngineers: true },
+      // Staff and subcontractor files are shown in the app another way, never to every engineer.
+      where: { visibleToEngineers: true, entityType: { in: ['client', 'site'] } },
       orderBy: { createdAt: 'desc' },
     });
   }

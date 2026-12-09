@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, ParseIntPipe, Patch, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { AuthUser } from '../../common/types/auth-user.type';
@@ -9,6 +9,13 @@ import {
   UpdateRecordDocumentDto,
 } from './dto/records.dto';
 import { RecordsService } from './records.service';
+
+/** Staff and subcontractor records (contracts, insurance, bank letters) are for directors and office only. */
+const PEOPLE = ['engineer', 'subcontractor'];
+function guardPeople(entityType: string, user: AuthUser) {
+  if (PEOPLE.includes(entityType) && user?.role !== 'DIRECTOR' && user?.role !== 'OFFICE')
+    throw new ForbiddenException('Only directors and office can see staff and subcontractor records');
+}
 
 @UseGuards(JwtAuthGuard)
 @Controller('records')
@@ -44,7 +51,9 @@ export class RecordsController {
   listContacts(
     @Param('entityType') entityType: string,
     @Param('entityId', ParseIntPipe) entityId: number,
+    @CurrentUser() user: AuthUser,
   ) {
+    guardPeople(entityType, user);
     return this.records.listContacts(entityType, entityId);
   }
 
@@ -53,7 +62,9 @@ export class RecordsController {
     @Param('entityType') entityType: string,
     @Param('entityId', ParseIntPipe) entityId: number,
     @Body() dto: CreateRecordContactDto,
+    @CurrentUser() user: AuthUser,
   ) {
+    guardPeople(entityType, user);
     return this.records.createContact(entityType, entityId, dto);
   }
 
@@ -61,7 +72,9 @@ export class RecordsController {
   listDocuments(
     @Param('entityType') entityType: string,
     @Param('entityId', ParseIntPipe) entityId: number,
+    @CurrentUser() user: AuthUser,
   ) {
+    guardPeople(entityType, user);
     return this.records.listDocuments(entityType, entityId);
   }
 
@@ -72,6 +85,7 @@ export class RecordsController {
     @Body() dto: CreateRecordDocumentDto,
     @CurrentUser() user: AuthUser,
   ) {
+    guardPeople(entityType, user);
     return this.records.createDocument(entityType, entityId, dto, user.name);
   }
 }
