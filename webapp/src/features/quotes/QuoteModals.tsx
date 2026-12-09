@@ -1,24 +1,17 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { EmailFields } from '../../components/EmailFields';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/toastContext';
 import { useNow } from '../../hooks/useNow';
+import { mailtoHref, openEmail, parseRecipients, placeOf, printElement } from '../../lib/email';
 import { useContacts } from '../clients/clientsApi';
 import { Field } from '../jobs/form/Field';
 import type { JobDetail } from '../jobs/job/jobApi';
 import { dmy, gbp } from '../jobs/jobList';
 import { QuoteDocument } from './QuoteDocument';
-import {
-  chaseEmailText,
-  mailtoHref,
-  openEmail,
-  parseRecipients,
-  placeOf,
-  printElement,
-  quoteRecipients,
-  sendEmailText,
-} from './quoteEmail';
+import { chaseEmailText, quoteRecipients, sendEmailText } from './quoteEmail';
 import { useQuoteAccept, useQuoteChase, useQuoteSent } from './quotesApi';
 
 /** The quote document on its own, with Print (the prototype's Preview quote). */
@@ -53,36 +46,6 @@ export function QuotePreviewModal({ job, onClose }: { job: JobDetail; onClose: (
         <QuoteDocument ref={doc} job={job} contacts={contacts.data ?? []} date={now} />
       </div>
     </Modal>
-  );
-}
-
-function EmailFields({
-  to,
-  subject,
-  body,
-  onTo,
-  onSubject,
-  onBody,
-}: {
-  to: string;
-  subject: string;
-  body: string;
-  onTo: (v: string) => void;
-  onSubject: (v: string) => void;
-  onBody: (v: string) => void;
-}) {
-  return (
-    <>
-      <Field label="To" full hint="Separate addresses with commas">
-        <input className="in" value={to} onChange={(e) => onTo(e.target.value)} aria-label="To" />
-      </Field>
-      <Field label="Subject" full>
-        <input className="in" value={subject} onChange={(e) => onSubject(e.target.value)} aria-label="Subject" />
-      </Field>
-      <Field label="Message" full>
-        <textarea className="in" rows={8} value={body} onChange={(e) => onBody(e.target.value)} aria-label="Message" />
-      </Field>
-    </>
   );
 }
 

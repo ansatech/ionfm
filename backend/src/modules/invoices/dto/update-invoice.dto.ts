@@ -46,3 +46,9 @@ export class BulkChaseDto {
   @IsString()
   message?: string;
 }
+
+export class ChaseInvoiceDto {
+  @IsOptional()
+  @IsString()
+  to?: string;
+}

@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { CreateFromJobDto, CreateInvoiceDto } from './dto/create-invoice.dto';
-import { BulkChaseDto, CreateCreditNoteDto, UpdateInvoiceDto } from './dto/update-invoice.dto';
+import { BulkChaseDto, ChaseInvoiceDto, CreateCreditNoteDto, UpdateInvoiceDto } from './dto/update-invoice.dto';
 import { InvoicesRepository } from './invoices.repository';
 
 type InvoiceLineData = { description: string; qty: number; unitPrice: number; total: number; vatCode: string };
@@ -36,7 +36,7 @@ export class InvoicesService {
   constructor(private readonly repo: InvoicesRepository) {}
 
   async list(status?: string, q?: string) {
-    const all = await this.repo.findAll(undefined, q);
+    const [all, jobsToInvoice] = await Promise.all([this.repo.findAll(undefined, q), this.repo.countJobsToInvoice()]);
     let totalInvoiced = 0;
     let totalPaid = 0;
     let totalOutstanding = 0;
@@ -60,6 +60,7 @@ export class InvoicesService {
         totalInvoiced,
         totalPaid,
         totalOutstanding,
+        jobsToInvoice,
       },
     };
   }
@@ -202,6 +203,22 @@ export class InvoicesService {
     if (!dto.invoiceIds.length) throw new BadRequestException('No invoices selected');
     await this.repo.bulkStampChased(dto.invoiceIds);
     return { chased: dto.invoiceIds.length, chasedAt: new Date().toISOString() };
+  }
+
+  /** A payment reminder was emailed for an unpaid invoice. */
+  async chase(id: number, dto: ChaseInvoiceDto, actorName: string) {
+    const inv = await this.repo.findById(id);
+    if (!inv) throw new NotFoundException('Invoice not found');
+    if (!['SENT', 'PARTIAL', 'OVERDUE'].includes(inv.status)) {
+      throw new BadRequestException(`Invoice ${inv.invoiceNumber} isn't waiting on payment`);
+    }
+    const to = dto.to?.trim();
+    return this.repo.stampChased(
+      inv.id,
+      inv.jobId,
+      actorName,
+      `Payment reminder for ${inv.invoiceNumber} emailed${to ? ` to ${to}` : ''}`,
+    );
   }
 
   listCreditNotes() {

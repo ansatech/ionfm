@@ -6,7 +6,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { CreateFromJobDto, CreateInvoiceDto } from './dto/create-invoice.dto';
-import { BulkChaseDto, CreateCreditNoteDto, UpdateInvoiceDto } from './dto/update-invoice.dto';
+import { BulkChaseDto, ChaseInvoiceDto, CreateCreditNoteDto, UpdateInvoiceDto } from './dto/update-invoice.dto';
 import { InvoicesService } from './invoices.service';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -51,6 +51,11 @@ export class InvoicesController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.invoices.createCreditNote(id, dto, user.name);
+  }
+
+  @Post(':id/chase')
+  chase(@Param('id', ParseIntPipe) id: number, @Body() dto: ChaseInvoiceDto, @CurrentUser() user: AuthUser) {
+    return this.invoices.chase(id, dto, user.name);
   }
 
   @Patch(':id')

@@ -9,6 +9,7 @@ import { NewJobPage } from '../features/jobs/new/NewJobPage';
 import { ClientPage } from '../features/clients/ClientPage';
 import { ClientsPage } from '../features/clients/ClientsPage';
 import { ComingSoonPage } from '../features/placeholder/ComingSoonPage';
+import { InvoicesPage } from '../features/invoices/InvoicesPage';
 import { QuotesPage } from '../features/quotes/QuotesPage';
 import { SchedulePage } from '../features/schedule/SchedulePage';
 import { SitePage } from '../features/sites/SitePage';
@@ -22,6 +23,7 @@ const PORTED: Partial<Record<PageKey, ReactNode>> = {
   clients: <ClientsPage />,
   sites: <SitesPage />,
   quotes: <QuotesPage />,
+  invoices: <InvoicesPage />,
 };
 
 const pageRoutes = (Object.keys(PAGES) as PageKey[]).map((key) => ({

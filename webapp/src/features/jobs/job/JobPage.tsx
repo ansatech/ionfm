@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../../../api/client';
 import { Icon } from '../../../components/ui/Icon';
 import { useToast } from '../../../components/ui/toastContext';
@@ -20,6 +20,13 @@ import { openJobsStore, useOpenJobs } from './openJobsStore';
 import { WorkspaceTabs } from './WorkspaceTabs';
 
 type Tab = 'job' | 'costs' | 'po' | 'invoice';
+const TABS: Tab[] = ['job', 'costs', 'po', 'invoice'];
+
+/** A tab asked for by whoever opened the page, e.g. the Invoices list: navigate(path, { state: { tab } }). */
+const askedTab = (state: unknown): Tab | null => {
+  const t = (state as { tab?: unknown } | null)?.tab;
+  return TABS.includes(t as Tab) ? (t as Tab) : null;
+};
 
 export function JobPage() {
   const { jobNumber: param } = useParams();
@@ -30,7 +37,15 @@ export function JobPage() {
   const { data: job, isPending, isError, error, refetch } = useJob(jobNumber);
   const update = useUpdateJob();
   const open = useOpenJobs().find((j) => j.jobNumber === jobNumber);
-  const [tab, setTab] = useState<Tab>('job');
+  const location = useLocation();
+  const [tab, setTab] = useState<Tab>(() => askedTab(location.state) ?? 'job');
+  // Each navigation that asks for a tab opens it, even when this page is already showing.
+  const [seenKey, setSeenKey] = useState(location.key);
+  if (seenKey !== location.key) {
+    setSeenKey(location.key);
+    const asked = askedTab(location.state);
+    if (asked) setTab(asked);
+  }
   // Which job's details form is open; switching tabs closes it.
   const [editingJob, setEditingJob] = useState<number | null>(null);
   const editing = editingJob === jobNumber;

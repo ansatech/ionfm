@@ -53,6 +53,25 @@ export class InvoicesRepository {
     return this.prisma.invoice.count();
   }
 
+  /** Jobs waiting on Requires invoice with no invoice started (void and credited ones don't count). */
+  countJobsToInvoice() {
+    return this.prisma.job.count({
+      where: {
+        status: 'REQINV',
+        type: { not: 'QUOTE' },
+        invoices: { none: { status: { notIn: ['VOID', 'CREDITED'] } } },
+      },
+    });
+  }
+
+  stampChased(id: number, jobId: number | null, actorName: string, message: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const inv = await tx.invoice.update({ where: { id }, data: { chasedAt: new Date() } });
+      if (jobId) await tx.jobActivity.create({ data: { jobId, actorName, kind: 'invoice', message } });
+      return inv;
+    });
+  }
+
   /** ION2401, ION2402, … skipping numbers already used (a count alone repeats after a delete). */
   async nextInvoiceNumber(): Promise<string> {
     let n = 2400 + (await this.prisma.invoice.count()) + 1;
