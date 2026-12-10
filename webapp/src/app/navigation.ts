@@ -212,4 +212,4 @@ export const NAV: NavSection[] = [
 /** Sidebar counts: the prototype's sample figures until the pages are wired to data. */
 export const NAV_BADGE: Partial<Record<PageKey, number>> = { jobs: 30, quotes: 1, assets: 14, invoices: 2 };
 
-export const DEFAULT_PATH = PAGES.jobs.path;
+export const DEFAULT_PATH = PAGES.dashboard.path;
