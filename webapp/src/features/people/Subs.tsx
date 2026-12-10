@@ -7,6 +7,7 @@ import { PoUiProvider } from '../pos/PoUi';
 import { ToneChip } from '../pos/PoBits';
 import { dmy, gbp, ymd, NOW } from '../pos/poData';
 import { usePoUi } from '../pos/poUiContext';
+import { clean, firstError, inputProps, tidy, type FieldKind } from '../../lib/fieldRules';
 import { RecordCard } from '../records/RecordParts';
 import { RecordList, type RecordCol } from '../records/RecordList';
 import {
@@ -132,7 +133,7 @@ function AddSub({ onClose, add }: { onClose: () => void; add: ReturnType<typeof 
     <RecNew
       one="subcontractor"
       nameLabel="Company name"
-      extra={[{ l: 'Trade', ph: 'Roller shutters' }, { l: 'Email for works orders' }]}
+      extra={[{ l: 'Trade', ph: 'Roller shutters' }, { l: 'Email for works orders', kind: 'email' }]}
       onClose={onClose}
       onAdd={async (name, [trade, email]) => {
         if (email && !/^\S+@\S+\.\S+$/.test(email)) return { err: 'That email doesn’t look right' };
@@ -285,15 +286,16 @@ function SubBody({
               <Grid>
                 <FName key={X.name} l="Company name" value={X.name} onSave={(v) => set({ name: v }, 'Name saved')} />
                 <TextF l="Trade" value={X.trade} onSave={txt('trade')} full />
-                <TextF l="VAT reg no." value={X.vatNumber} onSave={txt('vatNumber')} />
-                <TextF l="Company no." value={X.companyNumber} onSave={txt('companyNumber')} />
-                <TextF l="Website" value={X.website} onSave={txt('website')} />
-                <TextF l="Phone" value={X.phone} onSave={txt('phone')} num />
+                <TextF l="VAT reg no." value={X.vatNumber} onSave={txt('vatNumber')} kind="vatNo" />
+                <TextF l="Company no." value={X.companyNumber} onSave={txt('companyNumber')} kind="companyNo" />
+                <TextF l="Website" value={X.website} onSave={txt('website')} kind="url" />
+                <TextF l="Phone" value={X.phone} onSave={txt('phone')} num kind="phone" />
                 <TextF
                   l="Email"
                   value={X.email}
                   onSave={txt('email')}
                   full
+                  kind="email"
                   hint="Works orders go here unless a contact is ticked"
                 />
                 <TextF l="Address" value={X.address} onSave={txt('address')} area full rows={2} />
@@ -325,8 +327,8 @@ function SubBody({
                   <SubHead b="Bank details" s="For paying approved invoices." />
                   <Grid>
                     <TextF l="Account name" value={X.bankAccountName} onSave={txt('bankAccountName')} full />
-                    <TextF l="Sort code" value={X.bankSortCode} onSave={txt('bankSortCode')} num ph="00-00-00" />
-                    <TextF l="Account no." value={X.bankAccountNo} onSave={txt('bankAccountNo')} num ph="8 digits" />
+                    <TextF l="Sort code" value={X.bankSortCode} onSave={txt('bankSortCode')} num kind="sortCode" ph="00-00-00" />
+                    <TextF l="Account no." value={X.bankAccountNo} onSave={txt('bankAccountNo')} num kind="accountNo" ph="8 digits" />
                     <TextF
                       l="Notes"
                       value={X.notes}
@@ -447,6 +449,12 @@ function InvsTab({ X }: { X: EngineerDetail }) {
     if (!form) return;
     const amount = Number(form.amt);
     if (!form.no.trim()) return ui.toast('Enter their invoice number', true);
+    const bad = firstError([
+      ['Job number', 'integer', form.job],
+      ['Works order value', 'money', form.woVal],
+      ['Amount invoiced', 'money', form.amt],
+    ]);
+    if (bad) return ui.toast(bad, true);
     if (!Number.isFinite(amount) || amount <= 0) return ui.toast('Enter the amount invoiced', true);
     if (form.job && !/^\d+$/.test(form.job.trim())) return ui.toast('The job is its number, such as 1193', true);
     add.mutate(
@@ -455,7 +463,7 @@ function InvsTab({ X }: { X: EngineerDetail }) {
         amount,
         ...(form.job.trim() ? { jobNumber: Number(form.job.trim()) } : {}),
         ...(form.wo.trim() ? { worksOrderNo: form.wo.trim() } : {}),
-        ...(form.woVal ? { worksOrderValue: Number(form.woVal) || 0 } : {}),
+        ...(form.woVal ? { worksOrderValue: Number(tidy('money', form.woVal)) || 0 } : {}),
         ...(form.d ? { issuedAt: form.d } : {}),
       },
       {
@@ -467,15 +475,15 @@ function InvsTab({ X }: { X: EngineerDetail }) {
       },
     );
   };
-  const field = (k: keyof InvForm, l: string, ph?: string, num?: boolean) => (
+  const field = (k: keyof InvForm, l: string, ph?: string, kind?: FieldKind) => (
     <label className="rcf ">
       <span>{l}</span>
       <input
-        className={num ? 'in num' : 'in '}
+        className={kind ? 'in num' : 'in '}
         value={form![k]}
         placeholder={ph}
-        inputMode={num ? 'decimal' : undefined}
-        onChange={(e) => setForm({ ...form!, [k]: e.target.value })}
+        {...inputProps(kind)}
+        onChange={(e) => setForm({ ...form!, [k]: clean(kind, e.target.value) })}
       />
     </label>
   );
@@ -587,10 +595,10 @@ function InvsTab({ X }: { X: EngineerDetail }) {
           <div className="rcfg">
             {field('no', 'Their invoice number')}
             <DateF l="Dated" value={form.d} onSave={(v) => setForm({ ...form, d: v })} />
-            {field('job', 'Job number', 'Optional', true)}
+            {field('job', 'Job number', 'Optional', 'integer')}
             {field('wo', 'Works order', 'WO1193-1')}
-            {field('woVal', 'Works order value, net', '£', true)}
-            {field('amt', 'Amount invoiced, net', '£', true)}
+            {field('woVal', 'Works order value, net', '£', 'money')}
+            {field('amt', 'Amount invoiced, net', '£', 'money')}
           </div>
         </Modal>
       )}

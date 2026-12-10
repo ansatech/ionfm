@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, Supplier } from '@prisma/client';
+import { formatError } from '../../common/validation';
 import { PrismaService } from '../../prisma/prisma.service';
 
 /* The suppliers pages work on the prototype's shape of a supplier: the record, its contacts and documents
@@ -140,6 +141,21 @@ export class SupplierRegisterService {
     const s = await this.prisma.supplier.findUnique({ where: { id } });
     if (!s) throw new NotFoundException('Supplier not found');
     const x = body.x ?? {};
+    const bad = [
+      formatError('Email', 'email', body.email),
+      formatError('Phone', 'phone', body.phone),
+      formatError('VAT number', 'vatNo', x.vat),
+      formatError('Company number', 'companyNo', x.co),
+      formatError('Website', 'url', x.web),
+      formatError('Sort code', 'sortCode', x.sort),
+      formatError('Account number', 'accountNo', x.accno),
+      x.limit != null && String(x.limit).trim() !== '' && !(Number(x.limit) >= 0) ? 'Credit limit must be an amount, like 120.50' : null,
+      ...(body.contacts ?? []).flatMap((c) => [
+        formatError('Contact email', 'email', c.email),
+        formatError('Contact phone', 'phone', c.phone),
+      ]),
+    ].find(Boolean);
+    if (bad) throw new BadRequestException(bad);
     const name = str(body.name).trim() || s.name;
     if (name !== s.name) {
       const clash = await this.prisma.supplier.findUnique({ where: { name } });

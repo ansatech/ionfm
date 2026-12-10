@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
 
 export class CreateVisitDto {
   @IsOptional()
@@ -58,10 +58,12 @@ export class UpdateVisitDto {
 
   @IsOptional()
   @IsInt()
+  @Min(0)
   travelMins?: number;
 
   @IsOptional()
   @IsInt()
+  @Min(0)
   onSiteMins?: number;
 
   @IsOptional()

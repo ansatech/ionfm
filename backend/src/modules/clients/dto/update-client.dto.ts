@@ -1,4 +1,5 @@
 import { IsBoolean, IsInt, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsEmailOrBlank, IsPhone, IsUkCompanyNo, IsUkVatNo, IsWebsite } from '../../../common/validation';
 
 export class UpdateClientDto {
   @IsOptional()
@@ -11,6 +12,7 @@ export class UpdateClientDto {
 
   @IsOptional()
   @IsString()
+  @IsEmailOrBlank()
   invoiceEmail?: string;
 
   @IsOptional()
@@ -28,18 +30,22 @@ export class UpdateClientDto {
 
   @IsOptional()
   @IsString()
+  @IsUkVatNo()
   vatNumber?: string;
 
   @IsOptional()
   @IsString()
+  @IsUkCompanyNo()
   companyNumber?: string;
 
   @IsOptional()
   @IsString()
+  @IsWebsite()
   website?: string;
 
   @IsOptional()
   @IsString()
+  @IsPhone()
   phone?: string;
 
   @IsOptional()
@@ -56,9 +62,11 @@ export class UpdateClientDto {
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   calloutRate?: number;
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   hourlyRate?: number;
 }

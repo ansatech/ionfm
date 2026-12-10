@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { clean, inputProps, type FieldKind } from '../../../lib/fieldRules';
 
 type Props = {
   label: string;
@@ -38,6 +39,7 @@ export function LabelledInput({
   type = 'text',
   upper,
   autoFocus,
+  kind,
 }: {
   label: string;
   value: string;
@@ -45,17 +47,22 @@ export function LabelledInput({
   type?: string;
   upper?: boolean;
   autoFocus?: boolean;
+  /** Format the field takes; filters keystrokes and sets the keyboard. */
+  kind?: FieldKind;
 }) {
+  const kp = inputProps(kind);
   return (
     <label className="lf">
       <span>{label}</span>
       <input
         className="in"
-        type={type}
+        type={kp.type ?? type}
+        inputMode={kp.inputMode}
+        maxLength={kp.maxLength}
         value={value}
         autoFocus={autoFocus}
         style={upper ? { textTransform: 'uppercase' } : undefined}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(clean(kind, e.target.value))}
       />
     </label>
   );

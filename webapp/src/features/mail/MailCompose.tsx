@@ -4,7 +4,7 @@ import { Modal } from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/toastContext';
 import type { RecordContact } from '../clients/clientsApi';
 import { useCurrentUser } from '../../api/auth';
-import { fileToDataUrl, looksLikeEmail, splitEmails, toPayload, type EmailPayload, type MailAtt } from './mailTypes';
+import { emailListError, fileToDataUrl, tidyEmails, toPayload, type EmailPayload, type MailAtt } from './mailTypes';
 import { RoleChips } from './RoleChips';
 import { roleWho } from './roles';
 import { Signature } from './Signature';
@@ -55,8 +55,10 @@ export function MailCompose(p: MailComposeProps) {
   const shown = atts.find((a) => a.name === pv);
 
   const send = async () => {
-    const list = splitEmails(to);
-    if (!list.length || !list.every(looksLikeEmail)) return toast(p.missTo ?? 'Add an email address', { warn: true });
+    const list = tidyEmails(to);
+    if (!list.length) return toast(p.missTo ?? 'Add an email address', { warn: true });
+    const bad = emailListError('To', to);
+    if (bad) return toast(bad, { warn: true });
     setBusy(true);
     try {
       await p.onSend(toPayload({ to: list, subject, body, atts }));
@@ -105,7 +107,7 @@ export function MailCompose(p: MailComposeProps) {
     >
       <label className="ef">
         <span>To</span>
-        <input className="in" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
+        <input className="in" inputMode="email" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
       </label>
       {p.contacts && p.fn && <RoleChips contacts={p.contacts} fn={p.fn} value={to} onChange={setTo} />}
       <label className="ef">

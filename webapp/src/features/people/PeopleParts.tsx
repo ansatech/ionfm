@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Icon } from '../../components/ui/Icon';
-import { useToast } from '../../components/ui/toastContext';
+import { clean, fieldError, inputProps, tidy, type FieldKind } from '../../lib/fieldRules';
 import { Dpk } from '../pos/PoForm';
 import { dmy } from '../pos/poData';
 import { usePoUi } from '../pos/poUiContext';
@@ -34,6 +34,7 @@ export function TextF({
   pre,
   hint,
   required,
+  kind,
 }: {
   l: string;
   value: string | number | null | undefined;
@@ -49,8 +50,9 @@ export function TextF({
   pre?: string;
   hint?: string;
   required?: boolean;
+  /** What the field holds (lib/fieldRules). `numeric` without a kind means a decimal number. */
+  kind?: FieldKind;
 }) {
-  const toast = useToast();
   return (
     <RecordText
       label={l}
@@ -63,13 +65,8 @@ export function TextF({
       num={num}
       prefix={pre}
       required={required}
-      onSave={(v) => {
-        if (numeric && v !== '' && !Number.isFinite(Number(v))) {
-          toast(`${l} must be a number`, { warn: true });
-          return;
-        }
-        onSave(v);
-      }}
+      kind={kind ?? (numeric ? 'decimal' : undefined)}
+      onSave={onSave}
     />
   );
 }
@@ -438,22 +435,34 @@ function CxIn({
   label,
   num,
   onSave,
+  kind,
 }: {
   value: string | null;
   label: string;
   num?: boolean;
   onSave: (v: string) => void;
+  kind?: FieldKind;
 }) {
+  const ui = usePoUi();
   const [t, setT] = useState(value ?? '');
   return (
     <input
       className={num ? 'in num' : 'in'}
+      {...inputProps(kind)}
       value={t}
       placeholder={label}
       aria-label={label}
-      onChange={(e) => setT(e.target.value)}
+      onChange={(e) => setT(clean(kind, e.target.value))}
       onBlur={() => {
-        if (t.trim() !== (value ?? '')) onSave(t.trim());
+        const bad = fieldError(label, kind, t);
+        if (bad) {
+          ui.toast(bad, true);
+          setT(value ?? '');
+          return;
+        }
+        const v = tidy(kind, t);
+        setT(v);
+        if (v !== (value ?? '')) onSave(v);
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
@@ -539,8 +548,8 @@ export function PeopleContactCards({
                 <div className="cxf">
                   <CxIn value={c.name} label="Name" onSave={(v) => save(c, { name: v }, i)} />
                   <CxIn value={c.role} label="Job title" onSave={(v) => save(c, { role: v || null }, i)} />
-                  <CxIn value={c.email} label="Email" onSave={(v) => save(c, { email: v || null }, i)} />
-                  <CxIn value={c.phone} label="Phone" num onSave={(v) => save(c, { phone: v || null }, i)} />
+                  <CxIn value={c.email} label="Email" kind="email" onSave={(v) => save(c, { email: v || null }, i)} />
+                  <CxIn value={c.phone} label="Phone" num kind="phone" onSave={(v) => save(c, { phone: v || null }, i)} />
                 </div>
                 <div className="cxg">
                   <small>Gets</small>

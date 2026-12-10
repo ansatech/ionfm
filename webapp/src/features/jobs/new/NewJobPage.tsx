@@ -4,6 +4,7 @@ import { api } from '../../../api/client';
 import { Dropdown } from '../../../components/ui/Dropdown';
 import { Icon } from '../../../components/ui/Icon';
 import { useToast } from '../../../components/ui/toastContext';
+import { check, clean, firstError, inputProps, tidy } from '../../../lib/fieldRules';
 import { Field } from '../form/Field';
 import { engineerOptions } from '../form/engineerOptions';
 import { ClientSiteFields } from '../form/ClientSiteFields';
@@ -146,7 +147,7 @@ export function NewJobPage() {
         clientId: form.clientId,
         name: ns.name,
         address: ns.address || undefined,
-        postcode: ns.postcode ? ns.postcode.toUpperCase() : undefined,
+        postcode: ns.postcode ? (check('postcode', ns.postcode) ? ns.postcode.toUpperCase() : tidy('postcode', ns.postcode)) : undefined,
         openingHours: ns.hours || undefined,
       },
       {
@@ -184,6 +185,11 @@ export function NewJobPage() {
     const v = form.visit;
     if (v.engineerIds.length && v.end <= v.start) {
       toast('The visit must finish after it starts', { warn: true });
+      return;
+    }
+    const bad = firstError([['Quoted cost', 'money', form.quoted.replace(/[,£\s]/g, '')]]);
+    if (bad) {
+      toast(bad, { warn: true });
       return;
     }
     const text = (s: string) => s.trim() || undefined;
@@ -353,9 +359,9 @@ export function NewJobPage() {
                   £
                   <input
                     className="in"
-                    inputMode="decimal"
+                    {...inputProps('money')}
                     value={form.quoted}
-                    onChange={(e) => set({ quoted: e.target.value })}
+                    onChange={(e) => set({ quoted: clean('money', e.target.value) })}
                     aria-label="Quoted cost"
                   />
                 </label>

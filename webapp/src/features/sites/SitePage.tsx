@@ -151,6 +151,7 @@ function DetailsTab({ s }: { s: SiteDetail }) {
               <RecordText
                 label="Postcode"
                 num
+                kind="postcode"
                 value={s.postcode}
                 onSave={(v) => save({ postcode: v ? v.toUpperCase() : null })}
               />

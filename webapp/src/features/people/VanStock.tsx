@@ -10,6 +10,7 @@ import { poPath } from '../pos/poActions';
 import { Och, PoChipX, PoWho } from '../pos/PoBits';
 import { ENG, ITEMS, STAFF, TONES, TYPE_L, addSyncer, dmy, gbp, hm, poAll, poNet, usePoStore, type Po } from '../pos/poData';
 import { usePoUi } from '../pos/poUiContext';
+import { clean, firstError, inputProps } from '../../lib/fieldRules';
 import { VANSTOCK, type Engineer, type StockLine, type VanLog, type VanUse } from './peopleData';
 import { RcPager } from './RecParts';
 
@@ -615,6 +616,15 @@ function VanForm({ e, form, lines, onClose }: { e: Engineer; form: Form; lines: 
     return () => clearTimeout(t);
   }, []);
   const submit = () => {
+    const bad = firstError([
+      ['Quantity', 'integer', qty],
+      ['Minimum level', 'integer', min],
+      ['Unit cost', 'money', cost],
+    ]);
+    if (bad) {
+      ui.toast(bad, true);
+      return;
+    }
     const qn = +qty;
     let save: () => Promise<unknown>;
     if (form.mode === 'add') {
@@ -700,7 +710,7 @@ function VanForm({ e, form, lines, onClose }: { e: Engineer; form: Form; lines: 
           if (
             ev.key === 'Enter' &&
             (ev.target as HTMLElement).tagName === 'INPUT' &&
-            (ev.target as HTMLInputElement).type === 'number'
+            ['numeric', 'decimal'].includes((ev.target as HTMLInputElement).inputMode)
           )
             submit();
         }}
@@ -841,10 +851,9 @@ function VanForm({ e, form, lines, onClose }: { e: Engineer; form: Form; lines: 
               <input
                 ref={qtyRef}
                 className="in"
-                type="number"
-                min={1}
+                {...inputProps('integer')}
                 value={qty}
-                onChange={(ev) => setQty(ev.target.value)}
+                onChange={(ev) => setQty(clean('integer', ev.target.value))}
               />,
               { req: true },
             )}
@@ -854,17 +863,15 @@ function VanForm({ e, form, lines, onClose }: { e: Engineer; form: Form; lines: 
                 £
                 <input
                   className="in"
-                  type="number"
-                  min={0}
-                  step={0.01}
+                  {...inputProps('money')}
                   value={cost}
-                  onChange={(ev) => setCost(ev.target.value)}
+                  onChange={(ev) => setCost(clean('money', ev.target.value))}
                 />
               </div>,
             )}
             {nf(
               'Minimum level',
-              <input className="in" type="number" min={0} value={min} onChange={(ev) => setMin(ev.target.value)} />,
+              <input className="in" {...inputProps('integer')} value={min} onChange={(ev) => setMin(clean('integer', ev.target.value))} />,
               { hint: 'Flags as low at or below this' },
             )}
           </div>
@@ -879,11 +886,9 @@ function VanForm({ e, form, lines, onClose }: { e: Engineer; form: Form; lines: 
                 'Quantity',
                 <input
                   className="in"
-                  type="number"
-                  min={1}
-                  max={r!.qty}
+                  {...inputProps('integer')}
                   value={qty}
-                  onChange={(ev) => setQty(ev.target.value)}
+                  onChange={(ev) => setQty(clean('integer', ev.target.value))}
                 />,
                 { req: true },
               )}
@@ -897,11 +902,11 @@ function VanForm({ e, form, lines, onClose }: { e: Engineer; form: Form; lines: 
             <div className="ng">
               {nf(
                 'In stock',
-                <input className="in" type="number" min={0} value={qty} onChange={(ev) => setQty(ev.target.value)} />,
+                <input className="in" {...inputProps('integer')} value={qty} onChange={(ev) => setQty(clean('integer', ev.target.value))} />,
               )}
               {nf(
                 'Minimum level',
-                <input className="in" type="number" min={0} value={min} onChange={(ev) => setMin(ev.target.value)} />,
+                <input className="in" {...inputProps('integer')} value={min} onChange={(ev) => setMin(clean('integer', ev.target.value))} />,
               )}
               {nf(
                 'Unit cost',
@@ -909,11 +914,9 @@ function VanForm({ e, form, lines, onClose }: { e: Engineer; form: Form; lines: 
                   £
                   <input
                     className="in"
-                    type="number"
-                    min={0}
-                    step={0.01}
+                    {...inputProps('money')}
                     value={cost}
-                    onChange={(ev) => setCost(ev.target.value)}
+                    onChange={(ev) => setCost(clean('money', ev.target.value))}
                   />
                 </div>,
               )}

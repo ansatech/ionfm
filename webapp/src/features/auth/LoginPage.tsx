@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { useCurrentUser, useLogin } from '../../api/auth';
 import { DEFAULT_PATH } from '../../app/navigation';
+import { clean, inputProps, tidy } from '../../lib/fieldRules';
 import './login.css';
 
 export function LoginPage() {
@@ -16,7 +17,7 @@ export function LoginPage() {
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    login.mutate({ email: email.trim(), password });
+    login.mutate({ email: tidy('email', email), password });
   };
 
   return (
@@ -28,10 +29,10 @@ export function LoginPage() {
           <span>Email</span>
           <input
             className="in"
-            type="email"
+            {...inputProps('email')}
             autoComplete="username"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => setEmail(clean('email', e.target.value))}
             required
             autoFocus
           />

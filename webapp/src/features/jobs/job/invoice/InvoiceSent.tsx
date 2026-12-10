@@ -3,6 +3,7 @@ import { Dropdown } from '../../../../components/ui/Dropdown';
 import { Icon } from '../../../../components/ui/Icon';
 import { useToast } from '../../../../components/ui/toastContext';
 import { useNow } from '../../../../hooks/useNow';
+import { clean, fieldError, inputProps } from '../../../../lib/fieldRules';
 import { downloadPdf, pdfDataUrl } from '../../../../lib/textPdf';
 import { useContacts } from '../../../clients/clientsApi';
 import { CreditNoteDocument, InvoiceDocument } from '../../../invoices/InvoiceDocuments';
@@ -115,6 +116,8 @@ export function InvoiceSent({
   const sent = (to: string[]) => toast(`Email sent to ${to.join(', ')}`);
 
   const recordPayment = () => {
+    const bad = fieldError('Amount received', 'money', payForm.amt);
+    if (bad) return toast(bad, { warn: true });
     const amt = Number(payForm.amt);
     if (!(amt > 0)) return toast('Enter the amount received', { warn: true });
     if (amt > bal + 0.005) return toast(`That is more than the ${gbp(bal)} left to pay`, { warn: true });
@@ -358,9 +361,9 @@ export function InvoiceSent({
                   <input
                     className="in num"
                     value={payForm.amt}
-                    inputMode="decimal"
+                    {...inputProps('money')}
                     aria-label="Amount received"
-                    onChange={(e) => setPayField('amt', e.target.value)}
+                    onChange={(e) => setPayField('amt', clean('money', e.target.value))}
                   />
                 </span>
               </label>

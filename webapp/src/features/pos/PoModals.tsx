@@ -4,8 +4,9 @@ import { useCurrentUser } from '../../api/auth';
 import { Dropdown } from '../../components/ui/Dropdown';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
+import { clean, firstError, inputProps, type FieldKind } from '../../lib/fieldRules';
 import { printElement } from '../../lib/print';
-import { looksLikeEmail, splitEmails } from '../mail/mailTypes';
+import { emailListError, tidyEmails } from '../mail/mailTypes';
 import { RoleChips } from '../mail/RoleChips';
 import { Signature } from '../mail/Signature';
 import { usePoActions, poPath } from './poActions';
@@ -128,13 +129,15 @@ export function EmailModal({ no, onClose }: { no: string; onClose: () => void })
     `Hi,\n\nPlease find attached purchase order ${p.no} for job ${p.j.no} at ${p.j.siteName}.\n\n${where}\n\nPlease confirm receipt and when the order will be ready, and quote ${p.no} on your invoice.\n\nThanks,\n\nION Group`,
   );
   const [pv, setPv] = useState(false);
-  const bad = (v: string) => splitEmails(v).some((q) => !looksLikeEmail(q));
   const send = () => {
-    if (!to.trim() || bad(to)) return ui.toast('Check the To address');
-    if (cc.trim() && bad(cc)) return ui.toast('Check the Cc address');
+    if (!to.trim()) return ui.toast('Check the To address');
+    const bad = emailListError('To', to) || emailListError('Cc', cc);
+    if (bad) return ui.toast(bad, true);
+    const toL = tidyEmails(to).join(', ');
+    const ccL = tidyEmails(cc).join(', ');
     mutate(() => {
       if (p.status === 'Raised' || p.status === 'Draft') p.status = 'Sent';
-      poLog(p, `${p.no} emailed to ${to.trim()}${cc.trim() ? `, cc ${cc.trim()}` : ''}`);
+      poLog(p, `${p.no} emailed to ${toL}${ccL ? `, cc ${ccL}` : ''}`);
     });
     onClose();
     ui.toast('Email logged on the order. Email sending is not connected yet, so send it from your mailbox');
@@ -365,6 +368,13 @@ export function GenModal({ onClose }: { onClose: () => void }) {
     const its = items.filter((it) => String(it.d).trim());
     if (!its.length) return ui.toast('Add at least one item', true);
     if (its.some((it) => !(+it.qty > 0))) return ui.toast('Every line needs a quantity', true);
+    const bad = firstError(
+      its.flatMap((it): [string, FieldKind, string][] => [
+        [`The quantity for ${String(it.d).trim()}`, 'integer', it.qty],
+        [`The cost for ${String(it.d).trim()}`, 'money', it.cost],
+      ]),
+    );
+    if (bad) return ui.toast(bad, true);
     const sp = SUPPLIERS[sup];
     const draft: Omit<Po, 'no'> = {
       sup,
@@ -519,8 +529,8 @@ export function GenModal({ onClose }: { onClose: () => void }) {
                 <input
                   className="in num"
                   value={it.qty}
-                  onChange={(e) => setIt(n, 'qty', e.target.value)}
-                  inputMode="numeric"
+                  onChange={(e) => setIt(n, 'qty', clean('integer', e.target.value))}
+                  {...inputProps('integer')}
                 />
               </td>
               <td>
@@ -529,8 +539,8 @@ export function GenModal({ onClose }: { onClose: () => void }) {
                   <input
                     className="in num"
                     value={it.cost}
-                    onChange={(e) => setIt(n, 'cost', e.target.value)}
-                    inputMode="decimal"
+                    onChange={(e) => setIt(n, 'cost', clean('money', e.target.value))}
+                    {...inputProps('money')}
                     placeholder="0.00"
                   />
                 </span>

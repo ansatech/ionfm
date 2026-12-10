@@ -5,6 +5,7 @@ import { Modal } from '../../../../components/ui/Modal';
 import { PopoverMenu } from '../../../../components/ui/PopoverMenu';
 import { useToast } from '../../../../components/ui/toastContext';
 import { useNow } from '../../../../hooks/useNow';
+import { check, clean, inputProps, tidy } from '../../../../lib/fieldRules';
 import { downloadPdf, pdfDataUrl } from '../../../../lib/textPdf';
 import { useContacts } from '../../../clients/clientsApi';
 import { InvoiceDocument } from '../../../invoices/InvoiceDocuments';
@@ -32,7 +33,6 @@ import {
 
 type Field = 'to' | 'cc' | 'bcc';
 const LABEL: Record<Field, string> = { to: 'To', cc: 'Cc', bcc: 'Bcc' };
-const EMAIL = /^\S+@\S+\.\S+$/;
 
 const chevron = (
   <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
@@ -84,9 +84,9 @@ export function InvoiceDraft({ job, docJob, inv }: { job: JobDetail; docJob: Doc
 
   const lists: Record<Field, [string[], (v: string[]) => void]> = { to: [to, setTo], cc: [cc, setCc], bcc: [bcc, setBcc] };
   const add = (f: Field, raw: string) => {
-    const v = raw.trim().replace(/[,;]$/, '');
+    const v = tidy('email', raw.trim().replace(/[,;]$/, ''));
     if (!v) return true;
-    if (!EMAIL.test(v)) {
+    if (check('email', v)) {
       toast('Check the email address', { warn: true });
       return false;
     }
@@ -103,7 +103,7 @@ export function InvoiceDraft({ job, docJob, inv }: { job: JobDetail; docJob: Doc
     const out = { to: [...to], cc: [...cc], bcc: [...bcc] };
     for (const f of ['to', 'cc', 'bcc'] as Field[]) {
       const el = pending.current[f];
-      const v = el?.value.trim().replace(/[,;]$/, '');
+      const v = tidy('email', el?.value.trim().replace(/[,;]$/, '') ?? '');
       if (!el || !v) continue;
       if (!add(f, v)) return null;
       el.value = '';
@@ -240,6 +240,7 @@ export function InvoiceDraft({ job, docJob, inv }: { job: JobDetail; docJob: Doc
                     pending.current[f] = el;
                   }}
                   className="ein"
+                  {...inputProps('email')}
                   aria-label={LABEL[f]}
                   placeholder={lists[f][0].length ? '' : 'Add email'}
                   onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
@@ -247,6 +248,9 @@ export function InvoiceDraft({ job, docJob, inv }: { job: JobDetail; docJob: Doc
                       e.preventDefault();
                       if (add(f, e.currentTarget.value)) e.currentTarget.value = '';
                     }
+                  }}
+                  onChange={(e) => {
+                    e.currentTarget.value = clean('email', e.currentTarget.value);
                   }}
                   onBlur={(e) => {
                     if (e.currentTarget.value.trim() && add(f, e.currentTarget.value)) e.currentTarget.value = '';

@@ -8,6 +8,7 @@ import { ToneChip } from '../pos/PoBits';
 import { DAY, NOW, dmy, ymd } from '../pos/poData';
 import { poPath } from '../pos/poActions';
 import { usePoUi } from '../pos/poUiContext';
+import { clean, fieldError, inputProps, tidy } from '../../lib/fieldRules';
 import { RecordCard } from '../records/RecordParts';
 import {
   useAbsenceMutations,
@@ -323,9 +324,9 @@ function AllowIn({ e }: { e: EngineerDetail }) {
     <input
       className="in num"
       value={t}
-      inputMode="numeric"
+      {...inputProps('integer')}
       aria-label="Annual leave allowance in days"
-      onChange={(ev) => setT(ev.target.value)}
+      onChange={(ev) => setT(clean('integer', ev.target.value))}
       onBlur={() => {
         const n = Math.max(0, Math.round(+t || 0));
         setT(String(n));
@@ -731,9 +732,14 @@ export function PermTab({ e }: { e: EngineerDetail }) {
       );
       return;
     }
-    const email = form.email.trim();
-    if (!/^\S+@\S+\.\S+$/.test(email)) {
+    const email = tidy('email', form.email);
+    if (!email) {
       ui.toast('Enter the email they will sign in with', true);
+      return;
+    }
+    const bad = fieldError('Login email', 'email', email);
+    if (bad) {
+      ui.toast(bad, true);
       return;
     }
     users.create.mutate(
@@ -786,6 +792,7 @@ export function PermTab({ e }: { e: EngineerDetail }) {
               {U ? (
                 <TextF
                   l="Login email"
+                  kind="email"
                   value={U.email}
                   onSave={(v) =>
                     users.update.mutate(
@@ -914,9 +921,9 @@ export function PermTab({ e }: { e: EngineerDetail }) {
                 <span>Login email</span>
                 <input
                   className="in"
-                  type="email"
+                  {...inputProps('email')}
                   value={form.email}
-                  onChange={(ev) => setForm({ ...form, email: ev.target.value })}
+                  onChange={(ev) => setForm({ ...form, email: clean('email', ev.target.value) })}
                   autoFocus
                 />
               </label>
@@ -950,9 +957,9 @@ function PoLimitIn({ e }: { e: EngineerDetail }) {
     <input
       className="in num"
       value={t}
-      inputMode="numeric"
+      {...inputProps('money')}
       aria-label="PO limit"
-      onChange={(ev) => setT(ev.target.value)}
+      onChange={(ev) => setT(clean('money', ev.target.value))}
       onBlur={() => {
         const n = Math.max(0, +t || 0);
         if (n !== e.poLimit)

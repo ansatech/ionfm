@@ -4,6 +4,7 @@ import { api } from '../../../api/client';
 import { Dropdown } from '../../../components/ui/Dropdown';
 import { Icon } from '../../../components/ui/Icon';
 import { useToast } from '../../../components/ui/toastContext';
+import { firstError, tidy } from '../../../lib/fieldRules';
 import { Field, LabelledInput } from './Field';
 import { siteText } from './jobFormMeta';
 import { useClientSites, useClients, useCreateClient, useCreateSite, type SiteRow } from './formApi';
@@ -57,11 +58,16 @@ export function ClientSiteFields({ clientId, siteId, onChange, missingClient, mi
     if (!newClient) return;
     const name = newClient.name.trim();
     if (!name) return toast('Add the company name', { warn: true });
+    const bad = firstError([
+      ['Invoice email', 'email', newClient.email],
+      ['Payment terms', 'integer', newClient.terms],
+    ]);
+    if (bad) return toast(bad, { warn: true });
     const terms = Number.parseInt(newClient.terms, 10);
     createClient.mutate(
       {
         name,
-        invoiceEmail: newClient.email.trim() || undefined,
+        invoiceEmail: tidy('email', newClient.email) || undefined,
         paymentTermsDays: Number.isFinite(terms) ? terms : undefined,
       },
       {
@@ -79,12 +85,14 @@ export function ClientSiteFields({ clientId, siteId, onChange, missingClient, mi
     if (!newSite || clientId === null) return;
     const name = newSite.name.trim();
     if (!name) return toast('Add the site name', { warn: true });
+    const bad = firstError([['Postcode', 'postcode', newSite.pc]]);
+    if (bad) return toast(bad, { warn: true });
     createSite.mutate(
       {
         clientId,
         name,
         address: [newSite.line1.trim(), newSite.town.trim()].filter(Boolean).join(', ') || undefined,
-        postcode: newSite.pc.trim().toUpperCase() || undefined,
+        postcode: tidy('postcode', newSite.pc) || undefined,
       },
       {
         onSuccess: (s) => {
@@ -136,14 +144,15 @@ export function ClientSiteFields({ clientId, siteId, onChange, missingClient, mi
             <div className="two">
               <LabelledInput
                 label="Invoice email"
-                type="email"
+                kind="email"
                 value={newClient.email}
                 onChange={(email) => setNewClient({ ...newClient, email })}
               />
               <LabelledInput
                 label="Payment terms (days)"
+                kind="integer"
                 value={newClient.terms}
-                onChange={(terms) => setNewClient({ ...newClient, terms: terms.replace(/\D/g, '') })}
+                onChange={(terms) => setNewClient({ ...newClient, terms })}
               />
             </div>
             <button type="button" className="btn sm go savebtn" onClick={saveClient} disabled={createClient.isPending}>
@@ -203,6 +212,7 @@ export function ClientSiteFields({ clientId, siteId, onChange, missingClient, mi
               <LabelledInput
                 label="Postcode"
                 upper
+                kind="postcode"
                 value={newSite.pc}
                 onChange={(pc) => setNewSite({ ...newSite, pc })}
               />

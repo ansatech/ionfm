@@ -1,4 +1,5 @@
-import { Allow, IsBoolean, IsInt, IsNumber, IsOptional, IsString } from 'class-validator';
+import { Allow, IsBoolean, IsInt, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsEmailOrBlank, IsPhone, IsUkAccountNo, IsUkCompanyNo, IsUkSortCode, IsUkVatNo, IsWebsite } from '../../../common/validation';
 
 export class CreateEngineerDto {
   @IsOptional()
@@ -26,14 +27,17 @@ export class CreateEngineerDto {
 
   @IsOptional()
   @IsString()
+  @IsEmailOrBlank()
   email?: string;
 
   @IsOptional()
   @IsString()
+  @IsPhone()
   phone?: string;
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   hourlyRate?: number;
 
   @IsOptional()
@@ -42,6 +46,7 @@ export class CreateEngineerDto {
 
   @IsOptional()
   @IsInt()
+  @Min(0)
   annualLeaveAllowance?: number;
 
   @IsOptional()
@@ -50,14 +55,17 @@ export class CreateEngineerDto {
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   costRate?: number;
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   chargeRate?: number;
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   overtimeMultiplier?: number;
 
   @IsOptional()
@@ -90,6 +98,7 @@ export class CreateEngineerDto {
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   poLimit?: number;
 
   @IsOptional()
@@ -135,6 +144,7 @@ export class CreateEngineerDto {
 
   @IsOptional()
   @IsString()
+  @IsPhone()
   emergencyPhone?: string;
 
   @IsOptional()
@@ -143,10 +153,12 @@ export class CreateEngineerDto {
 
   @IsOptional()
   @IsString()
+  @IsUkSortCode()
   bankSortCode?: string;
 
   @IsOptional()
   @IsString()
+  @IsUkAccountNo()
   bankAccountNo?: string;
 
   @IsOptional()
@@ -155,14 +167,17 @@ export class CreateEngineerDto {
 
   @IsOptional()
   @IsString()
+  @IsUkVatNo()
   vatNumber?: string;
 
   @IsOptional()
   @IsString()
+  @IsUkCompanyNo()
   companyNumber?: string;
 
   @IsOptional()
   @IsString()
+  @IsWebsite()
   website?: string;
 
   @IsOptional()
@@ -187,9 +202,11 @@ export class CreateEngineerDto {
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   calloutRate?: number;
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   contractedHours?: number;
 }

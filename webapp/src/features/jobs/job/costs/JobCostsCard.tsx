@@ -2,6 +2,7 @@ import { useCallback, useRef, useState, type KeyboardEvent, type ReactNode } fro
 import { Icon } from '../../../../components/ui/Icon';
 import { PopoverMenu, type MenuItem } from '../../../../components/ui/PopoverMenu';
 import { useToast } from '../../../../components/ui/toastContext';
+import { clean, fieldError, inputProps, type FieldKind } from '../../../../lib/fieldRules';
 import { gbp } from '../../jobList';
 import {
   useAddCostLine,
@@ -44,6 +45,7 @@ function CellInput({
   className = 'in num',
   multiline,
   autoFocus,
+  kind,
 }: {
   value: string;
   onCommit: (text: string) => void;
@@ -51,10 +53,19 @@ function CellInput({
   className?: string;
   multiline?: boolean;
   autoFocus?: boolean;
+  kind?: FieldKind;
 }) {
+  const toast = useToast();
   const [text, setText] = useState(value);
   const commit = () => {
-    if (text !== value) onCommit(text);
+    if (text === value) return;
+    const bad = fieldError(ariaLabel, kind, text);
+    if (bad) {
+      toast(bad, { warn: true });
+      setText(value);
+      return;
+    }
+    onCommit(text);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -81,8 +92,9 @@ function CellInput({
       className={className}
       value={text}
       inputMode="decimal"
+      {...inputProps(kind)}
       aria-label={ariaLabel}
-      onChange={(e) => setText(e.target.value)}
+      onChange={(e) => setText(clean(kind, e.target.value))}
       onBlur={commit}
       onKeyDown={onKeyDown}
     />
@@ -200,7 +212,7 @@ function CostRow({ line: l, selected, onSelect, update, remove, focusDesc, poNum
         {lockQty ? (
           <span className="lk num">{l.qty}</span>
         ) : (
-          <CellInput key={`q${l.qty}`} value={String(l.qty)} ariaLabel="Quantity" onCommit={setQty} />
+          <CellInput key={`q${l.qty}`} value={String(l.qty)} ariaLabel="Quantity" kind="decimal" onCommit={setQty} />
         )}
       </td>
       <td className="r">
@@ -208,7 +220,7 @@ function CostRow({ line: l, selected, onSelect, update, remove, focusDesc, poNum
           <span className="lk num">{gbp(l.unitCost)}</span>
         ) : (
           <span className="money sm">
-            £<CellInput key={`c${l.unitCost}`} value={money2(l.unitCost)} ariaLabel="Unit cost" onCommit={setCost} />
+            £<CellInput key={`c${l.unitCost}`} value={money2(l.unitCost)} ariaLabel="Unit cost" kind="money" onCommit={setCost} />
           </span>
         )}
       </td>
@@ -218,6 +230,7 @@ function CostRow({ line: l, selected, onSelect, update, remove, focusDesc, poNum
             key={`m${l.unitCost}-${l.unitSell}`}
             value={mk === null ? '' : String(Math.round(mk))}
             ariaLabel="Markup"
+            kind="decimal"
             onCommit={setMarkup}
           />
           %
@@ -225,7 +238,7 @@ function CostRow({ line: l, selected, onSelect, update, remove, focusDesc, poNum
       </td>
       <td className="r">
         <span className="money sm">
-          £<CellInput key={`s${l.unitSell}`} value={money2(l.unitSell)} ariaLabel="Unit sell" onCommit={setSell} />
+          £<CellInput key={`s${l.unitSell}`} value={money2(l.unitSell)} ariaLabel="Unit sell" kind="money" onCommit={setSell} />
         </span>
       </td>
       <td className={`r num mg ${l.unitSell ? marginClass(mg) : ''}`}>{l.unitSell ? `${mg}%` : '–'}</td>

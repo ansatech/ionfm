@@ -23,6 +23,7 @@ import {
   type Po,
 } from '../pos/poData';
 import { usePoUi } from '../pos/poUiContext';
+import { clean, fieldError, inputProps } from '../../lib/fieldRules';
 import { RecordCard } from '../records/RecordParts';
 import { RecordList, type RecordCol } from '../records/RecordList';
 import {
@@ -226,11 +227,11 @@ function Supplier() {
               <RecordCard title="Company">
                 <Grid>
                   <FName key={id} l="Supplier name" value={id} onSave={rename} />
-                  <F o={X} k="vat" l="VAT reg no." />
-                  <F o={X} k="co" l="Company no." />
-                  <F o={X} k="web" l="Website" />
-                  <F o={s} k="phone" l="Phone" num />
-                  <F o={s} k="email" l="Email" full hint="Orders go here unless a contact is ticked for Orders" />
+                  <F o={X} k="vat" l="VAT reg no." kind="vatNo" />
+                  <F o={X} k="co" l="Company no." kind="companyNo" />
+                  <F o={X} k="web" l="Website" kind="url" />
+                  <F o={s} k="phone" l="Phone" num kind="phone" />
+                  <F o={s} k="email" l="Email" kind="email" full hint="Orders go here unless a contact is ticked for Orders" />
                   <F o={s} k="branch" l="Address" area full rows={2} />
                 </Grid>
               </RecordCard>
@@ -245,14 +246,14 @@ function Supplier() {
                     l="Payment terms"
                     opts={['Pro forma', '7 days', '14 days', '30 days', '30 days end of month', '60 days']}
                   />
-                  <F o={X} k="limit" l="Credit limit" pre="£" num />
-                  <F o={X} k="minOrder" l="Minimum order" pre="£" num ph="None" />
+                  <F o={X} k="limit" l="Credit limit" pre="£" num kind="money" />
+                  <F o={X} k="minOrder" l="Minimum order" pre="£" num kind="money" ph="None" />
                 </Grid>
                 <SubHead b="Bank details" s="For paying their invoices." />
                 <Grid>
                   <F o={X} k="bank" l="Account name" full />
-                  <F o={X} k="sort" l="Sort code" num ph="00-00-00" />
-                  <F o={X} k="accno" l="Account no." num ph="8 digits" />
+                  <F o={X} k="sort" l="Sort code" num kind="sortCode" ph="00-00-00" />
+                  <F o={X} k="accno" l="Account no." num kind="accountNo" ph="8 digits" />
                   <F o={X} k="notes" l="Notes" area full ph="Opening hours, delivery cut-off, who to ask for" />
                 </Grid>
               </RecordCard>
@@ -530,6 +531,11 @@ function LogInv({ id, onClose }: { id: string; onClose: () => void }) {
   }, []);
   const go = () => {
     const p = pos.find((q) => q.no === po);
+    const bad = fieldError('Total including VAT', 'money', amt);
+    if (bad) {
+      ui.toast(bad, true);
+      return;
+    }
     const a = +amt.trim();
     if (!p || !no.trim() || !a) {
       ui.toast('Add the invoice number and total', true);
@@ -592,7 +598,12 @@ function LogInv({ id, onClose }: { id: string; onClose: () => void }) {
           <span>Total including VAT</span>
           <span className="rcpre">
             <i>£</i>
-            <input className="in num" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} />
+            <input
+              className="in num"
+              {...inputProps('money')}
+              value={amt}
+              onChange={(e) => setAmt(clean('money', e.target.value))}
+            />
           </span>
         </label>
       </div>
@@ -611,12 +622,13 @@ function CostIn({ o }: { o: { cost: number } }) {
       <input
         className="in num r"
         value={t}
-        inputMode="decimal"
+        {...inputProps('money')}
         aria-label="Cost"
         {...saved}
         onChange={(e) => {
-          setT(e.target.value);
-          mutate(() => (o.cost = +e.target.value || 0));
+          const v = clean('money', e.target.value);
+          setT(v);
+          mutate(() => (o.cost = +v || 0));
         }}
       />
     </span>

@@ -5,6 +5,7 @@ import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
 import { QrCode } from '../../components/ui/QrCode';
 import { useToast } from '../../components/ui/toastContext';
+import { clean, firstError, inputProps } from '../../lib/fieldRules';
 import { useClientList } from '../clients/clientsApi';
 import { MAX_DOC_BYTES, readAsDataUrl } from '../records/documentsApi';
 import { useSiteList } from '../sites/sitesApi';
@@ -94,6 +95,8 @@ export function AssetFormModal({ open, onClose }: { open: boolean; onClose: () =
       setMissing(['name']);
       return toast('Add an asset name', { warn: true });
     }
+    const bad = firstError(f.parts.filter((p) => p.n.trim()).map((p) => [`Qty for ${p.n.trim()}`, 'integer', p.q]));
+    if (bad) return toast(bad, { warn: true });
     create.mutate(
       {
         siteId: Number(f.siteId),
@@ -339,9 +342,11 @@ export function AssetFormModal({ open, onClose }: { open: boolean; onClose: () =
             <input
               className="in qty"
               value={p.q}
-              inputMode="numeric"
+              {...inputProps('integer')}
               placeholder="Qty"
-              onChange={(e) => up({ parts: f.parts.map((x, j) => (j === i ? { ...x, q: e.target.value } : x)) })}
+              onChange={(e) =>
+                up({ parts: f.parts.map((x, j) => (j === i ? { ...x, q: clean('integer', e.target.value) } : x)) })
+              }
             />
             <button
               type="button"

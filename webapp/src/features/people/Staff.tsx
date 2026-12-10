@@ -267,8 +267,8 @@ function EngBody({
                 <FName key={e.name} l="Full name" value={e.name} onSave={(v) => set({ name: v }, 'Name saved')} />
                 <TextF l="Position" value={e.position} onSave={txt('position')} />
                 <DateF l="Date started" value={e.startDate} onSave={txt('startDate')} />
-                <TextF l="Email" value={e.email} onSave={txt('email')} full />
-                <TextF l="Phone" value={e.phone} onSave={txt('phone')} num />
+                <TextF l="Email" value={e.email} onSave={txt('email')} full kind="email" />
+                <TextF l="Phone" value={e.phone} onSave={txt('phone')} num kind="phone" />
                 {office && <DateF l="Date of birth" value={e.dateOfBirth} onSave={txt('dateOfBirth')} />}
                 {office && <TextF l="Home address" value={e.address} onSave={txt('address')} area full rows={2} />}
               </Grid>
@@ -278,7 +278,7 @@ function EngBody({
                   <Grid>
                     <TextF l="Name" value={e.emergencyName} onSave={txt('emergencyName')} />
                     <TextF l="Relationship" value={e.emergencyRelation} onSave={txt('emergencyRelation')} />
-                    <TextF l="Phone" value={e.emergencyPhone} onSave={txt('emergencyPhone')} num full />
+                    <TextF l="Phone" value={e.emergencyPhone} onSave={txt('emergencyPhone')} num full kind="phone" />
                   </Grid>
                 </>
               )}
@@ -294,8 +294,8 @@ function EngBody({
                 <SubHead b="Bank details" s="For wages and expenses." />
                 <Grid>
                   <TextF l="Account name" value={e.bankAccountName} onSave={txt('bankAccountName')} full />
-                  <TextF l="Sort code" value={e.bankSortCode} onSave={txt('bankSortCode')} num />
-                  <TextF l="Account no." value={e.bankAccountNo} onSave={txt('bankAccountNo')} num />
+                  <TextF l="Sort code" value={e.bankSortCode} onSave={txt('bankSortCode')} num kind="sortCode" />
+                  <TextF l="Account no." value={e.bankAccountNo} onSave={txt('bankAccountNo')} num kind="accountNo" />
                   <TextF
                     l="Notes"
                     value={e.notes}
@@ -316,7 +316,7 @@ function EngBody({
         (office ? (
           <RecordCard title="Pay" hint="What this engineer costs the business. Used for job costs and margin.">
             <Grid cls="r3">
-              <TextF l="Cost per hour" value={e.costRate} onSave={numF('costRate')} pre="£" num numeric />
+              <TextF l="Cost per hour" value={e.costRate} onSave={numF('costRate')} pre="£" num kind="money" />
               <TextF
                 l="Contracted hours a week"
                 value={e.contractedHours}

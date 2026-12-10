@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Icon } from '../../../../components/ui/Icon';
 import { useToast } from '../../../../components/ui/toastContext';
+import { clean, firstError, inputProps, type FieldKind } from '../../../../lib/fieldRules';
 import { pdfDataUrl } from '../../../../lib/textPdf';
 import type { RecordContact } from '../../../clients/clientsApi';
 import { CreditNoteDocument, InvoiceDocument } from '../../../invoices/InvoiceDocuments';
@@ -76,6 +77,14 @@ export function CreditNoteView({
 
   /** The prototype's ivvCnBuild: the credited lines, or a message saying what is wrong. */
   const build = (): CreditLine[] | string => {
+    const bad = firstError([
+      ...L.flatMap((l, i): [string, FieldKind, string][] => (sel[i] ? [[`The credit for ${l.description}`, 'money', amt[i]]] : [])),
+      ...extra.flatMap((x): [string, FieldKind, string][] => [
+        ['Quantity', 'decimal', x.qty],
+        ['Amount each', 'money', x.amt],
+      ]),
+    ]);
+    if (bad) return bad;
     if (!(ctot > 0)) return 'Tick a line or add a one-off item to credit';
     const over = L.find((l, i) => sel[i] && (+amt[i] || 0) > l.qty * l.unitPrice + 0.005);
     if (over) return `The credit for ${over.description} is more than was invoiced`;
@@ -219,10 +228,10 @@ export function CreditNoteView({
                   <input
                     className="in num"
                     value={amt[i]}
-                    inputMode="decimal"
+                    {...inputProps('money')}
                     disabled={!sel[i]}
                     aria-label={`Amount to credit for ${l.description}`}
-                    onChange={(e) => setAmt(setAt(amt, i, e.target.value))}
+                    onChange={(e) => setAmt(setAt(amt, i, clean('money', e.target.value)))}
                   />
                 </span>
               </div>
@@ -253,9 +262,9 @@ export function CreditNoteView({
                   <input
                     className="in num q"
                     value={x.qty}
-                    inputMode="decimal"
+                    {...inputProps('decimal')}
                     aria-label="Quantity"
-                    onChange={(e) => setX(i, 'qty', e.target.value)}
+                    onChange={(e) => setX(i, 'qty', clean('decimal', e.target.value))}
                   />
                   <span className="muted">×</span>
                   <span className="rcpre c">
@@ -263,10 +272,10 @@ export function CreditNoteView({
                     <input
                       className="in num"
                       value={x.amt}
-                      inputMode="decimal"
+                      {...inputProps('money')}
                       placeholder="0.00"
                       aria-label="Amount each"
-                      onChange={(e) => setX(i, 'amt', e.target.value)}
+                      onChange={(e) => setX(i, 'amt', clean('money', e.target.value))}
                     />
                   </span>
                   <button

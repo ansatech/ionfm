@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Dropdown } from '../../components/ui/Dropdown';
 import { Icon } from '../../components/ui/Icon';
+import { clean, firstError, inputProps, type FieldKind } from '../../lib/fieldRules';
 import { usePoActions } from './poActions';
 import { HoldChip, PoChipX, PoLoading, PoMeth, PovStChip, ToneChip } from './PoBits';
 import {
@@ -154,6 +155,13 @@ function PoBody({ p, tab, mode }: { p: Po; tab: 'order' | 'inv'; mode: PoMode })
 
   /* ---------- receive (porsave) ---------- */
   const saveReceipt = () => {
+    const badQ = firstError(
+      p.items.map((it, n): [string, FieldKind, string] => [`Receiving now for ${it.d}`, 'decimal', rc.q[n]]),
+    );
+    if (badQ) {
+      ui.toast(badQ, true);
+      return false;
+    }
     const over = p.items.find((it, n) => (it.got || 0) + Math.max(0, +rc.q[n] || 0) > (+it.qty || 0));
     if (over) {
       ui.toast(`More than ordered for ${over.d}. Check the quantity`, true);
@@ -231,6 +239,16 @@ function PoBody({ p, tab, mode }: { p: Po; tab: 'order' | 'inv'; mode: PoMode })
     const bad = L.find((it) => !(+it.qty > 0));
     if (bad) {
       ui.toast(`Add a quantity for ${bad.d}`, true);
+      return false;
+    }
+    const badF = firstError(
+      L.flatMap((it): [string, FieldKind, string][] => [
+        [`The quantity for ${String(it.d).trim()}`, 'decimal', it.qty],
+        [`The unit cost for ${String(it.d).trim()}`, 'money', it.cost],
+      ]),
+    );
+    if (badF) {
+      ui.toast(badF, true);
       return false;
     }
     const low = L.find((it) => (it.got || 0) > +it.qty);
@@ -796,9 +814,9 @@ function PoBody({ p, tab, mode }: { p: Po; tab: 'order' | 'inv'; mode: PoMode })
                   <input
                     className="in num"
                     value={it.qty}
-                    inputMode="decimal"
+                    {...inputProps('decimal')}
                     aria-label="Quantity"
-                    onChange={(e) => setEdItem(n, 'qty', e.target.value)}
+                    onChange={(e) => setEdItem(n, 'qty', clean('decimal', e.target.value))}
                   />
                 </td>
                 {recd && <td className="c num">{it.got || 0}</td>}
@@ -808,9 +826,9 @@ function PoBody({ p, tab, mode }: { p: Po; tab: 'order' | 'inv'; mode: PoMode })
                     <input
                       className="in num"
                       value={it.cost}
-                      inputMode="decimal"
+                      {...inputProps('money')}
                       aria-label="Unit cost"
-                      onChange={(e) => setEdItem(n, 'cost', e.target.value)}
+                      onChange={(e) => setEdItem(n, 'cost', clean('money', e.target.value))}
                     />
                   </span>
                 </td>
@@ -944,9 +962,11 @@ function PoBody({ p, tab, mode }: { p: Po; tab: 'order' | 'inv'; mode: PoMode })
                     <input
                       className="in num"
                       value={rc.q[n]}
-                      inputMode="numeric"
+                      {...inputProps('decimal')}
                       aria-label={`Receiving now, ${it.d}`}
-                      onChange={(e) => setRc((r) => ({ ...r, q: r.q.map((x, m) => (m === n ? e.target.value : x)) }))}
+                      onChange={(e) =>
+                        setRc((r) => ({ ...r, q: r.q.map((x, m) => (m === n ? clean('decimal', e.target.value) : x)) }))
+                      }
                     />
                   </td>
                 )}

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/toastContext';
+import { clean, firstError, inputProps, tidy } from '../../lib/fieldRules';
 import { Field } from '../jobs/form/Field';
 import { useAddClient, type ClientRow } from './clientsApi';
 
@@ -15,13 +16,16 @@ export function AddClientModal({ onClose, onAdded }: { onClose: () => void; onAd
 
   const save = () => {
     if (!name.trim()) return toast('Give the client a name', { warn: true });
-    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
-      return toast("That invoice email doesn't look right", { warn: true });
+    const bad = firstError([
+      ['Phone', 'phone', phone],
+      ['Invoice email', 'email', email],
+    ]);
+    if (bad) return toast(bad, { warn: true });
     add.mutate(
       {
         name: name.trim(),
-        ...(phone.trim() ? { phone: phone.trim() } : {}),
-        ...(email.trim() ? { invoiceEmail: email.trim() } : {}),
+        ...(phone.trim() ? { phone: tidy('phone', phone) } : {}),
+        ...(email.trim() ? { invoiceEmail: tidy('email', email) } : {}),
       },
       {
         onSuccess: (c) => {
@@ -66,14 +70,20 @@ export function AddClientModal({ onClose, onAdded }: { onClose: () => void; onAd
         />
       </Field>
       <Field label="Phone" hint="Optional">
-        <input className="in num" value={phone} onChange={(e) => setPhone(e.target.value)} aria-label="Phone" />
+        <input
+          className="in num"
+          {...inputProps('phone')}
+          value={phone}
+          onChange={(e) => setPhone(clean('phone', e.target.value))}
+          aria-label="Phone"
+        />
       </Field>
       <Field label="Invoice email" hint="Optional">
         <input
           className="in"
-          type="email"
+          {...inputProps('email')}
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => setEmail(clean('email', e.target.value))}
           aria-label="Invoice email"
         />
       </Field>

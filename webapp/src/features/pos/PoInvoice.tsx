@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dropdown } from '../../components/ui/Dropdown';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
+import { clean, fieldError, firstError, inputProps, type FieldKind } from '../../lib/fieldRules';
 import { printElement } from '../../lib/print';
 import { usePoActions } from './poActions';
 import { HoldChip, ToneChip } from './PoBits';
@@ -284,6 +285,17 @@ function Pil({
       ui.toast('Add at least one line with a quantity and cost', true);
       return null;
     }
+    const bad = firstError([
+      ...L.flatMap((l): [string, FieldKind, string][] => [
+        [`The quantity for ${String(l.d).trim()}`, 'decimal', l.qty],
+        [`The unit cost for ${String(l.d).trim()}`, 'money', l.cost],
+      ]),
+      ['VAT rate', 'percent', P.vat],
+    ]);
+    if (bad) {
+      ui.toast(bad, true);
+      return null;
+    }
     if (!edit && supInvs(p.sup).some((q) => q.no.toLowerCase() === P.invNo.trim().toLowerCase())) {
       ui.toast(`Invoice ${P.invNo.trim()} from ${p.sup} is already logged`, true);
       return null;
@@ -529,9 +541,9 @@ function Pil({
                     <input
                       className="in num q"
                       value={l.qty}
-                      inputMode="decimal"
+                      {...inputProps('decimal')}
                       aria-label="Quantity"
-                      onChange={(e) => setLine(n, 'qty', e.target.value)}
+                      onChange={(e) => setLine(n, 'qty', clean('decimal', e.target.value))}
                     />
                     <span className="muted">×</span>
                     <span className="rcpre c">
@@ -539,10 +551,10 @@ function Pil({
                       <input
                         className="in num"
                         value={l.cost}
-                        inputMode="decimal"
+                        {...inputProps('money')}
                         placeholder="0.00"
                         aria-label="Unit cost"
-                        onChange={(e) => setLine(n, 'cost', e.target.value)}
+                        onChange={(e) => setLine(n, 'cost', clean('money', e.target.value))}
                       />
                     </span>
                     <span className="sim">
@@ -593,9 +605,9 @@ function Pil({
                   <input
                     className="in num pilvat"
                     value={P.vat}
-                    inputMode="decimal"
+                    {...inputProps('percent')}
                     aria-label="VAT rate"
-                    onChange={(e) => set({ vat: e.target.value })}
+                    onChange={(e) => set({ vat: clean('percent', e.target.value) })}
                   />
                   %
                 </span>
@@ -1031,6 +1043,8 @@ function Pic({
   const cns = i.cns && i.cns.length ? i.cns : i.credit ? [{ no: i.cn || '', amt: i.credit, d: '' }] : [];
 
   const recordPay = () => {
+    const badAmt = fieldError('Amount paid', 'money', pay.amt);
+    if (badAmt) return ui.toast(badAmt, true);
     const amt = +pay.amt;
     if (!(amt > 0)) return ui.toast('Enter the amount paid', true);
     if (amt > bal + 0.005) return ui.toast(`That is more than the ${gbp(bal)} left to pay`, true);
@@ -1349,8 +1363,8 @@ function Pic({
                       <input
                         className="in num"
                         value={pay.amt}
-                        inputMode="decimal"
-                        onChange={(e) => setPay((x) => ({ ...x, amt: e.target.value }))}
+                        {...inputProps('money')}
+                        onChange={(e) => setPay((x) => ({ ...x, amt: clean('money', e.target.value) }))}
                       />
                     </span>
                   </Lf>
@@ -1752,6 +1766,14 @@ function Scn({ p, i, start, head, go }: { p: Po; i: SupInv; start: 'request' | '
   );
 
   const act = (k: 'record' | 'send') => {
+    const bad = firstError([
+      ...L.flatMap((l, n): [string, FieldKind, string][] => (C.sel[n] ? [[`The credit for ${l.d}`, 'money', C.amt[n]]] : [])),
+      ...C.extra.flatMap((x): [string, FieldKind, string][] => [
+        ['Quantity', 'decimal', x.qty],
+        ['Amount each', 'money', x.amt],
+      ]),
+    ]);
+    if (bad) return ui.toast(bad, true);
     if (!(cTot > 0)) return ui.toast('Tick a line or add a one-off item to credit', true);
     const over = L.find((l, n) => C.sel[n] && (+C.amt[n] || 0) > l.qty * l.cost + 0.005);
     if (over) return ui.toast(`The credit for ${over.d} is more than they invoiced`, true);
@@ -1894,10 +1916,12 @@ function Scn({ p, i, start, head, go }: { p: Po; i: SupInv; start: 'request' | '
                         <input
                           className="in num"
                           value={C.amt[n]}
-                          inputMode="decimal"
+                          {...inputProps('money')}
                           disabled={!C.sel[n]}
                           aria-label={`Amount to credit for ${l.d}`}
-                          onChange={(e) => set({ amt: C.amt.map((x, m) => (m === n ? e.target.value : x)) })}
+                          onChange={(e) =>
+                            set({ amt: C.amt.map((x, m) => (m === n ? clean('money', e.target.value) : x)) })
+                          }
                         />
                       </span>
                     </div>
@@ -1944,9 +1968,9 @@ function Scn({ p, i, start, head, go }: { p: Po; i: SupInv; start: 'request' | '
                       <input
                         className="in num q"
                         value={x.qty}
-                        inputMode="decimal"
+                        {...inputProps('decimal')}
                         aria-label="Quantity"
-                        onChange={(e) => ch('qty', e.target.value)}
+                        onChange={(e) => ch('qty', clean('decimal', e.target.value))}
                       />
                       <span className="muted">×</span>
                       <span className="rcpre c">
@@ -1954,10 +1978,10 @@ function Scn({ p, i, start, head, go }: { p: Po; i: SupInv; start: 'request' | '
                         <input
                           className="in num"
                           value={x.amt}
-                          inputMode="decimal"
+                          {...inputProps('money')}
                           placeholder="0.00"
                           aria-label="Amount each"
-                          onChange={(e) => ch('amt', e.target.value)}
+                          onChange={(e) => ch('amt', clean('money', e.target.value))}
                         />
                       </span>
                       <button

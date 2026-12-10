@@ -11,6 +11,7 @@ import { usePoUi, type MenuDef } from '../pos/poUiContext';
 import { RecordCard, RecordChoice } from '../records/RecordParts';
 import type { RecDoc } from './peopleData';
 import { printElement } from '../../lib/print';
+import { clean, fieldError, firstError, inputProps, tidy, type FieldKind } from '../../lib/fieldRules';
 
 /* Pieces shared by the supplier, subcontractor and staff pages (the prototype's rcDetail, rcF, rcContacts,
    rcDocs). They edit the sample data in place. */
@@ -147,6 +148,7 @@ export function F({
   num,
   pre,
   onSet,
+  kind,
 }: {
   o: object;
   k: string;
@@ -160,6 +162,8 @@ export function F({
   pre?: string;
   /** Extra work after the value changes. */
   onSet?: (v: string) => void;
+  /** What the field holds (lib/fieldRules): limits typing; on leaving, an invalid value is put back. */
+  kind?: FieldKind;
 }) {
   const R = o as Obj;
   const isNum = NUMS.includes(k);
@@ -174,7 +178,23 @@ export function F({
       onSet?.(val);
     });
   };
-  const saved = useSavedToast(useToast());
+  const toast = useToast();
+  const savedToast = useSavedToast(toast);
+  const saved = {
+    onFocus: savedToast.onFocus,
+    onBlur: (e: { target: { value: string; dataset: DOMStringMap } }) => {
+      const bad = fieldError(l, kind, e.target.value);
+      if (bad) {
+        toast(bad, { warn: true });
+        set(e.target.dataset.was ?? '');
+        return;
+      }
+      const t = tidy(kind, e.target.value);
+      if (kind && t !== e.target.value) set(t);
+      savedToast.onBlur({ target: { value: kind ? t : e.target.value, dataset: e.target.dataset } });
+    },
+  };
+  const kp = inputProps(kind);
   const inp = area ? (
     <textarea
       className="in"
@@ -187,10 +207,12 @@ export function F({
   ) : (
     <input
       className={num ? 'in num' : 'in '}
-      type="text"
+      type={kp.type ?? 'text'}
+      inputMode={kp.inputMode}
+      maxLength={kp.maxLength}
       value={v}
       placeholder={ph ?? ''}
-      onChange={(e) => set(e.target.value)}
+      onChange={(e) => set(clean(kind, e.target.value))}
       {...saved}
     />
   );
@@ -308,6 +330,20 @@ export function ContactCards({
       c[k] = v;
       if (k === 'name' && i === 0) onName?.(v);
     });
+  const checked = (c: SupContact, k: 'email' | 'phone', l: string, i: number) => ({
+    onFocus: saved.onFocus,
+    onBlur: (e: { target: { value: string; dataset: DOMStringMap } }) => {
+      const bad = fieldError(l, k, e.target.value);
+      if (bad) {
+        ui.toast(bad, true);
+        set(c, k, e.target.dataset.was ?? '', i);
+        return;
+      }
+      const t = tidy(k, e.target.value);
+      if (t !== e.target.value) set(c, k, t, i);
+      saved.onBlur({ target: { value: t, dataset: e.target.dataset } });
+    },
+  });
   return (
     <RecordCard
       title="Contacts"
@@ -353,19 +389,21 @@ export function ContactCards({
                   />
                   <input
                     className="in"
+                    {...inputProps('email')}
                     value={c.email}
                     placeholder="Email"
                     aria-label="Email"
-                    {...saved}
-                    onChange={(e) => set(c, 'email', e.target.value, i)}
+                    {...checked(c, 'email', 'Email', i)}
+                    onChange={(e) => set(c, 'email', clean('email', e.target.value), i)}
                   />
                   <input
                     className="in num"
+                    {...inputProps('phone')}
                     value={c.phone}
                     placeholder="Phone"
                     aria-label="Phone"
-                    {...saved}
-                    onChange={(e) => set(c, 'phone', e.target.value, i)}
+                    {...checked(c, 'phone', 'Phone', i)}
+                    onChange={(e) => set(c, 'phone', clean('phone', e.target.value), i)}
                   />
                 </div>
                 <div className="cxg">
@@ -681,7 +719,7 @@ export function RecNew({
 }: {
   one: string;
   nameLabel: string;
-  extra?: { l: string; ph?: string }[];
+  extra?: { l: string; ph?: string; kind?: FieldKind }[];
   onClose: () => void;
   /** Returns the path to open, or an error to show (straight away, or once the record is saved). */
   onAdd: (name: string, extra: string[]) => AddResult | Promise<AddResult>;
@@ -698,10 +736,15 @@ export function RecNew({
       return;
     }
     if (busy) return;
+    const bad = firstError((extra ?? []).map((f, i) => [f.l, f.kind, x[i]]));
+    if (bad) {
+      toast(bad, { warn: true });
+      return;
+    }
     setBusy(true);
     const r = await onAdd(
       name,
-      x.map((v) => v.trim()),
+      x.map((v, i) => tidy(extra?.[i]?.kind, v)),
     );
     setBusy(false);
     if ('err' in r) {
@@ -742,9 +785,10 @@ export function RecNew({
             <span>{f.l}</span>
             <input
               className="in"
+              {...inputProps(f.kind)}
               value={x[i]}
               placeholder={f.ph}
-              onChange={(e) => setX((a) => a.map((v, j) => (j === i ? e.target.value : v)))}
+              onChange={(e) => setX((a) => a.map((v, j) => (j === i ? clean(f.kind, e.target.value) : v)))}
             />
           </label>
         ))}

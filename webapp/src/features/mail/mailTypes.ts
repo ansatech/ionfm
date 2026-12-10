@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { check, fieldError, tidy } from '../../lib/fieldRules';
 
 /** What the API sends (EmailDto). */
 export type EmailPayload = {
@@ -27,7 +28,19 @@ export const splitEmails = (v: string) =>
     .map((s) => s.trim())
     .filter(Boolean);
 
-export const looksLikeEmail = (v: string) => /^\S+@\S+\.\S+$/.test(v);
+export const looksLikeEmail = (v: string) => !!v.trim() && !check('email', v);
+
+/** "To must be a valid email address…" for the first bad address in a list, or null. */
+export const emailListError = (label: string, v: string) => {
+  for (const part of splitEmails(v)) {
+    const m = fieldError(splitEmails(v).length > 1 ? `${label} (${part})` : label, 'email', part);
+    if (m) return m;
+  }
+  return null;
+};
+
+/** The addresses in a list, each in its standard form. */
+export const tidyEmails = (v: string) => splitEmails(v).map((s) => tidy('email', s));
 
 export function toPayload(o: {
   to: string[];

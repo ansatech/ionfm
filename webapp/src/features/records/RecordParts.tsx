@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Dropdown } from '../../components/ui/Dropdown';
 import { Icon } from '../../components/ui/Icon';
 import { useToast } from '../../components/ui/toastContext';
+import { clean, fieldError, inputProps, tidy, type FieldKind } from '../../lib/fieldRules';
 import { useContactMutations, useContacts, type RecordContact, type RecordEntity } from '../clients/clientsApi';
 import { CONTACT_ROLES, mainFor, roles } from './contactRoles';
 
@@ -55,6 +56,7 @@ export function RecordText({
   prefix,
   type = 'text',
   required,
+  kind,
 }: FieldBase & {
   value: string | number | null;
   onSave: (v: string) => void;
@@ -65,6 +67,8 @@ export function RecordText({
   prefix?: string;
   type?: 'text' | 'email' | 'tel' | 'url';
   required?: boolean;
+  /** What the field holds: limits typing, checks before saving and tidies the value (lib/fieldRules). */
+  kind?: FieldKind;
 }) {
   const shown = value === null || value === undefined ? '' : String(value);
   return (
@@ -82,6 +86,7 @@ export function RecordText({
       prefix={prefix}
       type={type}
       required={required}
+      kind={kind}
     />
   );
 }
@@ -99,6 +104,7 @@ function TextBody({
   prefix,
   type,
   required,
+  kind,
 }: FieldBase & {
   shown: string;
   onSave: (v: string) => void;
@@ -109,6 +115,7 @@ function TextBody({
   prefix?: string;
   type: string;
   required?: boolean;
+  kind?: FieldKind;
 }) {
   const toast = useToast();
   const [text, setText] = useState(shown);
@@ -120,23 +127,33 @@ function TextBody({
       setText(shown);
       return;
     }
-    onSave(t);
+    const bad = fieldError(label, kind, t);
+    if (bad) {
+      toast(bad, { warn: true });
+      setText(shown);
+      return;
+    }
+    const v = tidy(kind, t);
+    setText(v);
+    if (v !== shown.trim()) onSave(v);
   };
   const common = {
     className: num ? 'in num' : 'in',
     value: text,
     placeholder,
     'aria-label': label,
-    onChange: (e: { target: { value: string } }) => setText(e.target.value),
+    onChange: (e: { target: { value: string } }) => setText(clean(kind, e.target.value)),
     onBlur: commit,
   };
+  const kp = inputProps(kind);
   const input = area ? (
     <textarea {...common} rows={rows ?? 3} />
   ) : (
     <input
       {...common}
-      type={type}
-      inputMode={num ? 'decimal' : undefined}
+      type={kp.type ?? type}
+      inputMode={kp.inputMode ?? (num ? 'decimal' : undefined)}
+      maxLength={kp.maxLength}
       onKeyDown={(e) => {
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
         if (e.key === 'Escape') setText(shown);
@@ -224,14 +241,16 @@ function ContactCell({
   label,
   num,
   onSave,
+  kind,
 }: {
   value: string | null;
   label: string;
   num?: boolean;
   onSave: (v: string | null) => void;
+  kind?: FieldKind;
 }) {
   const shown = value ?? '';
-  return <ContactInput key={shown} shown={shown} label={label} num={num} onSave={onSave} />;
+  return <ContactInput key={shown} shown={shown} label={label} num={num} onSave={onSave} kind={kind} />;
 }
 
 function ContactInput({
@@ -239,21 +258,33 @@ function ContactInput({
   label,
   num,
   onSave,
+  kind,
 }: {
   shown: string;
   label: string;
   num?: boolean;
   onSave: (v: string | null) => void;
+  kind?: FieldKind;
 }) {
+  const toast = useToast();
   const [text, setText] = useState(shown);
   return (
     <input
       className={num ? 'in num' : 'in'}
+      {...inputProps(kind)}
       value={text}
       aria-label={label}
-      onChange={(e) => setText(e.target.value)}
+      onChange={(e) => setText(clean(kind, e.target.value))}
       onBlur={() => {
-        if (text.trim() !== shown) onSave(text.trim() || null);
+        const bad = fieldError(label, kind, text);
+        if (bad) {
+          toast(bad, { warn: true });
+          setText(shown);
+          return;
+        }
+        const v = tidy(kind, text);
+        setText(v);
+        if (v !== shown) onSave(v || null);
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
@@ -320,10 +351,10 @@ export function ContactsCard({ type, id }: { type: RecordEntity; id: number }) {
                   <ContactCell value={c.role} label="Job title" onSave={(v) => save(c, { role: v })} />
                 </td>
                 <td>
-                  <ContactCell value={c.email} label="Email" onSave={(v) => save(c, { email: v })} />
+                  <ContactCell value={c.email} label="Email" kind="email" onSave={(v) => save(c, { email: v })} />
                 </td>
                 <td>
-                  <ContactCell value={c.phone} label="Phone" num onSave={(v) => save(c, { phone: v })} />
+                  <ContactCell value={c.phone} label="Phone" num kind="phone" onSave={(v) => save(c, { phone: v })} />
                 </td>
                 {FN.map((f) => {
                   const on = roles(c).includes(f);

@@ -6,6 +6,7 @@ export class AssetPartDto {
   n!: string;
 
   @IsNumber()
+  @Min(0)
   q!: number;
 }
 

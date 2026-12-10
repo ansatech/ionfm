@@ -1,4 +1,5 @@
 import { IsBoolean, IsInt, IsOptional, IsString } from 'class-validator';
+import { IsEmailOrBlank, IsPhone, IsUkPostcode } from '../../../common/validation';
 
 export class CreateSiteDto {
   @IsInt()
@@ -13,6 +14,7 @@ export class CreateSiteDto {
 
   @IsOptional()
   @IsString()
+  @IsUkPostcode()
   postcode?: string;
 
   @IsOptional()
@@ -29,10 +31,12 @@ export class CreateSiteDto {
 
   @IsOptional()
   @IsString()
+  @IsPhone()
   contactPhone?: string;
 
   @IsOptional()
   @IsString()
+  @IsEmailOrBlank()
   contactEmail?: string;
 
   @IsOptional()

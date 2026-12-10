@@ -1,4 +1,5 @@
 import { Allow, IsBoolean, IsInt, IsOptional, IsString } from 'class-validator';
+import { IsEmailOrBlank, IsPhone } from '../../../common/validation';
 
 export class CreateRecordContactDto {
   @IsString()
@@ -10,10 +11,12 @@ export class CreateRecordContactDto {
 
   @IsOptional()
   @IsString()
+  @IsEmailOrBlank()
   email?: string;
 
   @IsOptional()
   @IsString()
+  @IsPhone()
   phone?: string;
 
   @IsOptional()
@@ -36,10 +39,12 @@ export class UpdateRecordContactDto {
 
   @IsOptional()
   @IsString()
+  @IsEmailOrBlank()
   email?: string | null;
 
   @IsOptional()
   @IsString()
+  @IsPhone()
   phone?: string | null;
 
   @IsOptional()

@@ -10,7 +10,7 @@ import { useChaseInvoices } from '../jobs/job/invoice/invoiceApi';
 import { repAddr } from '../jobs/job/invoice/invoiceMath';
 import { dmy, gbp } from '../jobs/jobList';
 import { MailCompose } from '../mail/MailCompose';
-import { splitEmails, toPayload } from '../mail/mailTypes';
+import { emailListError, tidyEmails, toPayload } from '../mail/mailTypes';
 import { Signature } from '../mail/Signature';
 import { pdfAtt, sentToOf, type BuildMail, type JobRow } from './invoiceMail';
 import { docJobOfRow, dueOf, owedOn } from './invoiceMeta';
@@ -63,6 +63,8 @@ export function BulkChaseModal({ rows, onClose, onDone }: { rows: JobRow[]; onCl
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!ok.length || busy) return;
+    const badCc = emailListError('Cc', cc);
+    if (badCc) return toast(badCc, { warn: true });
     setBusy(true);
     let n = 0;
     try {
@@ -78,7 +80,7 @@ export function BulkChaseModal({ rows, onClose, onDone }: { rows: JobRow[]; onCl
           invoiceIds: g.rs.map((r) => r.id),
           email: toPayload({
             to: g.to,
-            cc: splitEmails(cc),
+            cc: tidyEmails(cc),
             subject: subject.replace('[invoice numbers]', nos),
             body: body.replace('[invoice list]', list).replace('[invoice numbers]', nos),
             atts: g.rs.map(pdfAtt),

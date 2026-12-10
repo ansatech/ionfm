@@ -3,6 +3,7 @@ import { useLocation } from 'react-router';
 import { Dropdown } from '../../../../components/ui/Dropdown';
 import { Icon } from '../../../../components/ui/Icon';
 import { useToast } from '../../../../components/ui/toastContext';
+import { clean, firstError, inputProps, tidy } from '../../../../lib/fieldRules';
 import { Field, LabelledInput } from '../../form/Field';
 import { dmy, gbp, hm } from '../../jobList';
 import { marginOf, parseNum, sellFrom } from '../costs/costMath';
@@ -157,12 +158,17 @@ function RaisePoForm({ job, onDone }: { job: JobDetail; onDone: () => void }) {
     if (!name) return toast('Add the supplier name', { warn: true });
     if (suppliers.data?.some((s) => s.name.toLowerCase() === name.toLowerCase()))
       return toast('That supplier already exists', { warn: true });
+    const bad = firstError([
+      ['Phone', 'phone', newSup.phone],
+      ['Email', 'email', newSup.email],
+    ]);
+    if (bad) return toast(bad, { warn: true });
     createSupplier.mutate(
       {
         name,
         accountCode: newSup.acc.trim() || undefined,
-        email: newSup.email.trim() || undefined,
-        phone: newSup.phone.trim() || undefined,
+        email: tidy('email', newSup.email) || undefined,
+        phone: tidy('phone', newSup.phone) || undefined,
       },
       {
         onSuccess: (s) => {
@@ -181,6 +187,13 @@ function RaisePoForm({ job, onDone }: { job: JobDetail; onDone: () => void }) {
     if (!filled.length) return toast('Add at least one item with a description and quantity', { warn: true });
     if (filled.some((it) => it.cost.trim() === '' || Number.isNaN(parseNum(it.cost))))
       return toast('Add a unit cost for every item', { warn: true });
+    const bad = firstError(
+      filled.flatMap((it, i): [string, 'money' | 'decimal', string][] => [
+        [`Item ${i + 1} unit cost`, 'money', it.cost],
+        [`Item ${i + 1} markup`, 'decimal', it.markup],
+      ]),
+    );
+    if (bad) return toast(bad, { warn: true });
     const addrLabel = type === 'Collection' ? 'Collect from' : type === 'Delivery' ? 'Deliver to' : 'Address';
     raise.mutate(
       {
@@ -255,15 +268,16 @@ function RaisePoForm({ job, onDone }: { job: JobDetail; onDone: () => void }) {
                 />
                 <LabelledInput
                   label="Phone"
+                  type="tel"
                   value={newSup.phone}
-                  onChange={(phone) => setNewSup({ ...newSup, phone })}
+                  onChange={(phone) => setNewSup({ ...newSup, phone: clean('phone', phone) })}
                 />
               </div>
               <LabelledInput
                 label="Email for orders"
                 type="email"
                 value={newSup.email}
-                onChange={(email) => setNewSup({ ...newSup, email })}
+                onChange={(email) => setNewSup({ ...newSup, email: clean('email', email) })}
               />
               <button
                 type="button"
@@ -406,9 +420,9 @@ function RaisePoForm({ job, onDone }: { job: JobDetail; onDone: () => void }) {
                     <input
                       className="in r num pqty"
                       value={it.qty}
-                      inputMode="numeric"
+                      {...inputProps('integer')}
                       aria-label={`Item ${i + 1} quantity`}
-                      onChange={(e) => setItem(i, { qty: e.target.value.replace(/\D/g, '') })}
+                      onChange={(e) => setItem(i, { qty: clean('integer', e.target.value) })}
                     />
                   </td>
                   <td className="r">
@@ -417,10 +431,10 @@ function RaisePoForm({ job, onDone }: { job: JobDetail; onDone: () => void }) {
                       <input
                         className="in r num"
                         value={it.cost}
-                        inputMode="decimal"
+                        {...inputProps('money')}
                         placeholder="0.00"
                         aria-label={`Item ${i + 1} unit cost`}
-                        onChange={(e) => setItem(i, { cost: e.target.value })}
+                        onChange={(e) => setItem(i, { cost: clean('money', e.target.value) })}
                       />
                     </label>
                   </td>
@@ -429,9 +443,9 @@ function RaisePoForm({ job, onDone }: { job: JobDetail; onDone: () => void }) {
                       <input
                         className="in r num"
                         value={it.markup}
-                        inputMode="decimal"
+                        {...inputProps('decimal')}
                         aria-label={`Item ${i + 1} markup`}
-                        onChange={(e) => setItem(i, { markup: e.target.value })}
+                        onChange={(e) => setItem(i, { markup: clean('decimal', e.target.value) })}
                       />
                       %
                     </label>

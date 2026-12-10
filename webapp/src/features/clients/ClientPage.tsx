@@ -136,7 +136,6 @@ const orNull = (v: string) => v || null;
 
 function DetailsTab({ c }: { c: ClientDetail }) {
   const save = useSave(c);
-  const toast = useToast();
   return (
     <>
       <div className="rcg2">
@@ -144,15 +143,16 @@ function DetailsTab({ c }: { c: ClientDetail }) {
           <RecordCard title="Company">
             <div className="rcfg">
               <RecordText label="Company name" full required value={c.name} onSave={(v) => save({ name: v })} />
-              <RecordText label="VAT reg no." value={c.vatNumber} onSave={(v) => save({ vatNumber: orNull(v) })} />
+              <RecordText label="VAT reg no." kind="vatNo" value={c.vatNumber} onSave={(v) => save({ vatNumber: orNull(v) })} />
               <RecordText
                 label="Company no."
                 num
+                kind="companyNo"
                 value={c.companyNumber}
                 onSave={(v) => save({ companyNumber: orNull(v) })}
               />
-              <RecordText label="Website" value={c.website} onSave={(v) => save({ website: orNull(v) })} />
-              <RecordText label="Phone" num type="tel" value={c.phone} onSave={(v) => save({ phone: orNull(v) })} />
+              <RecordText label="Website" kind="url" value={c.website} onSave={(v) => save({ website: orNull(v) })} />
+              <RecordText label="Phone" num kind="phone" value={c.phone} onSave={(v) => save({ phone: orNull(v) })} />
               <RecordText
                 label="Our account ref"
                 hint="On invoices and statements"
@@ -181,13 +181,9 @@ function DetailsTab({ c }: { c: ClientDetail }) {
               />
               <RecordText
                 label="Invoice email"
-                type="email"
+                kind="email"
                 value={c.invoiceEmail}
-                onSave={(v) =>
-                  v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)
-                    ? toast("That email doesn't look right", { warn: true })
-                    : save({ invoiceEmail: orNull(v) })
-                }
+                onSave={(v) => save({ invoiceEmail: orNull(v) })}
               />
               <RecordChoice
                 label="Purchase orders"
@@ -241,6 +237,7 @@ function RatesTab({ c }: { c: ClientDetail }) {
           label="Call-out charge"
           prefix="£"
           num
+          kind="money"
           value={c.calloutRate.toFixed(2)}
           onSave={money('calloutRate', 'Call-out charge')}
         />
@@ -248,6 +245,7 @@ function RatesTab({ c }: { c: ClientDetail }) {
           label="Hourly rate"
           prefix="£"
           num
+          kind="money"
           value={c.hourlyRate.toFixed(2)}
           onSave={money('hourlyRate', 'Hourly rate')}
         />

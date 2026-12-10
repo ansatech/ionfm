@@ -1,4 +1,5 @@
-import { Allow, IsNumber, IsOptional, IsString } from 'class-validator';
+import { Allow, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsEmailOrBlank, IsPhone, IsUkCompanyNo, IsUkVatNo, IsWebsite } from '../../../common/validation';
 
 export class UpsertSupplierDto {
   @IsString()
@@ -18,14 +19,17 @@ export class UpsertSupplierDto {
 
   @IsOptional()
   @IsString()
+  @IsEmailOrBlank()
   email?: string;
 
   @IsOptional()
   @IsString()
+  @IsPhone()
   phone?: string;
 
   @IsOptional()
   @IsString()
+  @IsWebsite()
   website?: string;
 
   @IsOptional()
@@ -34,10 +38,12 @@ export class UpsertSupplierDto {
 
   @IsOptional()
   @IsString()
+  @IsUkVatNo()
   vatNumber?: string;
 
   @IsOptional()
   @IsString()
+  @IsUkCompanyNo()
   companyNumber?: string;
 
   @IsOptional()
@@ -46,6 +52,7 @@ export class UpsertSupplierDto {
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   creditLimit?: number;
 
   @IsOptional()

@@ -4,6 +4,7 @@ import { Dropdown } from '../../components/ui/Dropdown';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/toastContext';
+import { clean, fieldError, inputProps, tidy } from '../../lib/fieldRules';
 import { useClientList } from '../clients/clientsApi';
 import { Field } from '../jobs/form/Field';
 import { useCreateSite, type SiteRow } from '../jobs/form/formApi';
@@ -31,12 +32,14 @@ export function AddSiteModal({
   const save = () => {
     if (!clientId) return toast('Pick the client this site belongs to', { warn: true });
     if (!name.trim()) return toast('Give the site a name', { warn: true });
+    const bad = fieldError('Postcode', 'postcode', postcode);
+    if (bad) return toast(bad, { warn: true });
     create.mutate(
       {
         clientId: Number(clientId),
         name: name.trim(),
         ...(address.trim() ? { address: address.trim() } : {}),
-        ...(postcode.trim() ? { postcode: postcode.trim().toUpperCase() } : {}),
+        ...(postcode.trim() ? { postcode: tidy('postcode', postcode) } : {}),
       },
       {
         onSuccess: (s) => {
@@ -88,7 +91,13 @@ export function AddSiteModal({
         <input className="in" value={address} onChange={(e) => setAddress(e.target.value)} aria-label="Address" />
       </Field>
       <Field label="Postcode">
-        <input className="in" value={postcode} onChange={(e) => setPostcode(e.target.value)} aria-label="Postcode" />
+        <input
+          className="in"
+          {...inputProps('postcode')}
+          value={postcode}
+          onChange={(e) => setPostcode(clean('postcode', e.target.value))}
+          aria-label="Postcode"
+        />
       </Field>
     </Modal>
   );

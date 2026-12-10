@@ -14,7 +14,7 @@ import { Ack } from '../jobs/job/invoice/InvoiceParts';
 import { useJob, type JobAttachment, type JobDetail } from '../jobs/job/jobApi';
 import { gbp } from '../jobs/jobList';
 import { MailCompose } from '../mail/MailCompose';
-import { fileToDataUrl, looksLikeEmail, splitEmails, toPayload, type MailAtt } from '../mail/mailTypes';
+import { emailListError, fileToDataUrl, tidyEmails, toPayload, type MailAtt } from '../mail/mailTypes';
 import { RoleChips } from '../mail/RoleChips';
 import { fnMails, roleWho } from '../mail/roles';
 import { Signature } from '../mail/Signature';
@@ -141,10 +141,11 @@ export function SendQuoteModal({ job, onClose }: { job: JobDetail; onClose: () =
   };
 
   const send = () => {
-    const list = splitEmails(to);
-    if (!list.length || !list.every(looksLikeEmail)) return toast('Add the client email', { warn: true });
-    const ccList = splitEmails(cc);
-    if (!ccList.every(looksLikeEmail)) return toast('Check the Cc addresses', { warn: true });
+    const list = tidyEmails(to);
+    if (!list.length) return toast('Add the client email', { warn: true });
+    const bad = emailListError('To', to) ?? emailListError('Cc', cc);
+    if (bad) return toast(bad, { warn: true });
+    const ccList = tidyEmails(cc);
     const going: MailAtt[] = atts
       .filter((a) => !a.off)
       .map((a) => (a.name === mainName && !a.doc && !a.dataUrl ? { name: a.name, dataUrl: pdfDataUrl(quotePdf(d)) } : a));
@@ -182,7 +183,7 @@ export function SendQuoteModal({ job, onClose }: { job: JobDetail; onClose: () =
     >
       <label className="ef">
         <span>To</span>
-        <input className="in" id="qmTo" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
+        <input className="in" id="qmTo" inputMode="email" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
       </label>
       <RoleChips contacts={contacts} fn="Quotes" value={to} onChange={setTo} />
       <label className="ef">
@@ -190,6 +191,7 @@ export function SendQuoteModal({ job, onClose }: { job: JobDetail; onClose: () =
         <input
           className="in"
           id="mlCc"
+          inputMode="email"
           value={cc}
           placeholder="Optional. Separate addresses with a comma"
           onChange={(e) => setCc(e.target.value)}
