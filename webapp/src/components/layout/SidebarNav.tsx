@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { NavLink, useLocation } from 'react-router';
-import { NAV, NAV_BADGE, PAGES, type NavEntry, type PageKey } from '../../app/navigation';
+import { NAV, PAGES, type NavEntry, type PageKey } from '../../app/navigation';
 import { useOpenJobs } from '../../features/jobs/job/openJobsStore';
 import { useNewJob } from '../../features/jobs/new/newJobStore';
 import { Icon } from '../ui/Icon';
+import { useNavBadges } from './navBadges';
 
 type Tip = { text: string; top: number; left: number; path: string } | null;
 type Fly = { top: number; left: number; path: string } | null;
@@ -14,6 +15,7 @@ const ENGINEER_APP_URL = 'https://ionfm-mobile.ansatech.uk/';
 
 /** Narrow icon rail with hover tooltips and the "Team and suppliers" fly-out. */
 export function SidebarNav() {
+  const badges = useNavBadges();
   const { pathname } = useLocation();
   const [tipState, setTip] = useState<Tip>(null);
   const [flyState, setFly] = useState<Fly>(null);
@@ -66,7 +68,7 @@ export function SidebarNav() {
   const renderEntry = (entry: NavEntry) => {
     if (entry.kind === 'page') {
       const p = PAGES[entry.key];
-      const badge = NAV_BADGE[p.key];
+      const badge = badges[p.key];
       return (
         <NavLink
           key={p.key}
