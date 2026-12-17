@@ -126,12 +126,6 @@ export function DashboardPage() {
   return (
     <>
       <Topbar title="Dashboard" date={today} />
-      <div className="draftb">
-        <b>Draft</b>
-        <span>
-          First layout for ION to react to. It will be finalised once they confirm what they want to see here.
-        </span>
-      </div>
       {q.isError && (
         <div className="draftb">
           <b>Not loaded</b>
