@@ -179,3 +179,57 @@ button.rcmn{font-family:inherit;font-size:11px;font-weight:700;line-height:1;pad
 .mbox.qamodal {
   max-width: 520px;
 }
+
+/* Side menu: an icon rail that widens over the page on hover or keyboard focus (AppShell). */
+.siderail {
+  display: contents;
+}
+@media (min-width: 1101px) {
+  .siderail {
+    display: block;
+    position: sticky;
+    top: calc(20px + env(safe-area-inset-top, 0px));
+    z-index: 65;
+    width: 76px;
+    flex-shrink: 0;
+  }
+  body.wide .side {
+    position: relative;
+    top: 0;
+    overflow-x: hidden;
+    transition:
+      width 0.18s ease,
+      box-shadow 0.18s ease;
+  }
+  body.wide .side.open {
+    width: 232px;
+    padding: 20px 14px 14px;
+    align-items: stretch;
+    box-shadow: 0 14px 34px rgba(40, 50, 30, 0.16);
+  }
+  /* Offsets keep the logo, icons and App button where they sit on the rail. */
+  body.wide .side.open .logo {
+    margin-left: -2px;
+  }
+  body.wide .side.open .phbtn {
+    margin-left: -2px;
+  }
+  body.wide .side.open .nav :is(button, a) {
+    width: 100%;
+    justify-content: flex-start;
+    padding: 0 12px 0 15px;
+    white-space: nowrap;
+  }
+  body.wide .side.open .nav :is(button, a) span {
+    display: inline;
+  }
+  body.wide .side.open .nav [data-nav]::after {
+    left: 32px;
+    right: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.wide .side {
+    transition: none;
+  }
+}

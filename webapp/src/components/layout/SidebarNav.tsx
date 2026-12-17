@@ -11,9 +11,12 @@ type Tip = { text: string; top: number; left: number; path: string } | null;
 type Fly = { top: number; left: number; path: string } | null;
 
 const FLY_CLOSE_DELAY = 180;
+/** Above this width the rail widens on hover and shows its labels (see .siderail in app.css). */
+const EXPANDS = '(min-width: 1101px)';
+const OPEN_WIDTH = 232;
 const ENGINEER_APP_URL = 'https://ionfm-mobile.ansatech.uk/';
 
-/** Narrow icon rail with hover tooltips and the "Team and suppliers" fly-out. */
+/** Icon rail that widens on hover (tooltips instead on smaller screens), with the "Team and suppliers" fly-out. */
 export function SidebarNav() {
   const badges = useNavBadges();
   const { pathname } = useLocation();
@@ -38,6 +41,7 @@ export function SidebarNav() {
       : pathname === PAGES[key].path || pathname.startsWith(`${PAGES[key].path}/`);
 
   const showTip = (e: ReactMouseEvent<HTMLElement>, text: string) => {
+    if (window.matchMedia(EXPANDS).matches) return;
     const r = e.currentTarget.getBoundingClientRect();
     setTip({ text, top: r.top + r.height / 2, left: r.right + 12, path: pathname });
   };
@@ -48,7 +52,11 @@ export function SidebarNav() {
     const r = groupBtn.current?.getBoundingClientRect();
     if (!r) return;
     setTip(null);
-    setFly({ left: r.right + 10, top: Math.max(8, Math.min(window.innerHeight - 170, r.top - 8)), path: pathname });
+    // Beside the open menu, even if it is still widening.
+    const side = groupBtn.current?.closest('.side');
+    const left =
+      side && window.matchMedia(EXPANDS).matches ? side.getBoundingClientRect().left + OPEN_WIDTH + 6 : r.right + 10;
+    setFly({ left, top: Math.max(8, Math.min(window.innerHeight - 170, r.top - 8)), path: pathname });
   }, [pathname]);
   const closeFlySoon = () => {
     window.clearTimeout(flyTimer.current);
