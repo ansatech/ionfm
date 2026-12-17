@@ -38,3 +38,41 @@
 .login-card .btn {
   margin-top: 4px;
 }
+
+.login-pw {
+  position: relative;
+}
+
+.login-pw .in {
+  padding-right: 46px;
+}
+
+/* Edge adds its own reveal button; ours replaces it. */
+.login-pw .in::-ms-reveal {
+  display: none;
+}
+
+.login-eye {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.login-eye:hover {
+  color: var(--head);
+}
+
+.login-eye:focus-visible {
+  outline: 2px solid var(--limeDeep);
+  outline-offset: -2px;
+}
