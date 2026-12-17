@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { PAGES } from '../../app/navigation';
 import { SidebarNav } from './SidebarNav';
+import { UnsavedGuard } from './UnsavedGuard';
 
 /** Short waits, so brushing past the rail doesn't open it and crossing to the fly-out doesn't close it. */
 const OPEN_DELAY = 60;
@@ -40,6 +41,7 @@ export function AppShell() {
       <main id="main" className={pathname === PAGES.jobs.path ? 'jobsp' : undefined}>
         <Outlet />
       </main>
+      <UnsavedGuard />
     </div>
   );
 }

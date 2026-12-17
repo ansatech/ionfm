@@ -233,3 +233,25 @@ button.rcmn{font-family:inherit;font-size:11px;font-weight:700;line-height:1;pad
     transition: none;
   }
 }
+
+/* A box that couldn't be saved: red border, with the reason under it (FieldError). */
+.in[aria-invalid='true'],
+.in[aria-invalid='true']:focus {
+  border-color: #d64545;
+  box-shadow: 0 0 0 3px var(--redSoft);
+}
+.ferr {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--redInk);
+  white-space: normal;
+}
+.rcf > .ferr {
+  margin-top: 0;
+}
+.cxf > div {
+  min-width: 0;
+}

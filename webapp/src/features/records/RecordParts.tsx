@@ -1,8 +1,10 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Dropdown } from '../../components/ui/Dropdown';
+import { FieldError } from '../../components/ui/FieldError';
 import { Icon } from '../../components/ui/Icon';
 import { useToast } from '../../components/ui/toastContext';
-import { clean, fieldError, inputProps, tidy, type FieldKind } from '../../lib/fieldRules';
+import { useCheckedField } from '../../hooks/useCheckedField';
+import { inputProps, type FieldKind } from '../../lib/fieldRules';
 import { useContactMutations, useContacts, type RecordContact, type RecordEntity } from '../clients/clientsApi';
 import { CONTACT_ROLES, mainFor, roles } from './contactRoles';
 
@@ -117,34 +119,8 @@ function TextBody({
   required?: boolean;
   kind?: FieldKind;
 }) {
-  const toast = useToast();
-  const [text, setText] = useState(shown);
-  const commit = () => {
-    const t = text.trim();
-    if (t === shown.trim()) return;
-    if (required && !t) {
-      toast(`${label} can't be empty`, { warn: true });
-      setText(shown);
-      return;
-    }
-    const bad = fieldError(label, kind, t);
-    if (bad) {
-      toast(bad, { warn: true });
-      setText(shown);
-      return;
-    }
-    const v = tidy(kind, t);
-    setText(v);
-    if (v !== shown.trim()) onSave(v);
-  };
-  const common = {
-    className: num ? 'in num' : 'in',
-    value: text,
-    placeholder,
-    'aria-label': label,
-    onChange: (e: { target: { value: string } }) => setText(clean(kind, e.target.value)),
-    onBlur: commit,
-  };
+  const f = useCheckedField({ label, shown, onSave, kind, required });
+  const common = { ...f.input, className: num ? 'in num' : 'in', placeholder };
   const kp = inputProps(kind);
   const input = area ? (
     <textarea {...common} rows={rows ?? 3} />
@@ -154,10 +130,7 @@ function TextBody({
       type={kp.type ?? type}
       inputMode={kp.inputMode ?? (num ? 'decimal' : undefined)}
       maxLength={kp.maxLength}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-        if (e.key === 'Escape') setText(shown);
-      }}
+      onKeyDown={f.onKeyDown}
     />
   );
   return (
@@ -174,6 +147,7 @@ function TextBody({
       ) : (
         input
       )}
+      <FieldError id={f.errorId} error={f.error} />
     </label>
   );
 }
@@ -236,60 +210,20 @@ const CONTACT_HINT: Record<RecordEntity, string> = {
   site: 'Who to ring on site, and who gets copied on reports for this site.',
 };
 
-function ContactCell({
-  value,
-  label,
-  num,
-  onSave,
-  kind,
-}: {
-  value: string | null;
-  label: string;
-  num?: boolean;
-  onSave: (v: string | null) => void;
-  kind?: FieldKind;
-}) {
+type CellProps = { label: string; num?: boolean; onSave: (v: string | null) => void; kind?: FieldKind; required?: boolean };
+
+function ContactCell({ value, ...rest }: CellProps & { value: string | null }) {
   const shown = value ?? '';
-  return <ContactInput key={shown} shown={shown} label={label} num={num} onSave={onSave} kind={kind} />;
+  return <ContactInput key={shown} shown={shown} {...rest} />;
 }
 
-function ContactInput({
-  shown,
-  label,
-  num,
-  onSave,
-  kind,
-}: {
-  shown: string;
-  label: string;
-  num?: boolean;
-  onSave: (v: string | null) => void;
-  kind?: FieldKind;
-}) {
-  const toast = useToast();
-  const [text, setText] = useState(shown);
+function ContactInput({ shown, label, num, onSave, kind, required }: CellProps & { shown: string }) {
+  const f = useCheckedField({ label, shown, onSave: (v) => onSave(v || null), kind, required });
   return (
-    <input
-      className={num ? 'in num' : 'in'}
-      {...inputProps(kind)}
-      value={text}
-      aria-label={label}
-      onChange={(e) => setText(clean(kind, e.target.value))}
-      onBlur={() => {
-        const bad = fieldError(label, kind, text);
-        if (bad) {
-          toast(bad, { warn: true });
-          setText(shown);
-          return;
-        }
-        const v = tidy(kind, text);
-        setText(v);
-        if (v !== shown) onSave(v || null);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-      }}
-    />
+    <>
+      <input className={num ? 'in num' : 'in'} {...inputProps(kind)} {...f.input} onKeyDown={f.onKeyDown} />
+      <FieldError id={f.errorId} error={f.error} />
+    </>
   );
 }
 
@@ -344,7 +278,8 @@ export function ContactsCard({ type, id }: { type: RecordEntity; id: number }) {
                   <ContactCell
                     value={c.name}
                     label="Name"
-                    onSave={(v) => (v ? save(c, { name: v }) : toast('A contact needs a name', { warn: true }))}
+                    required
+                    onSave={(v) => v && save(c, { name: v })}
                   />
                 </td>
                 <td>

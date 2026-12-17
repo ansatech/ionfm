@@ -1,6 +1,8 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
+import { FieldError } from '../../components/ui/FieldError';
 import { Icon } from '../../components/ui/Icon';
+import { useCheckedField } from '../../hooks/useCheckedField';
 import { useSavedToast, type RecTab } from './recUtil';
 import { Modal } from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/toastContext';
@@ -11,7 +13,7 @@ import { usePoUi, type MenuDef } from '../pos/poUiContext';
 import { RecordCard, RecordChoice } from '../records/RecordParts';
 import type { RecDoc } from './peopleData';
 import { printElement } from '../../lib/print';
-import { clean, fieldError, firstError, inputProps, tidy, type FieldKind } from '../../lib/fieldRules';
+import { clean, firstError, inputProps, tidy, type FieldKind } from '../../lib/fieldRules';
 
 /* Pieces shared by the supplier, subcontractor and staff pages (the prototype's rcDetail, rcF, rcContacts,
    rcDocs). They edit the sample data in place. */
@@ -135,21 +137,7 @@ export const Saved = ({ text = 'Changes save as you type.' }: { text?: string })
 type Obj = Record<string, unknown>;
 const NUMS = ['cost', 'chg', 'ot', 'callout', 'hours', 'allow', 'limit', 'minOrder'];
 
-/** A field that saves as you type (rcF). Numeric fields keep a number. */
-export function F({
-  o,
-  k,
-  l,
-  hint,
-  full,
-  area,
-  rows,
-  ph,
-  num,
-  pre,
-  onSet,
-  kind,
-}: {
+type FProps = {
   o: object;
   k: string;
   l: string;
@@ -160,11 +148,42 @@ export function F({
   ph?: string;
   num?: boolean;
   pre?: string;
-  /** Extra work after the value changes. */
-  onSet?: (v: string) => void;
-  /** What the field holds (lib/fieldRules): limits typing; on leaving, an invalid value is put back. */
+  /** What the field holds (lib/fieldRules): limits typing, and it is checked and saved on leaving the box. */
   kind?: FieldKind;
-}) {
+};
+
+/** A field of a record (rcF). Free text saves as you type; one with a `kind` saves when you leave it. */
+export function F(p: FProps) {
+  const R = p.o as Obj;
+  const shown = R[p.k] == null ? '' : String(R[p.k]);
+  return p.kind ? <KindF key={shown} {...p} shown={shown} /> : <TypedF {...p} />;
+}
+
+function KindF({ o, k, l, hint, full, ph, num, pre, kind, shown }: FProps & { shown: string }) {
+  const toast = useToast();
+  const f = useCheckedField({
+    label: l,
+    shown,
+    kind,
+    onSave: (v) => {
+      mutate(() => ((o as Obj)[k] = NUMS.includes(k) ? +v || 0 : v));
+      toast('Saved');
+    },
+  });
+  return (
+    <FWrap l={l} hint={hint} full={full} pre={pre} after={<FieldError id={f.errorId} error={f.error} />}>
+      <input
+        className={num ? 'in num' : 'in '}
+        {...inputProps(kind)}
+        {...f.input}
+        placeholder={ph ?? ''}
+        onKeyDown={f.onKeyDown}
+      />
+    </FWrap>
+  );
+}
+
+function TypedF({ o, k, l, hint, full, area, rows, ph, num, pre }: FProps) {
   const R = o as Obj;
   const isNum = NUMS.includes(k);
   const stored = R[k] == null ? '' : String(R[k]);
@@ -173,49 +192,33 @@ export function F({
   const v = isNum && typed !== null && (+typed || 0) === R[k] ? typed : stored;
   const set = (val: string) => {
     if (isNum) setTyped(val);
-    mutate(() => {
-      R[k] = isNum ? +val || 0 : val;
-      onSet?.(val);
-    });
+    mutate(() => (R[k] = isNum ? +val || 0 : val));
   };
-  const toast = useToast();
-  const savedToast = useSavedToast(toast);
-  const saved = {
-    onFocus: savedToast.onFocus,
-    onBlur: (e: { target: { value: string; dataset: DOMStringMap } }) => {
-      const bad = fieldError(l, kind, e.target.value);
-      if (bad) {
-        toast(bad, { warn: true });
-        set(e.target.dataset.was ?? '');
-        return;
-      }
-      const t = tidy(kind, e.target.value);
-      if (kind && t !== e.target.value) set(t);
-      savedToast.onBlur({ target: { value: kind ? t : e.target.value, dataset: e.target.dataset } });
-    },
+  const common = {
+    value: v,
+    placeholder: ph ?? '',
+    onChange: (e: { target: { value: string } }) => set(e.target.value),
+    ...useSavedToast(useToast()),
   };
-  const kp = inputProps(kind);
-  const inp = area ? (
-    <textarea
-      className="in"
-      rows={rows ?? 3}
-      value={v}
-      placeholder={ph ?? ''}
-      onChange={(e) => set(e.target.value)}
-      {...saved}
-    />
-  ) : (
-    <input
-      className={num ? 'in num' : 'in '}
-      type={kp.type ?? 'text'}
-      inputMode={kp.inputMode}
-      maxLength={kp.maxLength}
-      value={v}
-      placeholder={ph ?? ''}
-      onChange={(e) => set(clean(kind, e.target.value))}
-      {...saved}
-    />
+  return (
+    <FWrap l={l} hint={hint} full={full} pre={pre}>
+      {area ? (
+        <textarea className="in" rows={rows ?? 3} {...common} />
+      ) : (
+        <input className={num ? 'in num' : 'in '} type="text" {...common} />
+      )}
+    </FWrap>
   );
+}
+
+function FWrap({
+  l,
+  hint,
+  full,
+  pre,
+  after,
+  children,
+}: Pick<FProps, 'l' | 'hint' | 'full' | 'pre'> & { after?: ReactNode; children: ReactNode }) {
   return (
     <label className={full ? 'rcf full' : 'rcf '}>
       <span>
@@ -225,11 +228,12 @@ export function F({
       {pre ? (
         <span className="rcpre">
           <i>{pre}</i>
-          {inp}
+          {children}
         </span>
       ) : (
-        inp
+        children
       )}
+      {after}
     </label>
   );
 }
@@ -259,29 +263,14 @@ export function FChoice({ o, k, l, opts, full }: { o: object; k: string; l: stri
   );
 }
 
-/** A name field that renames the record. Not saved in this prototype until you leave it. */
+/** A name field that renames the record when you leave it. */
 export function FName({ l, value, onSave }: { l: string; value: string; onSave: (v: string) => void }) {
-  const [t, setT] = useState(value);
-  const toast = useToast();
+  const f = useCheckedField({ label: l, shown: value, onSave, required: true });
   return (
     <label className="rcf full">
       <span>{l}</span>
-      <input
-        className="in "
-        type="text"
-        value={t}
-        onChange={(e) => setT(e.target.value)}
-        onBlur={() => {
-          const n = t.trim();
-          if (!n) {
-            toast('A name is needed', { warn: true });
-            setT(value);
-          } else if (n !== value) onSave(n);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-        }}
-      />
+      <input className="in " type="text" {...f.input} onKeyDown={f.onKeyDown} />
+      <FieldError id={f.errorId} error={f.error} />
     </label>
   );
 }
@@ -310,6 +299,23 @@ function mainFix(L: SupContact[], FN: string[]) {
   });
 }
 
+/** A contact's email or phone: checked, and saved when you leave it. */
+function CheckedIn({ shown, label, kind, onSave }: { shown: string; label: string; kind: FieldKind; onSave: (v: string) => void }) {
+  const f = useCheckedField({ label, shown, kind, onSave });
+  return (
+    <div>
+      <input
+        className={kind === 'phone' ? 'in num' : 'in'}
+        {...inputProps(kind)}
+        {...f.input}
+        placeholder={label}
+        onKeyDown={f.onKeyDown}
+      />
+      <FieldError id={f.errorId} error={f.error} />
+    </div>
+  );
+}
+
 /** Contacts as cards with the emails each one gets (the prototype's final rcContacts). */
 export function ContactCards({
   list,
@@ -330,20 +336,10 @@ export function ContactCards({
       c[k] = v;
       if (k === 'name' && i === 0) onName?.(v);
     });
-  const checked = (c: SupContact, k: 'email' | 'phone', l: string, i: number) => ({
-    onFocus: saved.onFocus,
-    onBlur: (e: { target: { value: string; dataset: DOMStringMap } }) => {
-      const bad = fieldError(l, k, e.target.value);
-      if (bad) {
-        ui.toast(bad, true);
-        set(c, k, e.target.dataset.was ?? '', i);
-        return;
-      }
-      const t = tidy(k, e.target.value);
-      if (t !== e.target.value) set(c, k, t, i);
-      saved.onBlur({ target: { value: t, dataset: e.target.dataset } });
-    },
-  });
+  const saveChecked = (c: SupContact, k: 'email' | 'phone', i: number) => (v: string) => {
+    set(c, k, v, i);
+    ui.toast('Saved');
+  };
   return (
     <RecordCard
       title="Contacts"
@@ -387,23 +383,19 @@ export function ContactCards({
                     {...saved}
                     onChange={(e) => set(c, 'role', e.target.value, i)}
                   />
-                  <input
-                    className="in"
-                    {...inputProps('email')}
-                    value={c.email}
-                    placeholder="Email"
-                    aria-label="Email"
-                    {...checked(c, 'email', 'Email', i)}
-                    onChange={(e) => set(c, 'email', clean('email', e.target.value), i)}
+                  <CheckedIn
+                    key={`email:${c.email}`}
+                    shown={c.email ?? ''}
+                    label="Email"
+                    kind="email"
+                    onSave={saveChecked(c, 'email', i)}
                   />
-                  <input
-                    className="in num"
-                    {...inputProps('phone')}
-                    value={c.phone}
-                    placeholder="Phone"
-                    aria-label="Phone"
-                    {...checked(c, 'phone', 'Phone', i)}
-                    onChange={(e) => set(c, 'phone', clean('phone', e.target.value), i)}
+                  <CheckedIn
+                    key={`phone:${c.phone}`}
+                    shown={c.phone ?? ''}
+                    label="Phone"
+                    kind="phone"
+                    onSave={saveChecked(c, 'phone', i)}
                   />
                 </div>
                 <div className="cxg">

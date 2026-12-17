@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
+import { FieldError } from '../../components/ui/FieldError';
 import { Icon } from '../../components/ui/Icon';
-import { clean, fieldError, inputProps, tidy, type FieldKind } from '../../lib/fieldRules';
+import { useCheckedField } from '../../hooks/useCheckedField';
+import { inputProps, type FieldKind } from '../../lib/fieldRules';
 import { Dpk } from '../pos/PoForm';
 import { dmy } from '../pos/poData';
 import { usePoUi } from '../pos/poUiContext';
@@ -429,45 +431,27 @@ const ini = (n: string) =>
     .slice(0, 2)
     .toUpperCase() || '?';
 
+type CxProps = { label: string; num?: boolean; onSave: (v: string) => void; kind?: FieldKind };
+
 /** A contact's text box that saves when you leave it. */
-function CxIn({
-  value,
-  label,
-  num,
-  onSave,
-  kind,
-}: {
-  value: string | null;
-  label: string;
-  num?: boolean;
-  onSave: (v: string) => void;
-  kind?: FieldKind;
-}) {
-  const ui = usePoUi();
-  const [t, setT] = useState(value ?? '');
+function CxIn({ value, ...rest }: CxProps & { value: string | null }) {
+  const shown = value ?? '';
+  return <CxBody key={shown} shown={shown} {...rest} />;
+}
+
+function CxBody({ shown, label, num, onSave, kind }: CxProps & { shown: string }) {
+  const f = useCheckedField({ label, shown, onSave, kind });
   return (
-    <input
-      className={num ? 'in num' : 'in'}
-      {...inputProps(kind)}
-      value={t}
-      placeholder={label}
-      aria-label={label}
-      onChange={(e) => setT(clean(kind, e.target.value))}
-      onBlur={() => {
-        const bad = fieldError(label, kind, t);
-        if (bad) {
-          ui.toast(bad, true);
-          setT(value ?? '');
-          return;
-        }
-        const v = tidy(kind, t);
-        setT(v);
-        if (v !== (value ?? '')) onSave(v);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-      }}
-    />
+    <div>
+      <input
+        className={num ? 'in num' : 'in'}
+        {...inputProps(kind)}
+        {...f.input}
+        placeholder={label}
+        onKeyDown={f.onKeyDown}
+      />
+      <FieldError id={f.errorId} error={f.error} />
+    </div>
   );
 }
 

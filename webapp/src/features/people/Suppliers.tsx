@@ -258,7 +258,7 @@ function Supplier() {
                 </Grid>
               </RecordCard>
             }
-            after={<Saved />}
+            after={<Saved text="Changes save as you go." />}
           />
         </>
       )}
