@@ -2781,7 +2781,7 @@ table.lpt .c-ck{width:40px;text-align:center;padding-left:14px;padding-right:0}.
 .rcdmi{width:100%}.rcdmi .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rcdmi>.ico{margin-left:0!important;color:var(--muted)!important}.rcdmx{display:inline-flex;padding:5px;border-radius:999px;color:#B3261E;margin-left:10px}.rcdmx:hover{background:#FBE9E7}.rcdmx .ico{width:13px!important;height:13px!important;margin:0!important;color:#B3261E!important}
 .menu .rcdmx .ico{color:#B3261E!important;stroke:#B3261E}
 .draftb{display:flex;align-items:center;gap:10px;background:#FFF6E3;border:1px solid #F1DDB0;color:#6B4A0C;border-radius:14px;padding:10px 14px;margin:0 0 14px;font-size:13px}.draftb b{background:#F4C76B;color:#4A3306;border-radius:999px;font-size:11px;font-weight:700;padding:2px 9px;flex:none}
-.nav [data-nav="dashboard"]::after,.nav [data-nav="tracker"]::after,.nav [data-nav="reports"]::after{content:'';position:absolute;top:7px;right:9px;width:7px;height:7px;border-radius:50%;background:#E9A93A;box-shadow:0 0 0 2px #fff}
+.nav [data-nav="tracker"]::after,.nav [data-nav="reports"]::after{content:'';position:absolute;top:7px;right:9px;width:7px;height:7px;border-radius:50%;background:#E9A93A;box-shadow:0 0 0 2px #fff}
 #main .card.njc .njch h2,#main .card.njc>h2{font-size:18px}
 #main .ivact .btn.sm,#main .posplit .btn.sm,#main .njbtns .btn.sm{height:36px;min-height:36px}#main .lpt .circ.sm{width:36px;height:36px}
 .infob{font-family:inherit!important}
